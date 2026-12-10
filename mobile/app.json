@@ -1,0 +1,61 @@
+{
+  "expo": {
+    "name": "imin",
+    "slug": "im-here",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "io.github.quanghau123.imhere",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Chụp ảnh hoặc quay clip ngắn 3 giây khi có mặt và ra về.",
+        "NSPhotoLibraryUsageDescription": "Lưu ảnh chấm công của bạn."
+      }
+    },
+    "android": {
+      "package": "io.github.quanghau123.imhere",
+      "adaptiveIcon": {
+        "backgroundColor": "#9EB3ED",
+        "foregroundImage": "./assets/adaptive-icon.png"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.SCHEDULE_EXACT_ALARM"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-dev-client",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Chụp selfie hoặc quay clip ngắn 3 giây để xác nhận có mặt.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-video",
+        {
+          "supportsBackgroundPlayback": false,
+          "supportsPictureInPicture": false
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#F26B33"
+        }
+      ],
+      "@react-native-community/datetimepicker"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": ""
+      }
+    }
+  }
+}
