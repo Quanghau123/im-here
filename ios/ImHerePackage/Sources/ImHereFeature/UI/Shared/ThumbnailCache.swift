@@ -1,0 +1,107 @@
+import Observation
+import UIKit
+
+/// Loại ảnh của một ngày: ảnh vào hoặc ảnh ra về.
+enum PhotoKind: String, Equatable, Hashable, Sendable {
+    case checkIn
+    case checkOut
+
+    var other: PhotoKind {
+        self == .checkIn ? .checkOut : .checkIn
+    }
+}
+
+/// Ảnh selfie thu nhỏ, cache trong bộ nhớ theo key (ngày + loại ảnh + giờ + revision + cỡ).
+/// Tra cache đồng bộ trên main actor; đọc file + thu nhỏ chạy ngoài main actor.
+@MainActor
+@Observable
+final class ThumbnailCache {
+    static let shared = ThumbnailCache()
+
+    /// Cạnh dài tối đa (pixel) của từng cỡ ảnh.
+    enum Size: Int, Sendable {
+        case cell = 300
+        case card = 1000
+        case full = 1600
+    }
+
+    /// Tăng mỗi khi chụp lại để buộc ảnh cũ không hiện lại (vì chụp lại ảnh vào giữ nguyên giờ đến).
+    private(set) var revisions: [String: Int] = [:]
+
+    @ObservationIgnored
+    private let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 400
+        return cache
+    }()
+
+    @ObservationIgnored
+    private var inFlight: [String: Task<UIImage?, Never>] = [:]
+
+    private static func slotKey(dayKey: DayKey, kind: PhotoKind) -> String {
+        "\(dayKey)|\(kind.rawValue)"
+    }
+
+    func revision(for dayKey: DayKey, kind: PhotoKind) -> Int {
+        revisions[Self.slotKey(dayKey: dayKey, kind: kind)] ?? 0
+    }
+
+    /// Đánh dấu ảnh của ngày/loại này vừa thay đổi; trả về revision mới để nạp sẵn cache.
+    @discardableResult
+    func bumpRevision(dayKey: DayKey, kind: PhotoKind) -> Int {
+        let slot = Self.slotKey(dayKey: dayKey, kind: kind)
+        let next = (revisions[slot] ?? 0) + 1
+        revisions[slot] = next
+        return next
+    }
+
+    func key(dayKey: DayKey, kind: PhotoKind, time: Date, size: Size) -> String {
+        let rev = revision(for: dayKey, kind: kind)
+        return "\(dayKey)|\(kind.rawValue)|\(time.timeIntervalSince1970)|r\(rev)|\(size.rawValue)"
+    }
+
+    func cached(_ key: String) -> UIImage? {
+        cache.object(forKey: key as NSString)
+    }
+
+    /// Ảnh thu nhỏ từ file; `nil` nếu thiếu file hoặc không đọc được.
+    func image(at url: URL, key: String, size: Size) async -> UIImage? {
+        if let hit = cached(key) { return hit }
+        if let running = inFlight[key] { return await running.value }
+        let maxSide = CGFloat(size.rawValue)
+        let task = Task.detached(priority: .userInitiated) {
+            Self.load(url: url, maxSide: maxSide)
+        }
+        inFlight[key] = task
+        let image = await task.value
+        inFlight[key] = nil
+        if let image { cache.setObject(image, forKey: key as NSString) }
+        return image
+    }
+
+    /// Đưa sẵn ảnh vừa chụp vào cache để thẻ hiện ngay, không chờ đọc lại file.
+    func prime(_ photo: UIImage, key: String, size: Size) async {
+        let maxSide = CGFloat(size.rawValue)
+        let image = await Task.detached(priority: .userInitiated) {
+            Self.downscale(photo, maxSide: maxSide)
+        }.value
+        if let image { cache.setObject(image, forKey: key as NSString) }
+    }
+
+    private nonisolated static func load(url: URL, maxSide: CGFloat) -> UIImage? {
+        guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else { return nil }
+        return downscale(image, maxSide: maxSide)
+    }
+
+    private nonisolated static func downscale(_ image: UIImage, maxSide: CGFloat) -> UIImage? {
+        let pixel = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let longest = max(pixel.width, pixel.height)
+        guard longest > 0 else { return nil }
+        let ratio = min(1, maxSide / longest)
+        let target = CGSize(
+            width: max(1, (pixel.width * ratio).rounded()),
+            height: max(1, (pixel.height * ratio).rounded())
+        )
+        return image.preparingThumbnail(of: target) ?? image.preparingForDisplay() ?? image
+    }
+}

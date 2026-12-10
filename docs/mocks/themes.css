@@ -1,0 +1,14 @@
+/* Token 3 theme dùng chung cho mock Lịch sử / Cài đặt. Chọn bằng ?t=n1|n2|n3 */
+body.n1 { --ink:#2A1A10; --ink2:rgba(42,26,16,.68); --ink3:rgba(42,26,16,.12); --accent:#FF6B2C; --surface:rgba(255,255,255,.72);
+  --tab-bg:rgba(255,250,244,.86); --tab-shadow:rgba(120,60,20,.14); --tab-edge:rgba(42,26,16,.08); --tab-ink:rgba(42,26,16,.62); --tab-on-bg:rgba(255,107,44,.12); --tab-on-ink:#E2531A;
+  --display:"Nunito", system-ui; background: linear-gradient(180deg,#FFD9BC 0%,#FFF1E4 26%,#FFF7EE 50%); }
+body.n2 { --ink:#1D1A16; --ink2:rgba(29,26,22,.72); --ink3:rgba(29,26,22,.14); --accent:#E9572B; --surface:#FFF4CC;
+  --tab-bg:rgba(255,246,214,.92); --tab-shadow:rgba(29,26,22,.12); --tab-edge:rgba(29,26,22,.14); --tab-ink:rgba(29,26,22,.62); --tab-on-bg:#1D1A16; --tab-on-ink:#FFE49A;
+  --display:"Patrick Hand", cursive; background:#FFE49A; }
+body.n3 { --ink:#FFF3E6; --ink2:rgba(255,243,230,.68); --ink3:rgba(255,243,230,.12); --accent:#FFC27A; --surface:rgba(255,243,230,.07); --status:#FFF3E6;
+  --tab-bg:rgba(40,24,34,.8); --tab-shadow:rgba(0,0,0,.4); --tab-edge:rgba(255,243,230,.12); --tab-ink:rgba(255,243,230,.62); --tab-on-bg:rgba(255,243,230,.12); --tab-on-ink:#FFC27A;
+  --display:"Nunito", system-ui; background: radial-gradient(circle at 80% 0%, rgba(255,140,60,.18), transparent 45%), linear-gradient(180deg,#1E1019,#160C14); }
+.disp { font-family: var(--display); }
+body.n2 .disp { font-weight:400 !important; }
+.title { position:absolute; left:24px; top:62px; font:800 34px/40px var(--display); letter-spacing:-.5px; }
+body.n2 .title { font-size:40px; }

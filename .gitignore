@@ -1,41 +1,26 @@
-# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
+# macOS
+.DS_Store
 
-# dependencies
-node_modules/
+# Xcode / SPM build output (ios/.gitignore covers xcuserdata, .build)
+DerivedData/
+ios/.build-agy*/
 
-# Expo
-.expo/
-dist/
-web-build/
-expo-env.d.ts
+# Local tooling
+.claude/
+.impeccable/
+.mcp.json
+.env*
 
-# Native
-.kotlin/
-*.orig.*
-*.jks
+# Signing
 *.p8
 *.p12
 *.key
 *.mobileprovision
-
-# Metro
-.metro-health-check*
-
-# debug
-npm-debug.*
-yarn-debug.*
-yarn-error.*
-
-# macOS
-.DS_Store
 *.pem
 
-# local env files
-.env*.local
-
-# typescript
-*.tsbuildinfo
-
-# generated native folders
-/ios
-/android
+# Screenshots and third-party reference images stay local
+docs/screens/
+docs/research/
+docs/directions/
+docs/audit/shots/
+docs/icon/home-screen.png

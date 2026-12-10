@@ -1,0 +1,147 @@
+import SwiftUI
+
+public struct ContentView: View {
+    @State private var store: AttendanceStore
+    @State private var tab: Int
+    @State private var autoSky: Sky
+    @State private var todayStart: Date
+    @AppStorage("skyMode") private var skyMode = Sky.Mode.auto
+    @Environment(\.scenePhase) private var scenePhase
+
+    private let reminderService = ReminderService()
+    private let clock: AppClock
+    private let isDemo: Bool
+
+    public init() {
+        #if DEBUG
+        let defaults = UserDefaults.standard
+        let hourOverride = defaults.object(forKey: "skyHour") != nil
+            ? defaults.integer(forKey: "skyHour")
+            : nil
+        let initialTab = defaults.integer(forKey: "tab")
+        let useDemo = defaults.bool(forKey: "demoData")
+        let demoToday = DemoData.TodayMode(argument: defaults.string(forKey: "demoToday"))
+        let appClock = AppClock(hourOverride: hourOverride)
+        let initialNow = appClock.now(calendar: .current)
+        let attendanceStore = useDemo
+            ? DemoData.makeStore(now: initialNow, todayMode: demoToday)
+            : AttendanceStore()
+        #else
+        let initialTab = 0
+        let useDemo = false
+        let appClock = AppClock(hourOverride: nil)
+        let initialNow = appClock.now(calendar: .current)
+        let attendanceStore = AttendanceStore()
+        #endif
+
+        let calendar = attendanceStore.calendar
+        self.clock = appClock
+        self.isDemo = useDemo
+        _tab = State(initialValue: initialTab)
+        _store = State(initialValue: attendanceStore)
+        _autoSky = State(initialValue: Sky.forHour(calendar.component(.hour, from: initialNow)))
+        _todayStart = State(initialValue: calendar.startOfDay(for: initialNow))
+
+        if !useDemo {
+            let service = reminderService
+            attendanceStore.onChange = { data in
+                Task {
+                    await service.reschedule(
+                        for: data,
+                        now: appClock.now(calendar: calendar),
+                        calendar: calendar
+                    )
+                }
+            }
+        }
+    }
+
+    private var sky: Sky {
+        skyMode.fixed ?? autoSky
+    }
+
+    public var body: some View {
+        // P2-23: không bọc TabView bằng TimelineView mỗi phút và không truyền `\.now` vào environment.
+        // Chỉ đổi state khi qua mốc khung trời (4 lần/ngày) hoặc qua nửa đêm (1 lần/ngày).
+        // M7: bỏ .animation ở gốc để không kéo theo mọi thay đổi khác; chỉ SkyBackground animate khi đổi skyMode.
+        TabView(selection: $tab) {
+            Tab("Hôm nay", systemImage: "sun.max.fill", value: 0) {
+                TodayView(
+                    onFirstCheckIn: requestNotificationsAndReschedule,
+                    onOpenSettings: { tab = 2 }
+                )
+            }
+            Tab("Lịch sử", systemImage: "square.grid.3x3.fill", value: 1) {
+                HistoryView()
+            }
+            Tab("Cài đặt", systemImage: "gearshape", value: 2) {
+                SettingsView(onEnableReminders: requestNotificationsAndReschedule)
+            }
+        }
+        .environment(store)
+        .environment(\.sky, sky)
+        .environment(\.todayStart, todayStart)
+        .environment(\.clock, clock)
+        .tint(sky.accent)
+        .preferredColorScheme(sky.isDark ? .dark : .light)
+        .task {
+            if !isDemo {
+                await reminderService.reschedule(
+                    for: store.data,
+                    now: clock.now(calendar: store.calendar),
+                    calendar: store.calendar
+                )
+            }
+            // Theo dõi qua mốc khung trời / nửa đêm mà không làm TabView vẽ lại mỗi phút.
+            while !Task.isCancelled {
+                let sleepSeconds = secondsUntilNextMinute()
+                try? await Task.sleep(for: .seconds(sleepSeconds))
+                guard !Task.isCancelled else { break }
+                refreshDayAndSkyIfNeeded()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            refreshDayAndSkyIfNeeded()
+            guard !isDemo else { return }
+            Task {
+                await reminderService.reschedule(
+                    for: store.data,
+                    now: clock.now(calendar: store.calendar),
+                    calendar: store.calendar
+                )
+            }
+        }
+    }
+
+    private func refreshDayAndSkyIfNeeded() {
+        let now = clock.now(calendar: store.calendar)
+        let newSky = Sky.forHour(store.calendar.component(.hour, from: now))
+        if newSky != autoSky {
+            autoSky = newSky
+        }
+        let newTodayStart = store.calendar.startOfDay(for: now)
+        if newTodayStart != todayStart {
+            todayStart = newTodayStart
+        }
+    }
+
+    private func secondsUntilNextMinute() -> Double {
+        let second = Calendar.current.component(.second, from: .now)
+        return Double(max(1, 60 - second))
+    }
+
+    private func requestNotificationsAndReschedule() {
+        guard !isDemo else { return }
+        Task {
+            let granted = await reminderService.requestAuthorization()
+            if granted {
+                await reminderService.reschedule(
+                    for: store.data,
+                    now: clock.now(calendar: store.calendar),
+                    calendar: store.calendar
+                )
+            }
+        }
+    }
+}

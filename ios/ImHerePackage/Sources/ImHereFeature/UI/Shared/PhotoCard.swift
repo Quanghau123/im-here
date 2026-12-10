@@ -1,0 +1,157 @@
+import SwiftUI
+
+/// Ảnh selfie của một ngày (vào hoặc ra), đọc qua `ThumbnailCache`. Lấp đầy khung (scaledToFill) — khung cha tự cắt.
+struct SelfieImage<Missing: View>: View {
+    @Environment(AttendanceStore.self) private var store
+    let dayKey: DayKey
+    var kind: PhotoKind = .checkIn
+    let checkIn: CheckIn
+    let size: ThumbnailCache.Size
+    @ViewBuilder var missing: Missing
+
+    /// Kết quả lần đọc gần nhất, gắn với key để không hiện nhầm ảnh cũ.
+    @State private var loaded: Loaded?
+
+    private struct Loaded {
+        let key: String
+        let image: UIImage?
+    }
+
+    private var photoTime: Date {
+        kind == .checkIn ? checkIn.time : (checkIn.checkOut?.time ?? checkIn.time)
+    }
+
+    private var photoURL: URL? {
+        kind == .checkIn ? store.photoURL(for: dayKey) : store.checkOutPhotoURL(for: dayKey)
+    }
+
+    var body: some View {
+        let cache = ThumbnailCache.shared
+        let key = cache.key(dayKey: dayKey, kind: kind, time: photoTime, size: size)
+        let result = loaded?.key == key ? loaded : nil
+        Group {
+            if let image = cache.cached(key) ?? result?.image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else if result != nil {
+                missing
+            } else {
+                Color.clear
+            }
+        }
+        .task(id: key) {
+            guard cache.cached(key) == nil else { return }
+            guard let url = photoURL else {
+                loaded = Loaded(key: key, image: nil)
+                return
+            }
+            let image = await cache.image(at: url, key: key, size: size)
+            loaded = Loaded(key: key, image: image)
+        }
+    }
+}
+
+/// Nền thay thế khi thiếu file ảnh: tối như khung ngắm để chữ trắng vẫn đọc được.
+struct MissingPhoto: View {
+    @Environment(\.sky) private var sky
+
+    var body: some View {
+        RadialGradient(
+            colors: [sky.viewfinderTop, sky.viewfinderBottom],
+            center: .top, startRadius: 10, endRadius: 360
+        )
+        .overlay {
+            Image(systemName: "photo")
+                .font(.title)
+                .foregroundStyle(Sky.onPhoto.opacity(0.45))
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// Thẻ ảnh trong cuộn phim (ngày cũ): xếp chồng ảnh ra phía sau nếu có, ghi "8:12 → 17:45" hoặc "8:12 → —".
+struct PhotoCard: View {
+    let dayKey: DayKey
+    let checkIn: CheckIn
+    let label: String
+    var size: ThumbnailCache.Size = .card
+
+    @Environment(AttendanceStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var hasCheckOutPhoto: Bool {
+        checkIn.checkOut?.photoFile != nil
+    }
+
+    private var timeRangeText: String {
+        let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
+        if let checkOut = checkIn.checkOut {
+            return "\(inClock) → \(DayText.clock(checkOut.time, calendar: store.calendar))"
+        }
+        return "\(inClock) → —"
+    }
+
+    var body: some View {
+        ZStack {
+            if hasCheckOutPhoto {
+                backCard
+            }
+            frontCard
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(.isImage)
+    }
+
+    private var backCard: some View {
+        Color.clear
+            .overlay {
+                SelfieImage(dayKey: dayKey, kind: .checkOut, checkIn: checkIn, size: size) { MissingPhoto() }
+            }
+            .clipped()
+            .clipShape(.rect(cornerRadius: Metrics.cardCorner))
+            .shadow(color: Sky.shadow.opacity(0.18), radius: 18, y: 10)
+            .scaleEffect(reduceMotion ? 1 : Metrics.stackCardScale)
+            .rotationEffect(.degrees(reduceMotion ? 0 : Metrics.stackCardRotation))
+            .offset(reduceMotion ? Metrics.stackCardReducedOffset : Metrics.stackCardOffset)
+            .accessibilityHidden(true)
+    }
+
+    private var frontCard: some View {
+        Color.clear
+            .overlay {
+                SelfieImage(dayKey: dayKey, kind: .checkIn, checkIn: checkIn, size: size) { MissingPhoto() }
+            }
+            .clipped()
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(timeRangeText)
+                        .font(.system(.title3, design: .rounded, weight: .semibold).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Text(label)
+                        .font(.footnote.weight(.semibold))
+                        .opacity(0.85)
+                }
+                .foregroundStyle(Sky.onPhoto)
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    LinearGradient(colors: [.clear, Sky.photoScrim.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                )
+            }
+            .clipShape(.rect(cornerRadius: Metrics.cardCorner))
+            .shadow(color: Sky.shadow.opacity(0.18), radius: 18, y: 10)
+    }
+
+    private var accessibilityLabel: String {
+        let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
+        if let checkOut = checkIn.checkOut {
+            let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
+            let photoSuffix = checkOut.photoFile != nil ? ", 2 ảnh" : ""
+            return "\(label), vào \(inClock), ra \(outClock)\(photoSuffix)"
+        }
+        return "\(label), vào \(inClock), chưa có giờ ra"
+    }
+}

@@ -1,0 +1,63 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&family=Patrick+Hand&display=block&subset=vietnamese" rel="stylesheet">
+<link rel="stylesheet" href="base.css"><link rel="stylesheet" href="themes.css">
+<style>
+.month { position:absolute; left:24px; right:24px; top:116px; display:flex; justify-content:space-between; align-items:center; font:600 17px/22px system-ui; color:var(--ink2); }
+.month .nav { display:flex; gap:22px; font-size:22px; color:var(--ink); }
+.stats { position:absolute; left:24px; right:24px; top:156px; display:flex; gap:28px; }
+.stat b { display:block; font:800 34px/38px var(--display); letter-spacing:-.5px; }
+.n2 .stat b { font-size:40px; }
+.stat span { font:600 13px/16px system-ui; color:var(--ink2); }
+.grid { position:absolute; left:18px; right:18px; top:240px; display:grid; grid-template-columns:repeat(7,1fr); row-gap:6px; }
+.h { text-align:center; font:600 12px/16px system-ui; color:var(--ink2); padding-bottom:6px; }
+.c { height:48px; display:flex; flex-direction:column; align-items:center; justify-content:center; position:relative; font:700 15px/18px system-ui; color:var(--ink2); }
+.c .m { width:38px; height:38px; border-radius:50%; display:flex; align-items:center; justify-content:center; }
+.c.fut { opacity:.45; }
+.c.wk .m { color:var(--ink2); opacity:.7; }
+/* N1: có mặt = tròn cam đặc */
+.n1 .c.done .m { background:var(--accent); color:#fff; }
+.n1 .c.off .m { box-shadow: inset 0 0 0 1.5px var(--ink3); }
+.n1 .c.today .m, .n3 .c.today .m { border:2px solid var(--accent); color:var(--ink); }
+.c.sel .m { outline:2.5px solid var(--ink); outline-offset:2px; }
+/* N2: số viết tay + mặt trời nhỏ vẽ tay */
+.n2 .c { font:400 20px/22px "Patrick Hand"; }
+.n2 .c.done .m { background: center/34px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 34 34' fill='none' stroke='%231D1A16' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M17 2v4M17 28v4M2 17h4M28 17h4M6.4 6.4l2.8 2.8M24.8 24.8l2.8 2.8M6.4 27.6l2.8-2.8M24.8 9.2l2.8-2.8'/%3E%3C/svg%3E"); color:var(--ink); }
+.n2 .c.off .m::after { content:"z"; position:absolute; right:6px; top:2px; font-size:16px; }
+.n2 .c.today .m { border:2px solid var(--ink); border-radius:46% 54% 50% 50%; color:var(--ink); }
+/* N3: viên nắng nhỏ */
+.n3 .c.done .m { background: radial-gradient(circle at 35% 30%, #FFE7A8, #FF8A3D 55%, #C23A22); color:#2A1018; }
+.n3 .c.off .m { box-shadow: inset 0 0 0 1.5px var(--ink3); }
+.detail { position:absolute; left:24px; right:24px; top:604px; display:flex; gap:16px; align-items:center; padding-top:18px; border-top:1px solid var(--ink3); }
+.photo { width:76px; height:76px; border-radius:22px; background: linear-gradient(160deg,#F6C7A8,#C98A6B); position:relative; overflow:hidden; flex:none; }
+.n2 .photo { border-radius:18px 24px 20px 26px; box-shadow: 0 0 0 2.5px var(--ink); }
+.photo svg { position:absolute; left:8px; top:10px; }
+.dt b { display:block; font:700 19px/24px var(--display); }
+.n2 .dt b { font-size:24px; }
+.dt span { display:block; margin-top:3px; font:500 15px/20px system-ui; color:var(--ink2); }
+.dt em { font-style:normal; color:var(--accent); font-weight:700; }
+.n1 .dt em { color:#D4511C; }
+</style></head><body data-tab="history">
+<div class="title">Lịch sử</div>
+<div class="month"><span>Tháng 12, 2026</span><span class="nav">‹ <span style="opacity:.3">›</span></span></div>
+<div class="stats">
+  <div class="stat"><b>12</b><span>ngày liên tiếp</span></div>
+  <div class="stat"><b>8:41</b><span>giờ đến trung bình</span></div>
+  <div class="stat"><b>21</b><span>kỷ lục</span></div>
+</div>
+<div class="grid" id="g"></div>
+<div class="detail">
+  <div class="photo"><svg width="60" height="70" viewBox="0 0 60 70"><circle cx="30" cy="24" r="14" fill="#FBE3D2"/><path d="M4 70c2-16 13-24 26-24s24 8 26 24Z" fill="#FBE3D2"/><path d="M16 22c0-10 6-16 14-16s15 6 14 17c-4-6-10-8-14-8s-9 2-14 7Z" fill="#3A2418"/></svg></div>
+  <div class="dt"><b>Thứ Hai, 7/12</b><span>Có mặt lúc 8:31 · <em>sớm 29 phút</em></span></div>
+</div>
+<script src="chrome.js"></script>
+<script>
+const g=document.getElementById('g'); ['T2','T3','T4','T5','T6','T7','CN'].forEach(d=>g.insertAdjacentHTML('beforeend',`<div class="h">${d}</div>`));
+g.insertAdjacentHTML('beforeend','<div></div>'); // 1/12/2026 là Thứ Ba
+const done=[1,2,3,4,7], off=[8], today=9, sel=7;
+for(let d=1;d<=31;d++){ // cột: 0=T2 … 6=CN
+  const col=(d)%7; const weekend=(col===5||col===6);
+  let cls = done.includes(d)?'done':off.includes(d)?'off':d===today?'today':d>today?'fut':weekend?'wk':'';
+  if(d===sel) cls+=' sel';
+  g.insertAdjacentHTML('beforeend',`<div class="c ${cls}"><div class="m">${d}</div></div>`); }
+</script>
+</body></html>

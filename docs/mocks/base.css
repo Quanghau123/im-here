@@ -1,0 +1,30 @@
+/* Khung iPhone 17 Pro: 402x874 pt. Chụp với device scale 3. */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 402px; height: 874px; overflow: hidden; }
+body {
+  position: relative;
+  font-family: system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: var(--ink);
+  background: var(--bg);
+}
+.round { font-family: "Nunito", system-ui, sans-serif; }
+
+/* Status bar */
+.status { position: absolute; top: 0; left: 0; right: 0; height: 54px; z-index: 5; }
+.status .time { position: absolute; left: 52px; top: 19px; font: 600 17px/22px system-ui; letter-spacing: -0.2px; color: var(--status, var(--ink)); }
+.status .island { position: absolute; left: 50%; top: 11px; width: 126px; height: 37px; margin-left: -63px; background: #000; border-radius: 20px; }
+.status .icons { position: absolute; right: 30px; top: 21px; display: flex; gap: 6px; align-items: center; color: var(--status, var(--ink)); }
+
+/* Tab bar kiểu iOS 26: viên nang nổi */
+.tabbar {
+  position: absolute; left: 21px; right: 21px; bottom: 26px; height: 62px; z-index: 5;
+  display: flex; align-items: center; padding: 4px; border-radius: 31px;
+  background: var(--tab-bg); box-shadow: 0 8px 28px var(--tab-shadow), inset 0 0 0 0.5px var(--tab-edge);
+  backdrop-filter: blur(20px);
+}
+.tab { flex: 1; height: 54px; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font: 600 10px/12px system-ui; color: var(--tab-ink); }
+.tab svg { width: 24px; height: 24px; }
+.tab.on { background: var(--tab-on-bg); color: var(--tab-on-ink); }
+.home-ind { position: absolute; bottom: 8px; left: 50%; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: var(--status, var(--ink)); z-index: 6; }
