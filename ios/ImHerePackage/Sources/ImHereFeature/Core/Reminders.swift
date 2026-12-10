@@ -87,7 +87,7 @@ public enum ReminderPlanner {
 /// Đặt / xoá thông báo cục bộ theo kế hoạch của `ReminderPlanner`.
 @MainActor
 public final class ReminderService {
-    private static let logger = Logger(subsystem: "app.imhere.ImHere", category: "ReminderService")
+    private static let logger = Logger(subsystem: "io.github.duong6003.imhere", category: "ReminderService")
 
     private let center: UNUserNotificationCenter
 

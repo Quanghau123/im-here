@@ -24,7 +24,7 @@ public final class AttendanceStore {
 
     private static let maxPhotoSide: CGFloat = 1600
     private static let jpegQuality: CGFloat = 0.8
-    private static let logger = Logger(subsystem: "app.imhere.ImHere", category: "AttendanceStore")
+    private static let logger = Logger(subsystem: "io.github.duong6003.imhere", category: "AttendanceStore")
 
     /// - Parameter rootDirectory: nếu có, JSON (`attendance.json`) và ảnh (`checkins/`) nằm dưới thư mục này
     ///   (dùng cho test). Mặc định: JSON ở `Application Support/ImHere/`, ảnh ở `Documents/checkins/`.

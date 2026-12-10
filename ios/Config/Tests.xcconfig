@@ -7,7 +7,7 @@
 // ==========================================
 // Test Target Settings (Customizable by scaffold tool)
 // ==========================================
-PRODUCT_BUNDLE_IDENTIFIER = app.imhere.ImHere
+PRODUCT_BUNDLE_IDENTIFIER = io.github.duong6003.imhere
 TEST_TARGET_NAME = ImHere
 
 // Fix duplicate module name issue
