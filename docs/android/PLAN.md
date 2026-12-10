@@ -1,0 +1,57 @@
+# Port imin sang Android
+
+Bản iOS (`ios/`) là bản gốc. Port không sửa code app iOS; chỉ thêm test đọc bộ ca chung (bước 1).
+
+## Vai trò
+
+| Ai | Làm gì | Không làm |
+|---|---|---|
+| **Codex** (coder + tester) | Code Kotlin, Gradle, JUnit, chạy test, sửa đến khi xanh | Tự đổi luật nghiệp vụ, tự chọn thư viện ngoài danh sách dưới |
+| **Antigravity** (visual) | Màu, bầu trời, linh vật, icon, bố cục và độ hoàn thiện từng màn, widget | Sửa logic trong `core/`, sửa test |
+| **Claude** (quyết định) | Chốt quyết định, viết brief, review diff, chạy lại test, nhận hoặc trả việc | Viết phần lớn code |
+| **Bạn** | Cài Android Studio, chạy trên máy thật, duyệt hình | |
+
+Mỗi bước: Claude giao brief → người làm xong và báo → Claude review + chạy test → bạn duyệt nếu là phần nhìn thấy được.
+
+## Quyết định đã chốt
+
+- Kotlin + Jetpack Compose, thư mục `android/` trong repo này.
+- Package `io.github.duong6003.imhere`, tên hiển thị `imin`. minSdk 26, targetSdk mới nhất.
+- Thư viện chỉ dùng: Compose BOM, Material 3, CameraX, Media3 (phát video), Glance (widget), kotlinx.serialization, JUnit. Không DI framework, không database: một file `attendance.json` giống iOS.
+- File JSON cùng cấu trúc với `AttendanceData` của iOS, để sau này xuất/nhập giữa hai bản được. Lưu ý: iOS ghi ngày giờ theo mặc định của `JSONEncoder` (số giây kể từ 2001-01-01, kiểu Double); Kotlin phải đọc ghi đúng kiểu đó. Bộ ca chung thì dùng chuỗi giờ địa phương + múi giờ, chỉ để test.
+- Port nguyên luật, không "cải tiến" khi port. Muốn đổi luật thì đổi ở iOS trước, cập nhật bộ ca chung, rồi mới sửa Kotlin.
+- Kính (glass): iOS gom hết vào `glassCard` / `glassPill` (`UI/Sky/SkyBackground.swift`). Android làm đúng hai modifier cùng tên trên một engine duy nhất: Kyant Backdrop (`io.github.kyant0:backdrop` 2.0.x, Apache-2.0, github.com/Kyant0/AndroidLiquidGlass). Khúc xạ cần Android 13+ (RuntimeShader); máy cũ hơn chỉ blur + màu mờ. Thư viện không có component sẵn: lấy mẫu `LiquidButton`, `LiquidBottomTabs` trong catalog của repo làm điểm xuất phát, giữ ghi chú giấy phép. Không trộn shader của nhiều thư viện. Dự phòng nếu Backdrop gặp vấn đề: Haze 2.2 (`haze-glass`).
+- Màn hình khoá: Android không có widget màn khoá, thay bằng thông báo đang làm ("Vào 8:44 · tan 18:00"). Làm sau cùng, tuỳ chọn.
+
+## Bộ ca test chung
+
+`shared/test-cases.json`: mỗi ca gồm dữ liệu chấm công, cài đặt, thời điểm "bây giờ", múi giờ, và kết quả mong đợi (chuỗi ngày, trạng thái hôm nay, giờ nhắc). Test Swift và test Kotlin cùng đọc file này. Bản nào lệch luật thì test bản đó đỏ.
+
+## Các bước
+
+| # | Việc | Ai | Xong khi |
+|---|---|---|---|
+| 0 | Cài Android Studio (SDK, emulator), bật USB debugging trên máy Android nếu có | Bạn | `adb devices` thấy máy |
+| 1 | Rút ca test từ `StreakRulesTests`, `TodayStateTests`, `ReminderPlannerTests` ra `shared/test-cases.json`; thêm test Swift đọc file đó | Codex | Test iOS vẫn xanh, có test mới đọc JSON |
+| 2 | Dựng `android/` (Gradle, app chạy được màn trống); port `core/`: AttendanceData, StreakRules, TodayState, Reminders, đọc ghi JSON | Codex | `./gradlew test` xanh, gồm toàn bộ ca chung |
+| 3 | Màn Hôm nay + camera selfie (CameraX), lưu ảnh, check-in/ra về | Codex | Chụp được trên emulator, dữ liệu ghi đúng |
+| 4 | Lịch sử (lưới tháng, xem ngày), Cài đặt | Codex | Chạy được, không crash khi dữ liệu rỗng |
+| 5 | Nhắc giờ: AlarmManager + thông báo, xin quyền exact alarm | Codex | Nhắc đúng giờ trên máy thật |
+| 6 | Phần nhìn: bầu trời theo giờ, linh vật, icon adaptive, chỉnh từng màn cho khớp `DESIGN.md` | Antigravity | Bạn duyệt ảnh chụp từng màn |
+| 7 | Video ngắn (CameraX VideoCapture + Media3) | Codex | Quay và phát lại được |
+| 8 | Widget màn hình chính (Glance), chạm mở camera | Codex làm, Antigravity chỉnh hình | Widget cập nhật sau check-in |
+
+Bước 6 có thể chạy song song với 3–5 sau khi bước 2 xong, vì chỉ đụng `ui/`.
+
+## Công cụ hỗ trợ
+
+- Android skills chính thức (github.com/android/skills) đưa vào `android/` cho Codex: CameraX, Create Glance widget layouts, Manage Glance state, Make app edge-to-edge, Set up testing strategy, Use Android CLI.
+- Material Theme Builder: Antigravity dùng để xuất theme Compose từ màu bầu trời, rồi chỉnh tay.
+- Migration Assistant của Android Studio (bản Canary, cần Gemini): chỉ thử làm bản nháp để so, không dùng làm đường chính.
+
+## Nguồn tham chiếu trong bản iOS
+
+- Luật: `ios/ImHerePackage/Sources/ImHereFeature/Core/` và `UI/Today/TodayState.swift`
+- Test: `ios/ImHerePackage/Tests/ImHereFeatureTests/`
+- Màu bầu trời: `UI/Sky/Sky.swift`; linh vật: `UI/Shared/CompanionView.swift`
+- Icon: `docs/icon/v2/g-print*`; thiết kế và chữ: `DESIGN.md`

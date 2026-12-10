@@ -1,0 +1,1736 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "streak-consecutive-workdays",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg"},
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"streak":3,"bestStreak":3,"isDue":true}
+    },
+    {
+      "id": "streak-today-still-open",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg"},
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"2026-12-08.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"streak":2,"bestStreak":2}
+    },
+    {
+      "id": "streak-missed-workday",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"streak":1,"bestStreak":1}
+    },
+    {
+      "id": "streak-weekend-does-not-break",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-14T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-11": {"time":"2026-12-11T09:00","photoFile":"2026-12-11.jpg"},
+          "2026-12-14": {"time":"2026-12-14T09:00","photoFile":"2026-12-14.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"streak":2,"bestStreak":2}
+    },
+    {
+      "id": "streak-day-off-does-not-break",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": ["2026-12-08"], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"streak":2,"bestStreak":2}
+    },
+    {
+      "id": "streak-missed-overtime-breaks",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-14T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-11": {"time":"2026-12-11T09:00","photoFile":"2026-12-11.jpg"},
+          "2026-12-14": {"time":"2026-12-14T09:00","photoFile":"2026-12-14.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": ["2026-12-13"],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"streak":1,"bestStreak":1}
+    },
+    {
+      "id": "streak-weekend-check-in-counts",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-14T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-11": {"time":"2026-12-11T09:00","photoFile":"2026-12-11.jpg"},
+          "2026-12-13": {"time":"2026-12-13T09:00","photoFile":"2026-12-13.jpg"},
+          "2026-12-14": {"time":"2026-12-14T09:00","photoFile":"2026-12-14.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"streak":3,"bestStreak":3}
+    },
+    {
+      "id": "streak-ignores-time-of-day",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T23:59",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"streak":2}
+    },
+    {
+      "id": "streak-empty",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"streak":0,"bestStreak":0,"monthAttendance":{"present":0,"required":0}}
+    },
+    {
+      "id": "streak-weekday-off-is-not-due",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-08T00:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": ["2026-12-08"], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"isDue":false}
+    },
+    {
+      "id": "streak-weekend-is-not-due",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-12T00:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"isDue":false}
+    },
+    {
+      "id": "streak-weekend-overtime-is-due",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-13T00:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": ["2026-12-13"],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"isDue":true}
+    },
+    {
+      "id": "streak-off-overrides-overtime",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": ["2026-12-09"], "overtimeDays": ["2026-12-09"],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"isDue":false}
+    },
+    {
+      "id": "streak-best-is-a-past-run",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-01": {"time":"2026-12-01T09:00","photoFile":"2026-12-01.jpg"},
+          "2026-12-02": {"time":"2026-12-02T09:00","photoFile":"2026-12-02.jpg"},
+          "2026-12-03": {"time":"2026-12-03T09:00","photoFile":"2026-12-03.jpg"},
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"streak":2,"bestStreak":3}
+    },
+    {
+      "id": "streak-best-is-the-current-run",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-01": {"time":"2026-12-01T09:00","photoFile":"2026-12-01.jpg"},
+          "2026-12-04": {"time":"2026-12-04T09:00","photoFile":"2026-12-04.jpg"},
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg"},
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"streak":4,"bestStreak":4}
+    },
+    {
+      "id": "streak-best-crosses-weekend-and-off-day",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-03": {"time":"2026-12-03T09:00","photoFile":"2026-12-03.jpg"},
+          "2026-12-04": {"time":"2026-12-04T09:00","photoFile":"2026-12-04.jpg"},
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"2026-12-08.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": ["2026-12-07"], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"bestStreak":3}
+    },
+    {
+      "id": "streak-best-breaks-at-missed-overtime",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-17T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-10": {"time":"2026-12-10T09:00","photoFile":"2026-12-10.jpg"},
+          "2026-12-11": {"time":"2026-12-11T09:00","photoFile":"2026-12-11.jpg"},
+          "2026-12-14": {"time":"2026-12-14T09:00","photoFile":"2026-12-14.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": ["2026-12-13"],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"bestStreak":2}
+    },
+    {
+      "id": "streak-best-ignores-future-check-ins",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"},
+          "2026-12-10": {"time":"2026-12-10T09:00","photoFile":"2026-12-10.jpg"},
+          "2026-12-11": {"time":"2026-12-11T09:00","photoFile":"2026-12-11.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"bestStreak":1}
+    },
+    {
+      "id": "streak-early-minutes",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:37",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"minutesFromStart":-23}
+    },
+    {
+      "id": "streak-late-minutes-with-custom-start",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T09:05",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 8, "workStartMinute": 30, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"minutesFromStart":35}
+    },
+    {
+      "id": "streak-on-time-minutes",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T09:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"minutesFromStart":0}
+    },
+    {
+      "id": "streak-average-arrival-in-month",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-07": {"time":"2026-12-07T08:30","photoFile":"2026-12-07.jpg"},
+          "2026-12-08": {"time":"2026-12-08T09:10","photoFile":"2026-12-08.jpg"},
+          "2026-11-30": {"time":"2026-11-30T23:00","photoFile":"2026-11-30.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"averageArrival":{"hour":8,"minute":50}}
+    },
+    {
+      "id": "streak-average-arrival-rounds",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg"},
+          "2026-12-08": {"time":"2026-12-08T09:01","photoFile":"2026-12-08.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"averageArrival":{"hour":9,"minute":1}}
+    },
+    {
+      "id": "streak-average-arrival-empty-month",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-11-30": {"time":"2026-11-30T09:00","photoFile":"2026-11-30.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"averageArrival":null}
+    },
+    {
+      "id": "streak-day-key-zero-padded",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-01-05T00:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"dayKey":"2026-01-05"}
+    },
+    {
+      "id": "streak-day-key-round-trip",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T15:30",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"dayKey":"2026-12-09","dayStart":"2026-12-09T00:00"}
+    },
+    {
+      "id": "streak-day-key-in-utc",
+      "area": "streak",
+      "timeZone": "Etc/UTC",
+      "now": "2026-12-09T20:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"dayKey":"2026-12-09"}
+    },
+    {
+      "id": "streak-day-key-after-local-midnight",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-10T03:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"dayKey":"2026-12-10"}
+    },
+    {
+      "id": "streak-day-key-rejects-empty",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "dayKey": "",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"dayStart":null}
+    },
+    {
+      "id": "streak-day-key-rejects-malformed",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "dayKey": "hello",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"dayStart":null}
+    },
+    {
+      "id": "streak-day-key-rejects-invalid-month",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "dayKey": "2026-13-01",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"dayStart":null}
+    },
+    {
+      "id": "streak-day-key-rejects-invalid-day",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "dayKey": "2026-02-30",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"dayStart":null}
+    },
+    {
+      "id": "streak-worked-minutes-without-check-out",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T14:05",
+      "data": {
+        "checkins": {
+          "2026-12-09": {"time":"2026-12-09T08:12","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"workedMinutes":null}
+    },
+    {
+      "id": "streak-worked-minutes-with-check-out",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T18:10",
+      "data": {
+        "checkins": {
+          "2026-12-09": {"time":"2026-12-09T08:12","photoFile":"2026-12-09.jpg","checkOut":{"time":"2026-12-09T17:45","photoFile":"2026-12-09-out.jpg"}}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"workedMinutes":573}
+    },
+    {
+      "id": "streak-average-worked-minutes-excludes-open-days",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg","checkOut":{"time":"2026-12-07T17:00"}},
+          "2026-12-08": {"time":"2026-12-08T08:30","photoFile":"2026-12-08.jpg","checkOut":{"time":"2026-12-08T17:31"}},
+          "2026-12-09": {"time":"2026-12-09T08:45","photoFile":"2026-12-09.jpg"},
+          "2026-11-30": {"time":"2026-11-30T08:00","photoFile":"2026-11-30.jpg","checkOut":{"time":"2026-11-30T20:00"}}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"averageWorkedMinutes":511}
+    },
+    {
+      "id": "streak-average-worked-minutes-without-check-outs",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg"},
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"2026-12-08.jpg"},
+          "2026-11-30": {"time":"2026-11-30T09:00","photoFile":"2026-11-30.jpg","checkOut":{"time":"2026-11-30T18:00"}}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"averageWorkedMinutes":null}
+    },
+    {
+      "id": "streak-check-out-is-optional",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg","checkOut":{"time":"2026-12-07T18:00"}},
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"streak":3,"bestStreak":3}
+    },
+    {
+      "id": "streak-week-starts-monday-and-counts-today",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T14:05",
+      "data": {
+        "checkins": {
+          "2026-12-06": {"time":"2026-12-06T09:00","photoFile":"2026-12-06.jpg","checkOut":{"time":"2026-12-06T17:00"}},
+          "2026-12-07": {"time":"2026-12-07T08:30","photoFile":"2026-12-07.jpg","checkOut":{"time":"2026-12-07T17:00"}},
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T08:12","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"weekWorkedMinutes":863}
+    },
+    {
+      "id": "streak-week-includes-weekend-overtime",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-13T20:00",
+      "data": {
+        "checkins": {
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg","checkOut":{"time":"2026-12-07T18:00"}},
+          "2026-12-13": {"time":"2026-12-13T09:00","photoFile":"2026-12-13.jpg","checkOut":{"time":"2026-12-13T13:00"}}
+        },
+        "workDays": [2,3,4,5,6], "offDays": ["2026-12-08"], "overtimeDays": ["2026-12-13"],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"weekWorkedMinutes":780}
+    },
+    {
+      "id": "streak-week-resets-next-monday",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-14T08:30",
+      "data": {
+        "checkins": {
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg","checkOut":{"time":"2026-12-07T18:00"}},
+          "2026-12-13": {"time":"2026-12-13T09:00","photoFile":"2026-12-13.jpg","checkOut":{"time":"2026-12-13T13:00"}}
+        },
+        "workDays": [2,3,4,5,6], "offDays": ["2026-12-08"], "overtimeDays": ["2026-12-13"],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"weekWorkedMinutes":0}
+    },
+    {
+      "id": "streak-week-clamps-negative-elapsed",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T09:00",
+      "data": {
+        "checkins": {
+          "2026-12-09": {"time":"2026-12-09T09:30","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"weekWorkedMinutes":0}
+    },
+    {
+      "id": "streak-month-skips-off-days-and-pending-today",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-10T08:38",
+      "data": {
+        "checkins": {
+          "2026-11-30": {"time":"2026-11-30T09:00","photoFile":"2026-11-30.jpg"},
+          "2026-12-02": {"time":"2026-12-02T09:00","photoFile":"2026-12-02.jpg"},
+          "2026-12-03": {"time":"2026-12-03T09:00","photoFile":"2026-12-03.jpg"},
+          "2026-12-04": {"time":"2026-12-04T09:00","photoFile":"2026-12-04.jpg"},
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": ["2026-12-08"], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"monthAttendance":{"present":5,"required":6}}
+    },
+    {
+      "id": "streak-month-counts-today-after-check-in",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-10T08:38",
+      "data": {
+        "checkins": {
+          "2026-11-30": {"time":"2026-11-30T09:00","photoFile":"2026-11-30.jpg"},
+          "2026-12-02": {"time":"2026-12-02T09:00","photoFile":"2026-12-02.jpg"},
+          "2026-12-03": {"time":"2026-12-03T09:00","photoFile":"2026-12-03.jpg"},
+          "2026-12-04": {"time":"2026-12-04T09:00","photoFile":"2026-12-04.jpg"},
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"},
+          "2026-12-10": {"time":"2026-12-10T08:12","photoFile":"2026-12-10.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": ["2026-12-08"], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"monthAttendance":{"present":6,"required":7}}
+    },
+    {
+      "id": "streak-month-counts-marked-overtime-in-past-month",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "reference": "2026-11-01T00:00",
+      "data": {
+        "checkins": {
+          "2026-11-02": {"time":"2026-11-02T09:00","photoFile":"2026-11-02.jpg"},
+          "2026-11-07": {"time":"2026-11-07T09:00","photoFile":"2026-11-07.jpg"},
+          "2026-11-14": {"time":"2026-11-14T09:00","photoFile":"2026-11-14.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": ["2026-11-07","2026-11-08"],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"monthAttendance":{"present":2,"required":23}}
+    },
+    {
+      "id": "streak-month-present-cannot-exceed-required",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-05": {"time":"2026-12-05T09:00","photoFile":"2026-12-05.jpg"},
+          "2026-12-06": {"time":"2026-12-06T09:00","photoFile":"2026-12-06.jpg"}
+        },
+        "workDays": [2], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"monthAttendance":{"present":0,"required":1}}
+    },
+    {
+      "id": "streak-future-month-empty",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "reference": "2027-01-05T00:00",
+      "data": {
+        "checkins": {
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"monthAttendance":{"present":0,"required":0}}
+    },
+    {
+      "id": "streak-short-duration-hours-and-minutes",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "minutes": 2493,
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"shortDuration":"41g 33p"}
+    },
+    {
+      "id": "streak-short-duration-hours",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "minutes": 120,
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"shortDuration":"2g"}
+    },
+    {
+      "id": "streak-short-duration-minutes",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "minutes": 16,
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"shortDuration":"16p"}
+    },
+    {
+      "id": "streak-short-duration-zero",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "minutes": 0,
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"shortDuration":"0p"}
+    },
+    {
+      "id": "streak-short-duration-negative",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T00:00",
+      "minutes": -95,
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"shortDuration":"1g 35p"}
+    },
+    {
+      "id": "today-before-start",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:12",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "beforeStart",
+        "status": "Còn 48 phút tới giờ làm",
+        "bigDisplay": "8:12",
+        "displayMode": "clock",
+        "action": "markOff",
+        "actionTitle": "Hôm nay nghỉ",
+        "canHoldToCheckIn": true,
+        "canHoldToCheckOut": false,
+        "isNearWorkEnd": false
+      }
+    },
+    {
+      "id": "today-exact-start",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T09:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "beforeStart",
+        "status": "Tới giờ làm rồi",
+        "bigDisplay": "9:00",
+        "displayMode": "clock",
+        "action": "markOff",
+        "actionTitle": "Hôm nay nghỉ",
+        "canHoldToCheckIn": true,
+        "canHoldToCheckOut": false,
+        "isNearWorkEnd": false
+      }
+    },
+    {
+      "id": "today-late",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T09:12",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "late",
+        "status": "Muộn 12 phút, vẫn kịp mà",
+        "bigDisplay": "9:12",
+        "displayMode": "clock",
+        "action": "markOff",
+        "actionTitle": "Hôm nay nghỉ",
+        "canHoldToCheckIn": true,
+        "canHoldToCheckOut": false,
+        "isNearWorkEnd": false
+      }
+    },
+    {
+      "id": "today-one-hour-late",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T10:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "late",
+        "status": "Muộn 1 giờ, vẫn kịp mà",
+        "bigDisplay": "10:00",
+        "displayMode": "clock",
+        "action": "markOff",
+        "actionTitle": "Hôm nay nghỉ",
+        "canHoldToCheckIn": true,
+        "canHoldToCheckOut": false,
+        "isNearWorkEnd": false
+      }
+    },
+    {
+      "id": "today-very-late",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T23:31",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "late",
+        "status": "Chưa có mặt hôm nay, giữ thẻ là xong",
+        "bigDisplay": "23:31",
+        "displayMode": "clock",
+        "action": "markOff",
+        "actionTitle": "Hôm nay nghỉ",
+        "canHoldToCheckIn": true,
+        "canHoldToCheckOut": false,
+        "isNearWorkEnd": true
+      }
+    },
+    {
+      "id": "today-checked-in-early",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T10:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T08:12","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "checkedIn",
+        "status": "Có mặt sớm 48 phút",
+        "bigDisplay": "8:12",
+        "displayMode": "arrival",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": true,
+        "isNearWorkEnd": false,
+        "arrival": "sớm 48 phút"
+      }
+    },
+    {
+      "id": "today-checked-in-on-time",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T09:30",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "checkedIn",
+        "status": "Có mặt đúng giờ",
+        "bigDisplay": "9:00",
+        "displayMode": "arrival",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": true,
+        "isNearWorkEnd": false,
+        "arrival": "đúng giờ"
+      }
+    },
+    {
+      "id": "today-checked-in-late",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T10:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:20","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "checkedIn",
+        "status": "Có mặt là được rồi",
+        "bigDisplay": "9:20",
+        "displayMode": "arrival",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": true,
+        "isNearWorkEnd": false
+      }
+    },
+    {
+      "id": "today-arrival-exact-hour-early",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T10:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T08:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "checkedIn",
+        "status": "Có mặt sớm 1 giờ",
+        "bigDisplay": "8:00",
+        "displayMode": "arrival",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": true,
+        "isNearWorkEnd": false,
+        "arrival": "sớm 1 giờ"
+      }
+    },
+    {
+      "id": "today-arrival-hours-and-minutes-early",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T10:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T07:45","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "checkedIn",
+        "status": "Có mặt sớm 1 giờ 15 phút",
+        "bigDisplay": "7:45",
+        "displayMode": "arrival",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": true,
+        "isNearWorkEnd": false,
+        "arrival": "sớm 1 giờ 15 phút"
+      }
+    },
+    {
+      "id": "today-arrival-minutes-late",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T10:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:12","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "checkedIn",
+        "status": "Có mặt là được rồi",
+        "bigDisplay": "9:12",
+        "displayMode": "arrival",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": true,
+        "isNearWorkEnd": false,
+        "arrival": "muộn 12 phút"
+      }
+    },
+    {
+      "id": "today-arrival-hours-and-minutes-late",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T11:30",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T11:05","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "checkedIn",
+        "status": "Có mặt là được rồi",
+        "bigDisplay": "11:05",
+        "displayMode": "arrival",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": true,
+        "isNearWorkEnd": false,
+        "arrival": "muộn 2 giờ 5 phút"
+      }
+    },
+    {
+      "id": "today-checked-out",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T18:10",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T08:12","photoFile":"2026-12-09.jpg","checkOut":{"time":"2026-12-09T17:45","photoFile":"2026-12-09-out.jpg"}}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "checkedOut",
+        "status": "Trọn vẹn một ngày",
+        "bigDisplay": "9:33",
+        "displayMode": "worked",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": false,
+        "isNearWorkEnd": true
+      }
+    },
+    {
+      "id": "today-checked-out-exact-hours",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T19:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg","checkOut":{"time":"2026-12-09T18:00"}}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "checkedOut",
+        "status": "Trọn vẹn một ngày",
+        "bigDisplay": "9:00",
+        "displayMode": "worked",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": false,
+        "isNearWorkEnd": true
+      }
+    },
+    {
+      "id": "today-before-near-work-end",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T16:59",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T08:30","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "checkedIn",
+        "status": "Có mặt sớm 30 phút",
+        "bigDisplay": "8:30",
+        "displayMode": "arrival",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": true,
+        "isNearWorkEnd": false
+      }
+    },
+    {
+      "id": "today-at-near-work-end",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T17:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T08:30","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "checkedIn",
+        "status": "Có mặt sớm 30 phút",
+        "bigDisplay": "8:30",
+        "displayMode": "arrival",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": true,
+        "isNearWorkEnd": true
+      }
+    },
+    {
+      "id": "today-after-work-end",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T18:30",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"},
+          "2026-12-09": {"time":"2026-12-09T08:30","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "checkedIn",
+        "status": "Có mặt sớm 30 phút",
+        "bigDisplay": "8:30",
+        "displayMode": "arrival",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": true,
+        "isNearWorkEnd": true
+      }
+    },
+    {
+      "id": "today-marked-off",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:30",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": ["2026-12-09"], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "off",
+        "status": "Nghỉ ngơi đi, streak vẫn giữ",
+        "bigDisplay": "8:30",
+        "displayMode": "clock",
+        "action": "cancelOff",
+        "actionTitle": "Huỷ ngày nghỉ",
+        "canHoldToCheckIn": false,
+        "canHoldToCheckOut": false,
+        "isNearWorkEnd": false
+      }
+    },
+    {
+      "id": "today-weekend",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-12T08:30",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "notWorkDay",
+        "status": "Hôm nay được nghỉ",
+        "bigDisplay": "8:30",
+        "displayMode": "clock",
+        "action": "markOvertime",
+        "actionTitle": "Hôm nay tăng ca",
+        "canHoldToCheckIn": true,
+        "canHoldToCheckOut": false,
+        "isNearWorkEnd": false
+      }
+    },
+    {
+      "id": "today-weekend-overtime",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-12T08:30",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T08:45","photoFile":"2026-12-08.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": ["2026-12-12"],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "beforeStart",
+        "status": "Còn 30 phút tới giờ làm",
+        "bigDisplay": "8:30",
+        "displayMode": "clock",
+        "action": "cancelOvertime",
+        "actionTitle": "Huỷ tăng ca",
+        "canHoldToCheckIn": true,
+        "canHoldToCheckOut": false,
+        "isNearWorkEnd": false
+      }
+    },
+    {
+      "id": "today-first-day",
+      "area": "today",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:30",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "kind": "firstDay",
+        "status": "Ngày đầu tiên. Giữ thẻ để bắt đầu",
+        "bigDisplay": "8:30",
+        "displayMode": "clock",
+        "action": null,
+        "actionTitle": null,
+        "canHoldToCheckIn": true,
+        "canHoldToCheckOut": false,
+        "isNearWorkEnd": false
+      }
+    },
+    {
+      "id": "reminders-disabled",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": false, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {"reminders": []}
+    },
+    {
+      "id": "reminders-before-start-skips-weekends",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-09","fireDate":"2026-12-09T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-after-start",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T09:30",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-already-checked-in",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:00",
+      "data": {
+        "checkins": {
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Streak 1 ngày đang chờ bạn đó."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-off-day",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": ["2026-12-10"], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-09","fireDate":"2026-12-09T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-saturday-overtime",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": ["2026-12-12"],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-09","fireDate":"2026-12-09T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-12","fireDate":"2026-12-12T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-default-fourteen-day-horizon",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:00",
+      "data": {
+        "checkins": {},
+        "workDays": [1,2,3,4,5,6,7], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-09","fireDate":"2026-12-09T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-12","fireDate":"2026-12-12T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-13","fireDate":"2026-12-13T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-19","fireDate":"2026-12-19T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-20","fireDate":"2026-12-20T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-custom-three-day-horizon",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:00",
+      "days": 3,
+      "data": {
+        "checkins": {},
+        "workDays": [1,2,3,4,5,6,7], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-09","fireDate":"2026-12-09T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-body-with-streak",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:00",
+      "data": {
+        "checkins": {
+          "2026-12-07": {"time":"2026-12-07T09:00","photoFile":"2026-12-07.jpg"},
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"2026-12-08.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-09","fireDate":"2026-12-09T09:00","body":"Streak 2 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Streak 2 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Streak 2 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Streak 2 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Streak 2 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Streak 2 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Streak 2 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Streak 2 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Streak 2 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Streak 2 ngày đang chờ bạn đó."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-check-out-before-work-end",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T10:00",
+      "data": {
+        "checkins": {
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": true, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.out.2026-12-09","fireDate":"2026-12-09T18:00","body":"Tới giờ về rồi, giữ thẻ để ra về nhé."},
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Streak 1 ngày đang chờ bạn đó."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-check-out-disabled",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T10:00",
+      "data": {
+        "checkins": {
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Streak 1 ngày đang chờ bạn đó."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-check-out-without-check-in",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T10:00",
+      "data": {
+        "checkins": {},
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": true, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-check-out-already-complete",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T17:00",
+      "data": {
+        "checkins": {
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg","checkOut":{"time":"2026-12-09T16:30"}}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": true, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Streak 1 ngày đang chờ bạn đó."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-check-out-at-work-end",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T18:00",
+      "data": {
+        "checkins": {
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": true, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Streak 1 ngày đang chờ bạn đó."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-check-out-after-work-end",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T18:30",
+      "data": {
+        "checkins": {
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": true, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.2026-12-10","fireDate":"2026-12-10T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-11","fireDate":"2026-12-11T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-14","fireDate":"2026-12-14T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-15","fireDate":"2026-12-15T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-16","fireDate":"2026-12-16T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-17","fireDate":"2026-12-17T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-18","fireDate":"2026-12-18T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-21","fireDate":"2026-12-21T09:00","body":"Streak 1 ngày đang chờ bạn đó."},
+          {"id":"imhere.reminder.2026-12-22","fireDate":"2026-12-22T09:00","body":"Streak 1 ngày đang chờ bạn đó."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-check-out-with-check-in-reminders-disabled",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T10:00",
+      "data": {
+        "checkins": {
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"2026-12-09.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": false, "checkoutRemindersOn": true, "compactPhotos": false
+      },
+      "expect": {
+        "reminders": [
+          {"id":"imhere.reminder.out.2026-12-09","fireDate":"2026-12-09T18:00","body":"Tới giờ về rồi, giữ thẻ để ra về nhé."}
+        ]
+      }
+    }
+  ]
+}
