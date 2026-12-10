@@ -31,7 +31,7 @@ struct HomeWidgetContent: Equatable, Sendable {
         switch state.kind {
         case .checkedOut:
             let checkIn = data.checkins[calendar.dayKey(for: now)]
-            let arrival = checkIn.map { DayText.clock($0.time, calendar: calendar) } ?? "—"
+            let arrival = checkIn?.arrivalTime.map { DayText.clock($0, calendar: calendar) } ?? "—"
             let leave = checkIn?.checkOut.map { DayText.clock($0.time, calendar: calendar) } ?? "—"
             return Self(headline: "Đã ra về", detail: "\(arrival) → \(leave)", mood: sky.isDark ? .sleeping : .joy)
         case .checkedIn:

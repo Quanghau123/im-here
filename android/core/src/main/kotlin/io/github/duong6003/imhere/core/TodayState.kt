@@ -55,6 +55,11 @@ data class TodayState(
 
             val checkIn = data.checkins[key]
             if (checkIn != null) {
+                val arrivalTime = checkIn.arrivalTime
+                if (arrivalTime == null) {
+                    return TodayState(Kind.checkedOut, "Thiếu giờ vào", "—",
+                        DisplayMode.worked, action = null, isNearWorkEnd = isNearWorkEnd)
+                }
                 val worked = StreakRules.workedMinutes(checkIn)
                 if (worked != null && (!requiresCheckOutPhoto || checkIn.checkOut?.photoFile != null)) {
                     return TodayState(
@@ -67,11 +72,11 @@ data class TodayState(
                     )
                 }
 
-                val minutes = StreakRules.minutesFromStart(checkIn.time, data, calendar)
+                val minutes = StreakRules.minutesFromStart(arrivalTime, data, calendar)
                 return TodayState(
                     kind = Kind.checkedIn,
                     status = checkedInStatus(minutes),
-                    bigDisplay = DayText.clock(checkIn.time, calendar),
+                    bigDisplay = DayText.clock(arrivalTime, calendar),
                     displayMode = DisplayMode.arrival,
                     action = null,
                     isNearWorkEnd = isNearWorkEnd,

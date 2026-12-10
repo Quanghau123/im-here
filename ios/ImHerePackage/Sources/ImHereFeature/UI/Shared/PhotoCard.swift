@@ -17,16 +17,13 @@ struct SelfieImage<Missing: View>: View {
         let image: UIImage?
     }
 
-    private var photoTime: Date {
-        kind == .checkIn ? checkIn.time : (checkIn.checkOut?.time ?? checkIn.time)
-    }
-
     private var photoURL: URL? {
         kind == .checkIn ? store.photoURL(for: dayKey) : store.checkOutPhotoURL(for: dayKey)
     }
 
     var body: some View {
         let cache = ThumbnailCache.shared
+        let photoTime = (kind == .checkIn ? checkIn.arrivalTime : checkIn.checkOut?.time) ?? .distantPast
         let key = cache.key(dayKey: dayKey, kind: kind, time: photoTime, size: size)
         let result = loaded?.key == key ? loaded : nil
         Group {
@@ -79,18 +76,17 @@ struct PhotoCard: View {
 
     @Environment(AttendanceStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.todayStart) private var todayStart
 
-    private var hasCheckOutPhoto: Bool {
-        checkIn.checkOut?.photoFile != nil
-    }
+    private var todayKey: DayKey { store.calendar.dayKey(for: todayStart) }
 
     private var hasVideo: Bool {
         store.hasVideo(for: dayKey)
     }
 
     private var timeRangeText: String {
-        let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
-        if let checkOut = checkIn.checkOut {
+        let inClock = checkIn.arrivalTime.map { DayText.clock($0, calendar: store.calendar) } ?? "—"
+        if let checkOut = checkIn.checkOut, checkIn.halfDayStatus != .missingOut {
             return "\(inClock) → \(DayText.clock(checkOut.time, calendar: store.calendar))"
         }
         return "\(inClock) → —"
@@ -98,7 +94,7 @@ struct PhotoCard: View {
 
     var body: some View {
         ZStack {
-            if hasCheckOutPhoto {
+            if checkIn.halfDayStatus == nil {
                 backCard
             }
             frontCard
@@ -125,9 +121,16 @@ struct PhotoCard: View {
     private var frontCard: some View {
         Color.clear
             .overlay {
-                SelfieImage(dayKey: dayKey, kind: .checkIn, checkIn: checkIn, size: size) { MissingPhoto() }
+                let kind: PhotoKind = checkIn.halfDayStatus == .missingIn ? .checkOut : .checkIn
+                SelfieImage(dayKey: dayKey, kind: kind, checkIn: checkIn, size: size) { MissingPhoto() }
             }
             .clipped()
+            .overlay(alignment: .topLeading) {
+                if dayKey < todayKey, let status = checkIn.halfDayStatus {
+                    HalfDayBadge(status: status, style: .card)
+                        .padding(14)
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if hasVideo {
                     VideoBadge(style: .card)
@@ -157,12 +160,8 @@ struct PhotoCard: View {
 
     private var accessibilityLabel: String {
         let date = store.calendar.date(for: dayKey).map { DayText.long($0, calendar: store.calendar) } ?? label
-        let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
+        let details = checkIn.photoAccessibilityDetails(calendar: store.calendar, dayKey: dayKey, todayKey: todayKey)
         let videoSuffix = hasVideo ? ", video" : ""
-        if let checkOut = checkIn.checkOut, hasCheckOutPhoto {
-            let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
-            return "\(date), vào \(inClock), ra \(outClock), 2 ảnh\(videoSuffix)"
-        }
-        return "\(date), vào \(inClock), chưa chụp ra về\(videoSuffix)"
+        return "\(date), \(details)\(videoSuffix)"
     }
 }

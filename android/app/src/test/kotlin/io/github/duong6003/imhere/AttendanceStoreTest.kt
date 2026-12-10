@@ -1,5 +1,6 @@
 package io.github.duong6003.imhere
 
+import io.github.duong6003.imhere.core.AttendanceData
 import io.github.duong6003.imhere.core.CheckOut
 import io.github.duong6003.imhere.core.PhotoKind
 import io.github.duong6003.imhere.core.TodayState
@@ -7,6 +8,9 @@ import java.io.File
 import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -22,6 +26,37 @@ class AttendanceStoreTest {
     private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
     private val arrival = Instant.parse("2026-12-10T01:44:00Z")
     private val departure = Instant.parse("2026-12-10T11:05:00Z")
+
+    @Test
+    fun `overlapping writes from two store handles keep both records`() {
+        val first = AttendanceStore(directory)
+        val second = AttendanceStore(directory)
+        val firstWriting = CountDownLatch(1)
+        val secondStarted = CountDownLatch(1)
+        val secondFinished = CountDownLatch(1)
+        val threads = Executors.newFixedThreadPool(2)
+        try {
+            val a = threads.submit {
+                first.record(PhotoKind.checkIn, arrival, zone) { output, _ ->
+                    firstWriting.countDown()
+                    assertTrue(secondStarted.await(5, TimeUnit.SECONDS))
+                    secondFinished.await(500, TimeUnit.MILLISECONDS)
+                    output.write(1)
+                }
+            }
+            assertTrue(firstWriting.await(5, TimeUnit.SECONDS))
+            val b = threads.submit {
+                secondStarted.countDown()
+                second.record(PhotoKind.checkIn, arrival.plusSeconds(86_400), zone) { output, _ -> output.write(2) }
+                secondFinished.countDown()
+            }
+            a.get(5, TimeUnit.SECONDS)
+            b.get(5, TimeUnit.SECONDS)
+            assertEquals(setOf("2026-12-10", "2026-12-11"), first.read().checkins.keys)
+        } finally {
+            threads.shutdownNow()
+        }
+    }
 
     @Test
     fun `check in and check out persist iOS timestamps and file names`() {
@@ -108,27 +143,88 @@ class AttendanceStoreTest {
     }
 
     @Test
-    fun `retaking current photos preserves both timestamps and rejects past days`() {
+    fun `retaking replaces the draft atomically and a restored session sees the commit`() {
         val day = "2026-12-10"
         val store = AttendanceStore(directory)
         store.record(PhotoKind.checkIn, arrival, zone) { output, _ -> output.write(1) }
         val saved = store.record(PhotoKind.checkOut, departure, zone) { output, _ -> output.write(2) }
-        store.retake(PhotoKind.checkIn, day, departure, zone) { output, _ -> output.write(3) }
-        store.retake(PhotoKind.checkOut, day, departure, zone) { output, _ -> output.write(4) }
+        for ((kind, byte) in listOf(PhotoKind.checkIn to 3, PhotoKind.checkOut to 4)) {
+            val target = CaptureTarget(kind, day, departure, zone, retake = true)
+            val restored = requireNotNull(CaptureTarget.restore(target.save()))
+            assertEquals(target, restored)
+
+            val draft = File(directory, "${target.id}.jpg").apply { writeBytes(byteArrayOf(byte.toByte())) }
+            val receipt = File(directory, "${target.id}.committing").apply { createNewFile() }
+            assertFalse(restored.isCommitted(saved, draft, receipt))
+            assertEquals(saved, store.saveCapture(target, draft, receipt) { departure })
+            assertTrue(restored.isCommitted(store.read(), draft, receipt))
+            assertFalse(draft.exists())
+        }
         assertEquals(saved, store.read())
         assertEquals(3, store.photo("$day.jpg")?.readBytes()?.single()?.toInt())
         assertEquals(4, store.photo("$day-out.jpg")?.readBytes()?.single()?.toInt())
+    }
 
-        assertThrows(IOException::class.java) {
-            store.retake(PhotoKind.checkOut, day, departure, zone) { output, _ ->
-                output.write(5)
-                throw IOException("disk full")
-            }
+    @Test
+    fun `capture crossing midnight leaves the draft and cancels an uncommitted photo`() {
+        val before = Instant.parse("2026-12-10T16:59:59Z")
+        val after = before.plusSeconds(1)
+        val store = AttendanceStore(directory)
+        val target = CaptureTarget(PhotoKind.checkIn, "2026-12-10", before, zone, retake = false)
+        val draft = File(directory, "review.jpg").apply { writeText("draft") }
+        val receipt = File(directory, "review.committing")
+        val times = listOf(before, after).iterator()
+
+        assertThrows(CaptureDayChanged::class.java) { store.saveCapture(target, draft, receipt, times::next) }
+        assertEquals(AttendanceData(), store.read())
+        assertEquals("draft", draft.readText())
+        assertNull(store.photo("2026-12-10.jpg"))
+
+        val saved = store.saveCapture(target, draft, receipt) { before }
+        assertEquals(before, saved.checkins.getValue("2026-12-10").time)
+        assertTrue(target.isCommitted(store.read(), draft, receipt))
+    }
+
+    @Test
+    fun `opening rolls back uncommitted photos and stages but keeps referenced media`() {
+        val store = AttendanceStore(directory)
+        val saved = store.record(PhotoKind.checkIn, arrival, zone) { output, _ -> output.write(1) }
+        val media = File(directory, "checkins")
+        val video = File(media, "2026-12-10.mp4").apply { writeText("video") }
+        val linked = store.updateSettings { data ->
+            data.copy(checkins = saved.checkins.mapValues { (_, entry) -> entry.copy(videoFile = video.name) })
         }
-        assertEquals(4, store.photo("$day-out.jpg")?.readBytes()?.single()?.toInt())
-        assertThrows(IllegalStateException::class.java) {
-            store.retake(PhotoKind.checkIn, day, departure.plusSeconds(86_400), zone) { _, _ -> error("Unexpected write") }
-        }
+        val leftovers = listOf(
+            File(directory, ".pending-json.tmp"),
+            File(media, ".pending-photo.tmp"),
+            File(media, "2026-12-11.jpg"),
+            File(media, "2026-12-10-out.jpg"),
+        ).onEach { it.writeText("orphan") }
+
+        assertEquals(linked, AttendanceStore(directory).open().data)
+        assertTrue(leftovers.none(File::exists))
+        assertTrue(video.isFile)
+        assertEquals(1, store.photo("2026-12-10.jpg")?.readBytes()?.single()?.toInt())
+    }
+
+    @Test
+    fun `a corrupt JSON and its pictures are preserved before opening a fresh store`() {
+        val store = AttendanceStore(directory)
+        store.record(PhotoKind.checkIn, arrival, zone) { output, _ -> output.write(1) }
+        val corrupt = "{broken json"
+        File(directory, "attendance.json").writeText(corrupt)
+
+        val opened = AttendanceStore(directory).open()
+        val recovery = File(directory, requireNotNull(opened.recoveryFolder))
+        assertEquals(AttendanceData(), opened.data)
+        assertEquals(corrupt, File(recovery, "attendance.corrupt.json").readText())
+        assertEquals(1, File(recovery, "checkins/2026-12-10.jpg").readBytes().single().toInt())
+        assertNull(store.photo("2026-12-10.jpg"))
+
+        store.record(PhotoKind.checkIn, arrival, zone) { output, _ -> output.write(2) }
+        assertEquals(2, store.photo("2026-12-10.jpg")?.readBytes()?.single()?.toInt())
+        assertEquals(1, File(recovery, "checkins/2026-12-10.jpg").readBytes().single().toInt())
+        assertNull(store.open().recoveryFolder)
     }
 
     @Test

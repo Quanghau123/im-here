@@ -75,6 +75,16 @@ struct TodayState: Equatable, Sendable {
         let isNearWorkEnd = nowMinutes >= (workEndMinutes - 60)
 
         if let checkIn = data.checkins[key] {
+            if checkIn.halfDayStatus == .missingIn {
+                return TodayState(
+                    kind: .checkedOut,
+                    status: "Thiếu giờ vào",
+                    bigDisplay: "—",
+                    displayMode: .worked,
+                    action: nil,
+                    isNearWorkEnd: isNearWorkEnd
+                )
+            }
             // Widget khoá vẫn đọc bản ghi cũ chỉ có giờ ra theo cách cũ.
             if (!requiresCheckOutPhoto || checkIn.checkOut?.photoFile != nil),
                let worked = StreakRules.workedMinutes(checkIn) {
@@ -89,11 +99,11 @@ struct TodayState: Equatable, Sendable {
                 )
             }
 
-            let minutes = StreakRules.minutesFromStart(checkIn.time, data: data, calendar: calendar)
-            let arrivalClock = DayText.clock(checkIn.time, calendar: calendar)
+            let minutes = checkIn.arrivalTime.map { StreakRules.minutesFromStart($0, data: data, calendar: calendar) }
+            let arrivalClock = checkIn.arrivalTime.map { DayText.clock($0, calendar: calendar) } ?? "—"
             return TodayState(
                 kind: .checkedIn,
-                status: checkedInStatus(minutes),
+                status: minutes.map(checkedInStatus) ?? "Đã có mặt",
                 bigDisplay: arrivalClock,
                 displayMode: .arrival,
                 action: nil,

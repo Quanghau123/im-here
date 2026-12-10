@@ -1,11 +1,18 @@
 package io.github.duong6003.imhere
 
-import android.app.TimePickerDialog
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.AnimationVector4D
+import androidx.compose.animation.core.TwoWayConverter
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateValueAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -16,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -27,28 +35,44 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,10 +86,12 @@ import io.github.duong6003.imhere.ui.CompanionMood
 import io.github.duong6003.imhere.ui.CompanionView
 import io.github.duong6003.imhere.ui.GlassAction
 import io.github.duong6003.imhere.ui.LocalSky
+import io.github.duong6003.imhere.ui.LocalReduceMotion
+import io.github.duong6003.imhere.ui.Motion
 import io.github.duong6003.imhere.ui.Sky
 import io.github.duong6003.imhere.ui.SkyBackground
 import io.github.duong6003.imhere.ui.SkyText
-import io.github.duong6003.imhere.ui.floatingTabSpace
+import io.github.duong6003.imhere.ui.LocalFloatingTabSpace
 import io.github.duong6003.imhere.ui.skyCard
 import io.github.duong6003.imhere.ui.skyPill
 import java.time.LocalTime
@@ -84,8 +110,8 @@ internal fun SettingsScreen(
     onRetention: (Int?) -> Unit,
     onReminders: () -> Unit,
 ) {
-    val context = LocalContext.current
     val sky = LocalSky.current
+    var editingStart by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val start = DayText.clock(data.workStartHour, data.workStartMinute)
     val end = DayText.clock(data.workEndHour, data.workEndMinute)
     val reminders = buildList {
@@ -103,7 +129,13 @@ internal fun SettingsScreen(
         val status: @Composable () -> Unit = {
             Row(Modifier.skyPill().padding(horizontal = 12.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_today), null, Modifier.size(14.dp), tint = sky.accent)
+                val icon = when (sky) {
+                    Sky.Dawn -> R.drawable.ic_sky_dawn
+                    Sky.Day -> R.drawable.ic_today
+                    Sky.Dusk -> R.drawable.ic_sky_dusk
+                    Sky.Night -> R.drawable.ic_sky_night
+                }
+                Icon(painterResource(icon), null, Modifier.size(14.dp), tint = if (sky.isDark) sky.accentText else sky.accent)
                 val mode = if (visual.sky == Sky.Mode.Auto) "Tự động" else "Cố định"
                 Text("${sky.title} · $mode", style = SkyText.roundedFootnote)
             }
@@ -128,44 +160,107 @@ internal fun SettingsScreen(
             CompanionPicker(visual.companion) { onVisualChange(visual.copy(companion = it)) }
         }
         SettingsSection("Ngày làm việc", "Ngày nghỉ hay tăng ca bất chợt thì đánh dấu ngay ở màn Hôm nay.") {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                workWeek.forEach { day ->
-                    val picked = day in data.workDays
-                    Box(Modifier.weight(1f).heightIn(min = 48.dp).selectable(picked,
-                        enabled = enabled && (!picked || data.workDays.size > 1), role = Role.Checkbox) {
-                            onUpdate { it.copy(workDays = if (picked) it.workDays - day else it.workDays + day) }
-                        }.semantics { contentDescription = DayText.weekdayName(day) },
-                        contentAlignment = Alignment.Center) {
-                        Text(if (day == 1) "CN" else "T$day",
-                            Modifier.size(40.dp).background(if (picked) sky.ink else sky.track, CircleShape)
-                                .padding(top = 10.dp),
-                            color = if (picked) sky.inkInverse else sky.inkSecondary,
-                            style = SkyText.roundedFootnote, textAlign = TextAlign.Center, maxLines = 1)
-                    }
-                }
+            WeekdayPicker(data.workDays, enabled) { day ->
+                onUpdate { it.copy(workDays = if (day in it.workDays) it.workDays - day else it.workDays + day) }
             }
         }
         SettingsSection("Giờ làm", "Giờ vào và giờ tan dùng cho nhịp ngày hôm nay và lịch nhắc nhở.") {
-            ValueRow("Vào làm lúc", start, enabled) {
-                TimePickerDialog(context, { _, hour, minute ->
-                    onUpdate { it.copy(workStartHour = hour, workStartMinute = minute) }
-                }, data.workStartHour.coerceIn(0, 23), data.workStartMinute.coerceIn(0, 59), true).show()
-            }
+            ValueRow("Vào làm lúc", start, enabled) { editingStart = true }
             SettingsDivider()
-            ValueRow("Giờ tan làm", end, enabled) {
-                TimePickerDialog(context, { _, hour, minute ->
-                    onUpdate { it.copy(workEndHour = hour, workEndMinute = minute) }
-                }, data.workEndHour.coerceIn(0, 23), data.workEndMinute.coerceIn(0, 59), true).show()
-            }
+            ValueRow("Giờ tan làm", end, enabled) { editingStart = false }
             SettingsDivider()
-            ValueRow("Nhắc nhở", "$reminders ›", enabled, onReminders)
+            ValueRow("Nhắc nhở", reminders, enabled, icon = R.drawable.ic_chevron_right, onClick = onReminders)
         }
         SettingsSection("Ảnh", "Xoá ảnh cũ chỉ xoá ảnh, giờ vào, giờ ra và chuỗi ngày vẫn giữ. Ảnh nhẹ lưu nhỏ hơn (800px) để tiết kiệm dung lượng, áp dụng cho ảnh chụp từ giờ.") {
             ChoiceRow("Tự xoá ảnh cũ", data.photoRetentionDays, retentionOptions, ::retentionTitle, enabled, onRetention)
             SettingsDivider()
             SwitchRow("Lưu ảnh nhẹ", data.compactPhotos, enabled) { value ->
                 onUpdate { it.copy(compactPhotos = value) }
+            }
+        }
+    }
+    editingStart?.let { startTime ->
+        WorkTimeDialog(
+            title = if (startTime) "Vào làm lúc" else "Giờ tan làm",
+            hour = if (startTime) data.workStartHour else data.workEndHour,
+            minute = if (startTime) data.workStartMinute else data.workEndMinute,
+            onDismiss = { editingStart = null },
+            onSave = { hour, minute ->
+                editingStart = null
+                onUpdate {
+                    if (startTime) it.copy(workStartHour = hour, workStartMinute = minute)
+                    else it.copy(workEndHour = hour, workEndMinute = minute)
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WorkTimeDialog(
+    title: String,
+    hour: Int,
+    minute: Int,
+    onDismiss: () -> Unit,
+    onSave: (Int, Int) -> Unit,
+) {
+    val state = rememberTimePickerState(hour.coerceIn(0, 23), minute.coerceIn(0, 59), is24Hour = true)
+    val window = LocalWindowInfo.current.containerSize
+    val compact = with(LocalDensity.current) {
+        window.height.toDp() < 500.dp || window.width.toDp() < 360.dp || fontScale >= 1.4f
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Box(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) {
+                if (compact) TimeInput(state) else TimePicker(state)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(state.hour, state.minute) }) { Text("Lưu") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Huỷ") } },
+    )
+}
+
+@Composable
+private fun WeekdayPicker(selected: Set<Int>, enabled: Boolean, onToggle: (Int) -> Unit) {
+    val sky = LocalSky.current
+    val haptic = LocalHapticFeedback.current
+    val reduced = LocalReduceMotion.current
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 12.dp).selectableGroup()) {
+        val available = maxWidth
+        val columns = (available / 48.dp).toInt()
+        val daysPerRow = if (columns >= 7) 7 else minOf(4, columns.coerceAtLeast(1))
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            for (week in workWeek.chunked(daysPerRow)) {
+                val gap = ((available - 48.dp * week.size) / (week.size - 1).coerceAtLeast(1)).coerceIn(0.dp, 4.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    for (day in week) {
+                        val picked = day in selected
+                        val timing = if (reduced) tween<Color>(200, easing = Motion.easeInOut) else Motion.spring(200, .15f)
+                        val fill = animateColorAsState(if (picked) sky.ink else sky.track, timing, label = "Nền ngày làm")
+                        val ink = animateColorAsState(if (picked) sky.inkInverse else sky.inkSecondary, timing, label = "Chữ ngày làm")
+                        Box(Modifier.size(48.dp).selectable(picked,
+                            enabled = enabled && (!picked || selected.size > 1), role = Role.Checkbox) {
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                onToggle(day)
+                            }.semantics { contentDescription = DayText.weekdayName(day) },
+                            contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(40.dp).clip(CircleShape).drawBehind { drawRect(fill.value) },
+                                contentAlignment = Alignment.Center) {
+                                val fontScale = LocalDensity.current.fontScale
+                                Text(if (day == 1) "CN" else "T$day",
+                                    Modifier.semantics { hideFromAccessibility() },
+                                    color = ink.value,
+                                    style = SkyText.roundedFootnote.copy(
+                                        fontSize = (13 * minOf(fontScale, 1.5f) / fontScale).sp,
+                                        lineHeight = (18 * minOf(fontScale, 1.5f) / fontScale).sp,
+                                    ), textAlign = TextAlign.Center, maxLines = 1)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -176,47 +271,48 @@ private fun SkyPicker(selected: Sky.Mode, onSelect: (Sky.Mode) -> Unit) {
     val sky = LocalSky.current
     val haptic = LocalHapticFeedback.current
     val large = LocalDensity.current.fontScale >= 1.35f
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp).selectableGroup(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val columns = if (large) 3 else 5
-        Sky.Mode.entries.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { mode ->
-                    val picked = selected == mode
-                    Column(
-                        Modifier.weight(1f).selectable(picked, role = Role.RadioButton) {
-                            if (!picked) {
-                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                onSelect(mode)
-                            }
-                        },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        val shape = RoundedCornerShape(14.dp)
-                        Box(Modifier.fillMaxWidth().aspectRatio(.75f)
-                            .border(2.dp, if (picked) sky.accent else Color.Transparent, shape)
-                            .padding(4.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                            if (mode == Sky.Mode.Auto) {
-                                Row(Modifier.matchParentSize()) {
-                                    Sky.entries.forEach { phase ->
-                                        SkyBackground(Sky.resolve(Sky.Mode.entries.first { it.fixed == phase }, LocalTime.MIDNIGHT),
-                                            Modifier.weight(1f), paused = true)
-                                    }
+    PickerOutline(selected) { outline ->
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp).selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val columns = if (large) 3 else 5
+            Sky.Mode.entries.chunked(columns).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { mode ->
+                        val picked = selected == mode
+                        Column(
+                            Modifier.weight(1f).selectable(picked, role = Role.RadioButton) {
+                                if (!picked) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    onSelect(mode)
                                 }
-                                Text("◷", Modifier.background(Sky.autoBadgeFill, CircleShape)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp), color = Sky.autoBadgeInk,
-                                    style = SkyText.headline)
-                            } else {
-                                SkyBackground(Sky.resolve(mode, LocalTime.MIDNIGHT), Modifier.matchParentSize(),
-                                    showsCelestialShowcase = true, paused = true)
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(Modifier.fillMaxWidth().aspectRatio(.75f)
+                                .then(outline(mode))
+                                .padding(4.dp).clip(RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                                if (mode == Sky.Mode.Auto) {
+                                    Row(Modifier.matchParentSize()) {
+                                        Sky.entries.forEach { phase ->
+                                            SkyBackground(Sky.resolve(Sky.Mode.entries.first { it.fixed == phase }, LocalTime.MIDNIGHT),
+                                                Modifier.weight(1f), paused = true)
+                                        }
+                                    }
+                                    Icon(painterResource(R.drawable.ic_clock), null,
+                                        Modifier.background(Sky.autoBadgeFill, CircleShape).padding(4.dp).size(16.dp),
+                                        tint = Sky.autoBadgeInk)
+                                } else {
+                                    SkyBackground(Sky.resolve(mode, LocalTime.MIDNIGHT), Modifier.matchParentSize(),
+                                        showsCelestialShowcase = true, paused = true)
+                                }
                             }
+                            Text(mode.title, color = if (picked) sky.ink else sky.inkSecondary, textAlign = TextAlign.Center,
+                                style = SkyText.caption2, fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium)
                         }
-                        Text(mode.title, color = if (picked) sky.ink else sky.inkSecondary, textAlign = TextAlign.Center,
-                            style = SkyText.caption2, fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium)
                     }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
-                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
@@ -226,35 +322,78 @@ private fun SkyPicker(selected: Sky.Mode, onSelect: (Sky.Mode) -> Unit) {
 private fun CompanionPicker(selected: Companion, onSelect: (Companion) -> Unit) {
     val sky = LocalSky.current
     val haptic = LocalHapticFeedback.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp).selectableGroup(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Companion.entries.chunked(3).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { kind ->
-                    val picked = selected == kind
-                    Column(
-                        Modifier.weight(1f).selectable(picked, role = Role.RadioButton) {
-                            if (!picked) {
-                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                onSelect(kind)
+    PickerOutline(selected) { outline ->
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 18.dp).selectableGroup(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Companion.entries.chunked(3).forEach { row ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { kind ->
+                        val picked = selected == kind
+                        Column(
+                            Modifier.weight(1f).selectable(picked, role = Role.RadioButton) {
+                                if (!picked) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    onSelect(kind)
+                                }
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Box(Modifier.fillMaxWidth().height(70.dp)
+                                .then(outline(kind))
+                                .padding(4.dp).background(sky.ink.copy(alpha = .055f), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center) {
+                                if (kind == Companion.Off) Icon(painterResource(R.drawable.ic_blocked), null, Modifier.size(28.dp),
+                                    tint = sky.inkSecondary)
+                                else CompanionView(sky, CompanionMood.Happy, kind = kind, size = 44.dp, isStatic = true)
                             }
-                        },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        val shape = RoundedCornerShape(14.dp)
-                        Box(Modifier.fillMaxWidth().height(70.dp)
-                            .border(2.dp, if (picked) sky.accent else Color.Transparent, shape)
-                            .padding(4.dp).background(sky.ink.copy(alpha = .055f), RoundedCornerShape(10.dp)),
-                            contentAlignment = Alignment.Center) {
-                            if (kind == Companion.Off) Text("⊘", color = sky.inkSecondary, style = SkyText.title)
-                            else CompanionView(sky, CompanionMood.Happy, kind = kind, size = 44.dp, isStatic = true)
+                            Text(kind.title, color = if (picked) sky.ink else sky.inkSecondary, textAlign = TextAlign.Center,
+                                style = SkyText.caption, fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium)
                         }
-                        Text(kind.title, color = if (picked) sky.ink else sky.inkSecondary, textAlign = TextAlign.Center,
-                            style = SkyText.caption, fontWeight = if (picked) FontWeight.Bold else FontWeight.Medium)
                     }
                 }
             }
+        }
+    }
+}
+
+private val rectConverter = TwoWayConverter<Rect, AnimationVector4D>(
+    { AnimationVector4D(it.left, it.top, it.right, it.bottom) },
+    { Rect(it.v1, it.v2, it.v3, it.v4) },
+)
+
+@Composable
+private fun <T> PickerOutline(selected: T, content: @Composable (@Composable (T) -> Modifier) -> Unit) {
+    val reduced = LocalReduceMotion.current
+    val sky = LocalSky.current
+    val positions = remember { mutableStateMapOf<T, Rect>() }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    Box(Modifier.onGloballyPositioned { origin = it.positionInRoot() }) {
+        content { item ->
+            if (reduced) {
+                val color = animateColorAsState(if (item == selected) sky.accent else Color.Transparent,
+                    tween(200, easing = Motion.easeInOut), label = "Viền đã chọn")
+                Modifier.drawBehind {
+                    val inset = 1.25.dp.toPx()
+                    drawRoundRect(color.value, Offset(inset, inset),
+                        Size(size.width - inset * 2, size.height - inset * 2),
+                        CornerRadius(14.dp.toPx() - inset), style = Stroke(inset * 2))
+                }
+            } else Modifier.onGloballyPositioned {
+                positions[item] = Rect(it.positionInRoot(), Size(it.size.width.toFloat(), it.size.height.toFloat()))
+            }
+        }
+        val bounds = positions[selected]
+        if (!reduced && bounds != null) {
+            val rect = animateValueAsState(bounds.translate(-origin), rectConverter,
+                Motion.spring(200, .15f), label = "Trượt viền chọn")
+            Box(Modifier.matchParentSize().drawBehind {
+                val inset = 1.25.dp.toPx()
+                val frame = rect.value
+                drawRoundRect(sky.accent, frame.topLeft + Offset(inset, inset),
+                    Size(frame.width - inset * 2, frame.height - inset * 2),
+                    CornerRadius(14.dp.toPx() - inset), style = Stroke(inset * 2))
+            })
         }
     }
 }
@@ -268,8 +407,8 @@ internal fun ReminderSettingsScreen(
 ) {
     SettingsColumn {
         Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
-            GlassAction("‹", onBack, Modifier.align(Alignment.CenterStart)
-                .semantics { contentDescription = "Quay lại" })
+            GlassAction("Quay lại", onBack, Modifier.align(Alignment.CenterStart),
+                icon = R.drawable.ic_chevron_left, iconOnly = true)
             Text("Nhắc nhở", Modifier.semantics { heading() }, style = SkyText.headline)
         }
         SettingsSection("Đúng giờ") {
@@ -300,10 +439,10 @@ internal fun ReminderSettingsScreen(
                 ) {
                     Text("Thêm $count lần", Modifier.weight(1f), style = SkyText.body)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        StepButton("−", "Giảm số lần nhắc lại", enabled && count > 1) {
+                        StepButton(increment = false, "Giảm số lần nhắc lại", enabled && count > 1) {
                             onUpdate { it.copy(reminderRepeats = count - 1) }
                         }
-                        StepButton("+", "Tăng số lần nhắc lại", enabled && count < ReminderPlanner.maxRepeats) {
+                        StepButton(increment = true, "Tăng số lần nhắc lại", enabled && count < ReminderPlanner.maxRepeats) {
                             onUpdate { it.copy(reminderRepeats = count + 1) }
                         }
                     }
@@ -318,14 +457,16 @@ internal fun ReminderSettingsScreen(
 }
 
 @Composable
-private fun StepButton(symbol: String, label: String, enabled: Boolean, onClick: () -> Unit) {
+private fun StepButton(increment: Boolean, label: String, enabled: Boolean, onClick: () -> Unit) {
     val sky = LocalSky.current
-    Box(Modifier.size(46.dp, 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+    Box(Modifier.size(48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        val shape = if (symbol == "+") RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
+        val shape = if (increment) RoundedCornerShape(topEnd = 20.dp, bottomEnd = 20.dp)
             else RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp)
         Box(Modifier.fillMaxWidth().height(31.dp).background(sky.track, shape), contentAlignment = Alignment.Center) {
-            Text(symbol, color = if (enabled) sky.ink else sky.ink.copy(alpha = .35f), style = SkyText.title3)
+            val icon = if (increment) R.drawable.ic_add else R.drawable.ic_remove
+            Icon(painterResource(icon), null, Modifier.size(20.dp),
+                tint = if (enabled) sky.ink else sky.ink.copy(alpha = .35f))
         }
     }
 }
@@ -334,7 +475,7 @@ private fun StepButton(symbol: String, label: String, enabled: Boolean, onClick:
 private fun SettingsColumn(content: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = floatingTabSpace),
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = LocalFloatingTabSpace.current + 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth(),
@@ -358,19 +499,25 @@ private fun SettingsDivider() {
 }
 
 @Composable
-private fun ValueRow(title: String, value: String, enabled: Boolean, onClick: () -> Unit) {
+private fun ValueRow(title: String, value: String, enabled: Boolean, icon: Int? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .padding(horizontal = 20.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), style = SkyText.body)
         Text(value, Modifier.widthIn(max = 160.dp), color = LocalSky.current.accentText,
             style = SkyText.subheadline, textAlign = TextAlign.End)
+        if (icon != null) Icon(painterResource(icon), null, Modifier.size(18.dp), tint = LocalSky.current.inkSecondary)
     }
 }
 
 @Composable
 private fun SwitchRow(title: String, checked: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
     val sky = LocalSky.current
+    val reduced = LocalReduceMotion.current
+    val thumb = animateDpAsState(if (checked) 22.dp else 0.dp,
+        if (reduced) snap() else Motion.spring(200, .15f), label = "Công tắc")
+    val track = animateColorAsState(if (checked) sky.accent else sky.tick,
+        tween(200, easing = Motion.easeInOut), label = "Màu công tắc")
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp)
             .toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
@@ -379,9 +526,10 @@ private fun SwitchRow(title: String, checked: Boolean, enabled: Boolean, onChang
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(title, Modifier.weight(1f), style = SkyText.body)
-        Box(Modifier.size(62.dp, 28.dp).background(if (checked) sky.accent else sky.tick, CircleShape).padding(2.dp),
-            contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart) {
-            Spacer(Modifier.width(36.dp).height(24.dp).background(Color.White, CircleShape))
+        Box(Modifier.size(62.dp, 28.dp).clip(CircleShape).drawBehind { drawRect(track.value) }.padding(2.dp),
+            contentAlignment = Alignment.CenterStart) {
+            Spacer(Modifier.offset { IntOffset(thumb.value.roundToPx(), 0) }.width(36.dp).height(24.dp)
+                .background(Color.White, CircleShape))
         }
     }
 }

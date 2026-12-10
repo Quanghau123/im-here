@@ -17,7 +17,7 @@ struct FilmStrip: View {
     let checkOutInFrontZIndex: Bool
     let checkOutDealTrigger: Int
     var celebrationTrigger: Int = 0
-    var isCelebratingCheckIn: Bool = false
+    var isCelebratingCapture: Bool = false
     let detailNamespace: Namespace.ID
     let cameraNamespace: Namespace.ID
     let onPressing: (Bool) -> Void
@@ -92,7 +92,7 @@ struct FilmStrip: View {
             checkOutInFrontZIndex: checkOutInFrontZIndex,
             checkOutDealTrigger: checkOutDealTrigger,
             celebrationTrigger: celebrationTrigger,
-            isCelebratingCheckIn: isCelebratingCheckIn
+            isCelebratingCapture: isCelebratingCapture
         )
 
         switch todayState.kind {
@@ -166,15 +166,18 @@ struct FilmStrip: View {
         switch todayState.kind {
         case .checkedOut:
             if let checkIn = todayCheckIn, let checkOut = checkIn.checkOut {
-                let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
                 let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
+                guard let arrival = checkIn.arrivalTime else {
+                    return "Hôm nay, \(HalfDayStatus.missingIn.label), ra \(outClock)\(videoSuffix)"
+                }
+                let inClock = DayText.clock(arrival, calendar: store.calendar)
                 let photoSuffix = checkOut.photoFile != nil ? ", 2 ảnh" : ""
                 return "Hôm nay, vào \(inClock), ra \(outClock)\(photoSuffix)\(videoSuffix)"
             }
             return "Hôm nay, đã ra về\(videoSuffix)"
         case .checkedIn:
-            if let todayCheckIn {
-                return "Hôm nay, đã có mặt lúc \(DayText.clock(todayCheckIn.time, calendar: store.calendar))\(videoSuffix)"
+            if let arrival = todayCheckIn?.arrivalTime {
+                return "Hôm nay, đã có mặt lúc \(DayText.clock(arrival, calendar: store.calendar))\(videoSuffix)"
             }
             return "Hôm nay, đã có mặt\(videoSuffix)"
         case .notWorkDay:

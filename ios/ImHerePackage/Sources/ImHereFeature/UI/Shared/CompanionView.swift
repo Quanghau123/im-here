@@ -61,7 +61,7 @@ enum TodayFooterCopy {
             }
             return "Có mặt là được rồi"
         case .checkedOut:
-            return "Trọn vẹn một ngày, nghỉ ngơi nhé!"
+            return minutesFromStart == nil ? "Đã ra về, nghỉ ngơi nhé!" : "Trọn vẹn một ngày, nghỉ ngơi nhé!"
         default:
             return nil
         }

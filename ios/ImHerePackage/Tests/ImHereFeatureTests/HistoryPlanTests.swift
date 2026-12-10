@@ -114,7 +114,7 @@ struct HistoryPlanTests {
             if day != 9 {
                 entry.checkOut = CheckOut(time: date(2026, 12, day, 18), photoFile: day == 8 ? nil : "out.jpg")
             }
-            data.checkins[calendar.dayKey(for: entry.time)] = entry
+            data.checkins[calendar.dayKey(for: date(2026, 12, day))] = entry
         }
         let previousMonth = date(2026, 11, 30)
         data.checkins[calendar.dayKey(for: previousMonth)] = CheckIn(
@@ -125,6 +125,26 @@ struct HistoryPlanTests {
         let summary = HistoryPlan.summary(data: data, today: date(2026, 12, 10, 20), calendar: calendar)
         #expect(summary.presentDays == 5)
         #expect(summary.completeDays == 3)
+        #expect(summary.pastHalfDays == [.missingOut: 2])
+    }
+
+    @Test func pastHalfDaysExcludeTodayAndOnlyCountDueDaysThisMonth() {
+        var data = AttendanceData()
+        for day in [4, 5, 6, 7, 8, 9, 10] {
+            let entry = checkIn(2026, 12, day)
+            data.checkins[calendar.dayKey(for: date(2026, 12, day))] = entry
+        }
+        data.checkins["2026-11-30"] = checkIn(2026, 11, 30)
+        data.checkins["2026-12-04"]?.checkOut = CheckOut(time: date(2026, 12, 4, 18), photoFile: "out.jpg")
+        data.checkins["2026-12-08"] = CheckIn(
+            time: nil, photoFile: "", checkOut: CheckOut(time: date(2026, 12, 8, 18), photoFile: "out.jpg")
+        )
+        data.offDays = ["2026-12-07"]
+        data.overtimeDays = ["2026-12-05"]
+
+        let summary = HistoryPlan.summary(data: data, today: date(2026, 12, 9, 12), calendar: calendar)
+        #expect(summary.completeDays == 1)
+        #expect(summary.pastHalfDays == [.missingOut: 1, .missingIn: 1]) // Tăng ca 5/12 và ngày làm 8/12.
     }
 
     @Test func fullMonthStampRequiresPastMonthCompleteAndAtLeastFourLeadingBlanks() throws {

@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -66,10 +67,11 @@ object SkyText {
 fun SkyTheme(sky: Sky, content: @Composable () -> Unit) {
     val colors = remember(sky) {
         val base = if (sky.isDark) darkColorScheme() else lightColorScheme()
+        val solidSurface = if (sky.isDark) Color(0xFF1D2044) else Color(0xFFF6F7FB)
         base.copy(
             primary = sky.accentText,
             onPrimary = if (sky.isDark) sky.inkInverse else Color.White,
-            primaryContainer = sky.surface,
+            primaryContainer = sky.accent.copy(alpha = if (sky.isDark) .18f else .13f).compositeOver(solidSurface),
             onPrimaryContainer = sky.ink,
             secondary = sky.ink,
             onSecondary = sky.inkInverse,
@@ -77,16 +79,16 @@ fun SkyTheme(sky: Sky, content: @Composable () -> Unit) {
             onSecondaryContainer = sky.ink,
             background = sky.colors[4],
             onBackground = sky.ink,
-            surface = sky.surface,
+            surface = solidSurface,
             onSurface = sky.ink,
-            surfaceVariant = sky.softCardSurface,
+            surfaceVariant = sky.softCardSurface.compositeOver(solidSurface),
             onSurfaceVariant = sky.inkSecondary,
             surfaceTint = Color.Transparent,
-            surfaceContainerLowest = sky.softCardSurface,
-            surfaceContainerLow = sky.softCardSurface,
-            surfaceContainer = sky.surface,
-            surfaceContainerHigh = sky.surface,
-            surfaceContainerHighest = sky.surface,
+            surfaceContainerLowest = solidSurface,
+            surfaceContainerLow = solidSurface,
+            surfaceContainer = solidSurface,
+            surfaceContainerHigh = solidSurface,
+            surfaceContainerHighest = sky.ink.copy(alpha = .07f).compositeOver(solidSurface),
             inverseSurface = sky.ink,
             inverseOnSurface = sky.inkInverse,
             outline = sky.inkSecondary,

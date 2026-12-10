@@ -128,7 +128,7 @@ public final class AttendanceStore {
         var updated = data
         // Chụp lại chỉ thay ảnh: giữ giờ đến gốc, nếu không giờ vào có thể muộn hơn giờ ra.
         updated.checkins[key] = CheckIn(
-            time: data.checkins[key]?.time ?? time,
+            time: data.checkins[key]?.arrivalTime ?? time,
             photoFile: fileName,
             videoFile: nil,
             checkOut: data.checkins[key]?.checkOut
@@ -156,7 +156,7 @@ public final class AttendanceStore {
         guard var existing = data.checkins[key] else {
             throw AttendanceStoreError.notCheckedIn
         }
-        guard time > existing.time else {
+        if let arrival = existing.arrivalTime, time <= arrival {
             throw AttendanceStoreError.checkOutBeforeCheckIn
         }
 
@@ -181,7 +181,7 @@ public final class AttendanceStore {
         guard let existing = data.checkins[key] else {
             throw AttendanceStoreError.notCheckedIn
         }
-        guard time > existing.time else {
+        if let arrival = existing.arrivalTime, time <= arrival {
             throw AttendanceStoreError.checkOutBeforeCheckIn
         }
 
@@ -213,7 +213,7 @@ public final class AttendanceStore {
 
             var updated = data
             updated.checkins[key] = CheckIn(
-                time: data.checkins[key]?.time ?? time,
+                time: data.checkins[key]?.arrivalTime ?? time,
                 photoFile: photoFile,
                 videoFile: videoFile,
                 checkOut: data.checkins[key]?.checkOut
@@ -239,7 +239,7 @@ public final class AttendanceStore {
         guard var existing = data.checkins[key] else {
             throw AttendanceStoreError.notCheckedIn
         }
-        guard time > existing.time else {
+        if let arrival = existing.arrivalTime, time <= arrival {
             throw AttendanceStoreError.checkOutBeforeCheckIn
         }
 

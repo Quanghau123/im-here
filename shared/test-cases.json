@@ -2,6 +2,107 @@
   "version": 1,
   "cases": [
     {
+      "id": "streak-flame-today-checked-in-without-checkout",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T12:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"in.jpg","checkOut":{"time":"2026-12-08T18:00","photoFile":"out.jpg"}},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"in.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": []
+      },
+      "expect": {"streak":2,"bestStreak":2},
+      "expectedFlameState": "missingOutToday"
+    },
+    {
+      "id": "streak-flame-yesterday-only-has-checkout-time",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"in.jpg","checkOut":{"time":"2026-12-08T18:00"}}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": []
+      },
+      "expect": {"streak":1},
+      "expectedFlameState": "missingOutPast"
+    },
+    {
+      "id": "streak-flame-yesterday-has-checkout-without-checkin",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T18:00","photoFile":"","checkOut":{"time":"2026-12-08T18:00","photoFile":"out.jpg"}}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": []
+      },
+      "expect": {"streak":1,"bestStreak":1},
+      "expectedFlameState": "missingInPast"
+    },
+    {
+      "id": "streak-flame-skips-weekend-and-day-off",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-15T08:00",
+      "data": {
+        "checkins": {
+          "2026-12-11": {"time":"2026-12-11T09:00","photoFile":"in.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": ["2026-12-14"], "overtimeDays": []
+      },
+      "expect": {"streak":1},
+      "expectedFlameState": "missingOutPast"
+    },
+    {
+      "id": "streak-flame-uses-latest-overtime-checkin",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-14T08:00",
+      "data": {
+        "checkins": {
+          "2026-12-11": {"time":"2026-12-11T09:00","photoFile":"in.jpg"},
+          "2026-12-13": {"time":"2026-12-13T09:00","photoFile":"in.jpg","checkOut":{"time":"2026-12-13T18:00","photoFile":"out.jpg"}}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": ["2026-12-13"]
+      },
+      "expect": {"streak":2},
+      "expectedFlameState": "full"
+    },
+    {
+      "id": "streak-flame-empty-after-missed-overtime",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-14T08:00",
+      "data": {
+        "checkins": {
+          "2026-12-11": {"time":"2026-12-11T09:00","photoFile":"in.jpg"}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": ["2026-12-13"]
+      },
+      "expect": {"streak":0,"bestStreak":1},
+      "expectedFlameState": "empty"
+    },
+    {
+      "id": "streak-flame-today-photo-fills-after-half-day",
+      "area": "streak",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T19:00",
+      "data": {
+        "checkins": {
+          "2026-12-08": {"time":"2026-12-08T09:00","photoFile":"in.jpg"},
+          "2026-12-09": {"time":"2026-12-09T09:00","photoFile":"in.jpg","checkOut":{"time":"2026-12-09T18:00","photoFile":"out.jpg"}}
+        },
+        "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": []
+      },
+      "expect": {"streak":2},
+      "expectedFlameState": "full"
+    },
+    {
       "id": "streak-consecutive-workdays",
       "area": "streak",
       "timeZone": "Asia/Ho_Chi_Minh",

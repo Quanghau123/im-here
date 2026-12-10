@@ -17,6 +17,9 @@ struct SharedCasesTests {
             for check in checks {
                 try check.verify(fixture, calendar: calendar)
             }
+            if let expected = fixture.expectedFlameState {
+                #expect(StreakRules.flameState(data, today: now, calendar: calendar) == expected.state)
+            }
         case .today(let expected):
             let state = TodayState.make(data: data, now: now, calendar: calendar)
             #expect(String(describing: state.kind) == expected.kind)
@@ -32,7 +35,8 @@ struct SharedCasesTests {
             #expect(state.isNearWorkEnd == expected.isNearWorkEnd)
             if let arrival = expected.arrival {
                 let checkIn = try #require(data.checkins[calendar.dayKey(for: now)])
-                let minutes = StreakRules.minutesFromStart(checkIn.time, data: data, calendar: calendar)
+                let time = try #require(checkIn.arrivalTime)
+                let minutes = StreakRules.minutesFromStart(time, data: data, calendar: calendar)
                 #expect(TodayState.arrival(minutes) == arrival)
             }
         case .reminders(let expected):
@@ -59,6 +63,20 @@ private struct Fixture: Decodable, Sendable, CustomTestStringConvertible {
         case reminders(ReminderExpectation)
     }
 
+    enum FlameExpectation: String, Decodable, Sendable {
+        case empty, missingOutToday, missingOutPast, missingInPast, full
+
+        var state: StreakFlameState {
+            switch self {
+            case .empty: .empty
+            case .missingOutToday: .half(.missingOut, isToday: true)
+            case .missingOutPast: .half(.missingOut, isToday: false)
+            case .missingInPast: .half(.missingIn, isToday: false)
+            case .full: .full
+            }
+        }
+    }
+
     let id: String
     let timeZone: String
     let now: Date
@@ -68,11 +86,12 @@ private struct Fixture: Decodable, Sendable, CustomTestStringConvertible {
     let dayKey: String?
     let minutes: Int?
     let expect: Expectation
+    let expectedFlameState: FlameExpectation?
 
     var testDescription: String { id }
 
     private enum CodingKeys: String, CodingKey {
-        case id, area, timeZone, now, data, days, reference, dayKey, minutes, expect
+        case id, area, timeZone, now, data, days, reference, dayKey, minutes, expect, expectedFlameState
     }
 
     init(from decoder: Decoder) throws {
@@ -85,6 +104,7 @@ private struct Fixture: Decodable, Sendable, CustomTestStringConvertible {
         reference = try fields.decodeIfPresent(Date.self, forKey: .reference)
         dayKey = try fields.decodeIfPresent(String.self, forKey: .dayKey)
         minutes = try fields.decodeIfPresent(Int.self, forKey: .minutes)
+        expectedFlameState = try fields.decodeIfPresent(FlameExpectation.self, forKey: .expectedFlameState)
 
         switch try fields.decode(Area.self, forKey: .area) {
         case .streak:

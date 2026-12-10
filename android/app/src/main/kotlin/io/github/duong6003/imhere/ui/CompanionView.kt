@@ -1,14 +1,20 @@
 package io.github.duong6003.imhere.ui
 
 import android.graphics.Matrix
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +24,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidPath
@@ -52,10 +60,70 @@ fun CompanionView(
     size: Dp = 44.dp,
     hasCrown: Boolean = false,
     isPerched: Boolean = false,
-    isStatic: Boolean = rememberVisualMotionPaused(),
+    isStatic: Boolean = LocalAmbientPaused.current,
+    celebrate: Boolean = false,
 ) {
     if (kind == Companion.Off) return
 
+    val reduced = LocalReduceMotion.current
+    var joy by remember(celebrate) { mutableStateOf(celebrate) }
+    val clock = remember(celebrate, reduced) { Animatable(if (celebrate && !reduced) 0f else 760f) }
+    LaunchedEffect(celebrate) {
+        if (celebrate) {
+            delay(1050)
+            joy = false
+        }
+    }
+    LaunchedEffect(clock) {
+        if (celebrate && !reduced) clock.animateTo(760f, tween(760, easing = LinearEasing))
+    }
+    Box(modifier.size(size, size * (60f / 64f))) {
+        Crossfade(if (joy) CompanionMood.Joy else mood,
+            modifier = Modifier.matchParentSize().graphicsLayer {
+                val pose = companionHop(clock.value)
+                scaleX = pose.scaleX
+                scaleY = pose.scaleY
+                translationY = pose.y.dp.toPx()
+                transformOrigin = TransformOrigin(.5f, 1f)
+            },
+            animationSpec = tween(250, easing = Motion.easeInOut), label = "Nét mặt linh vật",
+        ) { expression ->
+            CompanionBody(sky, expression, Modifier.matchParentSize(), kind, hasCrown, isPerched, isStatic || reduced)
+        }
+        if (celebrate && !reduced) Canvas(Modifier.matchParentSize()) {
+            val time = clock.value
+            for ((index, spark) in hopSparks.withIndex()) {
+                val elapsed = time - (80 + index * 60)
+                if (elapsed <= 0f || elapsed >= 560f) continue
+                val travel = Motion.easeInOut.transform(elapsed / 560f)
+                val opacity = if (elapsed <= 180f) elapsed / 180f else 1f -
+                    Motion.easeInOut.transform((elapsed - 180f) / 380f)
+                val x = center.x + (spark.first * travel).dp.toPx()
+                val y = this.size.height * .02f + (6f + (spark.second - 6f) * travel).dp.toPx()
+                val r = (spark.third * (.35f + travel * .75f) / 2).dp.toPx()
+                drawPath(figure(Offset(x, y - r)) {
+                    quad(Offset(x + r, y), Offset(x + r * .22f, y - r * .22f))
+                    quad(Offset(x, y + r), Offset(x + r * .22f, y + r * .22f))
+                    quad(Offset(x - r, y), Offset(x - r * .22f, y + r * .22f))
+                    quad(Offset(x, y - r), Offset(x - r * .22f, y - r * .22f))
+                }, Color(0xFFFFB84D).copy(alpha = opacity))
+            }
+        }
+    }
+}
+
+private val hopSparks = listOf(Triple(-20f, -14f, 11f), Triple(2f, -24f, 13f), Triple(22f, -12f, 10f))
+
+@Composable
+private fun CompanionBody(
+    sky: Sky,
+    mood: CompanionMood,
+    modifier: Modifier,
+    kind: Companion,
+    hasCrown: Boolean,
+    isPerched: Boolean,
+    isStatic: Boolean,
+) {
     val blinks = !isStatic && (mood == CompanionMood.Waiting || mood == CompanionMood.Happy)
     val eyeScale = remember { Animatable(1f) }
     if (blinks) {
@@ -73,7 +141,7 @@ fun CompanionView(
     val artwork = remember(kind, sky, mood, hasCrown, isPerched) {
         CompanionArtwork(kind, sky, mood, hasCrown, isPerched)
     }
-    Canvas(modifier.size(size, size * (60f / 64f))) {
+    Canvas(modifier) {
         val sx = this.size.width / 64f
         val sy = this.size.height / 60f
         if (sx <= 0f || sy <= 0f) return@Canvas

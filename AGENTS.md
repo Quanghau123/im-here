@@ -4,3 +4,5 @@
 - Design spec (Vietnamese): `DESIGN.md`. UI/UX audit: `docs/audit/ui-ux-audit.md`.
 - Open `ios/ImHere.xcworkspace` in Xcode. Tests: scheme `ImHere` (Swift Testing unit tests + an XCUITest accessibility audit).
 - Debug launch arguments (DEBUG builds only): `-demoData YES -skyHour N -tab N -demoToday in|out`. Demo mode uses a temp store and never touches real data.
+
+- Việc đã bàn nhưng chưa làm: `docs/BACKLOG.md`.

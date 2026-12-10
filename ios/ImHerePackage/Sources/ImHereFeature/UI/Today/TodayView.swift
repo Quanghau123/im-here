@@ -41,9 +41,10 @@ struct TodayView: View {
 
     // Nhịp M4 (ảnh → trạng thái → streak tăng → xin quyền thông báo) & M13 (icon nghỉ)
     @State private var displayedStreakOverride: Int?
+    @State private var displayedFlameOverride: StreakFlameState?
     @State private var displayedStatusOverride: String?
     @State private var flameBounceCount = 0
-    @State private var checkInSuccessCount = 0
+    @State private var captureSuccessCount = 0
     @State private var secondaryActionCount = 0
     @State private var offBounceTrigger = 0
     @State private var careDismissCount = 0
@@ -53,9 +54,9 @@ struct TodayView: View {
     @State private var checkOutInFrontZIndex = false
     @State private var checkOutDealTrigger = 0
 
-    // Phản hồi check-in (Sunburst Ripple + Companion Hop, ≤ 1.1s)
+    // Phản hồi có mặt / ra về (Sunburst Ripple + Companion Hop, ≤ 1.1s)
     @State private var celebrationTrigger = 0
-    @State private var isCelebratingCheckIn = false
+    @State private var isCelebratingCapture = false
     @State private var celebrationJoyTask: Task<Void, Never>?
 
     // Xem lớn & lỗi
@@ -67,6 +68,9 @@ struct TodayView: View {
     private var items: [FilmItem] { FilmStripPlan.items(data: store.data, today: todayStart, calendar: store.calendar) }
     private var liveStreak: Int { store.streak(today: todayStart) }
     private var shownStreak: Int { displayedStreakOverride ?? liveStreak }
+    private var liveFlame: StreakFlameState {
+        StreakRules.flameState(store.data, today: todayStart, calendar: store.calendar)
+    }
     private var bestStreak: Int { store.bestStreak(today: todayStart) }
 
     var body: some View {
@@ -106,7 +110,7 @@ struct TodayView: View {
         }
         .sensoryFeedback(.impact(weight: .light), trigger: holdLightHapticCount)
         .sensoryFeedback(.impact(weight: .medium), trigger: holdCompletedCount)
-        .sensoryFeedback(.success, trigger: checkInSuccessCount)
+        .sensoryFeedback(.success, trigger: captureSuccessCount)
         .sensoryFeedback(.selection, trigger: secondaryActionCount)
         .sensoryFeedback(.selection, trigger: careDismissCount)
     }
@@ -180,7 +184,7 @@ struct TodayView: View {
                             checkOutInFrontZIndex: checkOutInFrontZIndex,
                             checkOutDealTrigger: checkOutDealTrigger,
                             celebrationTrigger: celebrationTrigger,
-                            isCelebratingCheckIn: isCelebratingCheckIn,
+                            isCelebratingCapture: isCelebratingCapture,
                             detailNamespace: detailNamespace,
                             cameraNamespace: cameraNamespace,
                             onPressing: handlePressing,
@@ -238,26 +242,12 @@ struct TodayView: View {
                 Spacer(minLength: 8)
             }
 
-            streakPill
+            StreakPill(
+                streak: shownStreak,
+                flame: displayedFlameOverride ?? liveFlame,
+                bounceCount: flameBounceCount
+            )
         }
-    }
-
-    private var streakPill: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "flame.fill")
-                .foregroundStyle(sky.accent.opacity(shownStreak > 0 ? 1 : 0.45))
-                .symbolEffect(.bounce.up, value: reduceMotion ? 0 : flameBounceCount)
-            Text(shownStreak > 0 ? "\(shownStreak) ngày" : "Chưa có streak")
-                .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(shownStreak)))
-                .monospacedDigit()
-                .foregroundStyle(sky.ink)
-        }
-        .font(.system(.footnote, design: .rounded, weight: .semibold))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .glassPill()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(shownStreak > 0 ? "Chuỗi \(shownStreak) ngày liên tiếp" : "Chưa có streak")
     }
 
     /// P1-10: ngày đầu hiện dòng nhỏ "Giờ vào 9:00 · Đổi" mở tab Cài đặt.
@@ -280,8 +270,8 @@ struct TodayView: View {
     }
 
     private func footerSection(state: TodayState) -> some View {
-        let minutesFromStart = todayCheckIn.map {
-            StreakRules.minutesFromStart($0.time, data: store.data, calendar: store.calendar)
+        let minutesFromStart = todayCheckIn?.arrivalTime.map {
+            StreakRules.minutesFromStart($0, data: store.data, calendar: store.calendar)
         }
         let praise = TodayFooterCopy.praise(state: state, minutesFromStart: minutesFromStart)
         let leadText = praise ?? sky.greeting
@@ -451,6 +441,7 @@ struct TodayView: View {
         let dayKey = store.calendar.dayKey(for: captureTime)
         let wasFirstCheckIn = store.data.checkins.isEmpty
         let previousStreak = liveStreak
+        let previousFlame = liveFlame
         let previousStatus = stateForPhotos(at: captureTime)
             .rhythmStatus(data: store.data, now: captureTime, calendar: store.calendar)
 
@@ -463,6 +454,7 @@ struct TodayView: View {
 
             // Giữ trạng thái và streak cũ để xếp nhịp M4: ảnh (0s) → dòng trạng thái (0.15s) → streak + .success (0.35s).
             displayedStreakOverride = previousStreak
+            displayedFlameOverride = previousFlame
             displayedStatusOverride = previousStatus
 
             let poster: UIImage
@@ -490,9 +482,10 @@ struct TodayView: View {
                 await ThumbnailCache.shared.prime(poster, key: cacheKey, size: .card)
 
                 fadeOutHoldBorderOnSuccess()
-                triggerCheckInCelebration()
+                triggerCaptureCelebration()
             } catch {
                 displayedStreakOverride = nil
+                displayedFlameOverride = nil
                 displayedStatusOverride = nil
                 resetHoldBorderAfterCancel()
                 errorMessage = "Không lưu được ảnh. Thử chụp lại nhé."
@@ -505,10 +498,12 @@ struct TodayView: View {
             }
 
             try? await Task.sleep(for: Motion.streakDelayFromStatus)
-            let newStreak = store.streak(today: todayStart)
-            let incremented = newStreak > previousStreak
             withAnimation(reduceMotion ? Motion.reducedReveal : Motion.streakIncrement) {
                 displayedStreakOverride = nil
+                displayedFlameOverride = nil
+                if !reduceMotion, liveStreak > previousStreak {
+                    flameBounceCount += 1
+                }
             } completion: {
                 if wasFirstCheckIn {
                     Task {
@@ -518,10 +513,7 @@ struct TodayView: View {
                     }
                 }
             }
-            if incremented {
-                flameBounceCount += 1
-            }
-            checkInSuccessCount += 1
+            captureSuccessCount += 1
         }
     }
 
@@ -529,10 +521,12 @@ struct TodayView: View {
         let media = result.media
         let now = result.stamp.time
         let dayKey = store.calendar.dayKey(for: now)
+        let previousFlame = liveFlame
+        let fillsFlame = previousFlame == .half(.missingOut, isToday: true)
         // Tránh lỗi checkOutBeforeCheckIn nếu người dùng vừa có mặt chưa đầy 1 giây (nhất là trên simulator).
         let captureTime: Date = {
-            if let existing = store.data.checkins[dayKey], now <= existing.time {
-                return existing.time.addingTimeInterval(1)
+            if let arrival = store.data.checkins[dayKey]?.arrivalTime, now <= arrival {
+                return arrival.addingTimeInterval(1)
             }
             return now
         }()
@@ -546,6 +540,10 @@ struct TodayView: View {
 
             checkOutPhotoOnTop = true
             checkOutInFrontZIndex = true
+            if fillsFlame {
+                displayedFlameOverride = previousFlame
+            }
+            let revealStart: ContinuousClock.Instant
             do {
                 let poster: UIImage
                 switch media {
@@ -564,14 +562,18 @@ struct TodayView: View {
                     poster = preparedVideo.thumbnail
                 }
 
+                revealStart = .now
+                fadeOutHoldBorderOnSuccess()
+                if fillsFlame {
+                    triggerCaptureCelebration()
+                }
+
                 // Lưu xong mới nạp cache để không hiện ảnh/khung hình chưa được ghi.
                 ThumbnailCache.shared.bumpRevision(dayKey: dayKey, kind: .checkOut)
                 let cacheKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkOut, time: captureTime, size: .card)
                 await ThumbnailCache.shared.prime(poster, key: cacheKey, size: .card)
-
-                fadeOutHoldBorderOnSuccess()
-                checkInSuccessCount += 1
             } catch {
+                displayedFlameOverride = nil
                 checkOutPhotoOnTop = false
                 checkOutInFrontZIndex = false
                 resetHoldBorderAfterCancel()
@@ -579,8 +581,19 @@ struct TodayView: View {
                 return
             }
 
+            if fillsFlame {
+                try? await Task.sleep(until: revealStart + Motion.flameFillDelay, clock: .continuous)
+                withAnimation(reduceMotion ? Motion.reducedFlameFill : Motion.flameFill) {
+                    displayedFlameOverride = nil
+                    if !reduceMotion {
+                        flameBounceCount += 1
+                    }
+                }
+            }
+            captureSuccessCount += 1
+
             // Giữ ảnh ra về trên đỉnh 0.8s rồi chia bài lùi xuống sau ảnh vào; zIndex đổi ở đỉnh quỹ đạo (0.25s).
-            try? await Task.sleep(for: Motion.checkOutPreviewHold)
+            try? await Task.sleep(until: revealStart + Motion.checkOutPreviewHold, clock: .continuous)
             if reduceMotion {
                 withAnimation(Motion.reducedCheckOutSwap) {
                     checkOutPhotoOnTop = false
@@ -595,15 +608,15 @@ struct TodayView: View {
         }
     }
 
-    private func triggerCheckInCelebration() {
+    private func triggerCaptureCelebration() {
         celebrationTrigger += 1
-        isCelebratingCheckIn = true
+        isCelebratingCapture = true
         celebrationJoyTask?.cancel()
         celebrationJoyTask = Task {
             try? await Task.sleep(for: Motion.companionJoyHold)
             guard !Task.isCancelled else { return }
             withAnimation(Motion.reducedReveal) {
-                isCelebratingCheckIn = false
+                isCelebratingCapture = false
             }
         }
     }

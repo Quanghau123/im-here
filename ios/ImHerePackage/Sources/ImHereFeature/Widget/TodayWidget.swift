@@ -42,7 +42,7 @@ struct WidgetSnapshot: Equatable, Sendable {
         let checkIn = data.checkins[calendar.dayKey(for: now)]
         switch state.kind {
         case .checkedOut:
-            let arrival = checkIn.map { DayText.clock($0.time, calendar: calendar) } ?? ""
+            let arrival = checkIn?.arrivalTime.map { DayText.clock($0, calendar: calendar) } ?? ""
             let leave = checkIn?.checkOut.map { DayText.clock($0.time, calendar: calendar) } ?? ""
             let span = "\(arrival) → \(leave)"
             return WidgetSnapshot(headline: "Đã ra về", streak: streak, isDoneToday: true, lockDetail: span)
@@ -50,7 +50,7 @@ struct WidgetSnapshot: Equatable, Sendable {
             let workEnd = calendar.date(bySettingHour: data.workEndHour, minute: data.workEndMinute, second: 0, of: now)
             return WidgetSnapshot(
                 headline: "Vào \(state.bigDisplay)", streak: streak, isDoneToday: true,
-                workingSince: checkIn?.time, workEnd: workEnd
+                workingSince: checkIn?.arrivalTime, workEnd: workEnd
             )
         case .off:
             return WidgetSnapshot(headline: "Hôm nay nghỉ", streak: streak, isDoneToday: false)

@@ -7,7 +7,6 @@ struct HistoryView: View {
     @Environment(\.sky) private var sky
     @Environment(\.todayStart) private var todayStart
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Namespace private var detailNamespace
     @State private var selectedDay: DaySelection?
@@ -97,44 +96,11 @@ struct HistoryView: View {
                 Spacer(minLength: 8)
             }
 
-            streakPill
+            StreakPill(
+                streak: streakValue,
+                flame: StreakRules.flameState(store.data, today: todayStart, calendar: store.calendar),
+                bestStreak: bestStreakValue
+            )
         }
-    }
-
-    private var streakPill: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "flame.fill")
-                .foregroundStyle(sky.accent.opacity(streakValue > 0 ? 1 : 0.45))
-            Text(streakPillText)
-                .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(streakValue)))
-                .monospacedDigit()
-                .foregroundStyle(sky.ink)
-        }
-        .font(.system(.footnote, design: .rounded, weight: .semibold))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .glassPill()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(streakPillAccessibilityLabel)
-    }
-
-    private var streakPillText: String {
-        if streakValue > 0 && bestStreakValue > 0 {
-            return "\(streakValue) ngày · Kỷ lục \(bestStreakValue)"
-        }
-        if bestStreakValue > 0 {
-            return "Chưa có streak · Kỷ lục \(bestStreakValue)"
-        }
-        return "Chưa có streak"
-    }
-
-    private var streakPillAccessibilityLabel: String {
-        if streakValue > 0 && bestStreakValue > 0 {
-            return "Chuỗi \(streakValue) ngày liên tiếp, kỷ lục \(bestStreakValue) ngày"
-        }
-        if bestStreakValue > 0 {
-            return "Chưa có streak, kỷ lục \(bestStreakValue) ngày"
-        }
-        return "Chưa có streak"
     }
 }

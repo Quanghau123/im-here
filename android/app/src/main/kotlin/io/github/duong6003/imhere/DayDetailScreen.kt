@@ -4,8 +4,15 @@ import android.content.ClipData
 import android.content.Intent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.border
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,40 +27,68 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import io.github.duong6003.imhere.core.AttendanceData
 import io.github.duong6003.imhere.core.DayKey
 import io.github.duong6003.imhere.core.DayText
+import io.github.duong6003.imhere.core.HalfDayStatus
 import io.github.duong6003.imhere.core.PhotoKind
 import io.github.duong6003.imhere.core.StreakRules
 import io.github.duong6003.imhere.core.TodayState
 import io.github.duong6003.imhere.core.date
 import io.github.duong6003.imhere.ui.GlassAction
+import io.github.duong6003.imhere.ui.HalfDayIcon
+import io.github.duong6003.imhere.ui.label
+import io.github.duong6003.imhere.ui.photoAccessibilityDetails
 import io.github.duong6003.imhere.ui.LocalSky
-import io.github.duong6003.imhere.ui.LocalVisualMotionPaused
+import io.github.duong6003.imhere.ui.LocalReduceMotion
+import io.github.duong6003.imhere.ui.Motion
+import io.github.duong6003.imhere.ui.motionClick
+import io.github.duong6003.imhere.ui.photoBounds
 import io.github.duong6003.imhere.ui.Sky
 import io.github.duong6003.imhere.ui.SkyText
 import java.io.File
 import java.time.ZoneId
+import kotlin.math.roundToInt
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 internal class PhotoFileProvider : FileProvider()
 
@@ -74,14 +109,16 @@ internal fun DayDetailScreen(
     val entry = data.checkins[day]
     val checkout = entry?.checkOut
     val outName = checkout?.photoFile
-    val showingOut = selectedPhoto == PhotoKind.checkOut && outName != null
+    val halfDay = entry?.halfDayStatus
+    val hasTwoPhotos = entry != null && halfDay == null
+    val showingOut = halfDay == HalfDayStatus.missingIn || (selectedPhoto == PhotoKind.checkOut && hasTwoPhotos)
     val file = (if (showingOut) outName else entry?.photoFile)?.let(photoFile)
     val title = zone.date(day)?.let { DayText.long(it, zone) } ?: day
-    val paused = LocalVisualMotionPaused.current
-    val flip = rememberUpdatedState { onSelectPhoto(if (showingOut) PhotoKind.checkIn else PhotoKind.checkOut) }
 
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        val frameWidth = minOf(maxWidth - 56.dp, (maxHeight - 220.dp).coerceAtLeast(140.dp) * selfieRatio, 350.dp)
+        val frameWidth = minOf(maxWidth - 64.dp, (maxHeight - 220.dp).coerceAtLeast(140.dp) * selfieRatio, 350.dp)
+        val photoPixels = with(LocalDensity.current) { (frameWidth.toPx() / selfieRatio).roundToInt().coerceIn(1, 1600) }
+        val photo = rememberStoredPhoto(file, maxDimension = photoPixels)
         Column(
             Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -93,8 +130,8 @@ internal fun DayDetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(title, Modifier.weight(1f).semantics { heading() }, style = SkyText.headline)
-                if (file != null) {
-                    GlassAction("↑", {
+                if (file != null && photo != null) {
+                    GlassAction("Chia sẻ ảnh", {
                         val uri = FileProvider.getUriForFile(context, "${context.packageName}.photos", file)
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "image/jpeg"
@@ -103,65 +140,193 @@ internal fun DayDetailScreen(
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         context.startActivity(Intent.createChooser(intent, "Chia sẻ ảnh"))
-                    }, Modifier.semantics { contentDescription = "Chia sẻ ảnh" })
+                    }, icon = R.drawable.ic_share, iconOnly = true)
                 }
-                GlassAction("×", onClose, Modifier.semantics { contentDescription = "Đóng" })
+                GlassAction("Đóng", onClose, icon = R.drawable.ic_close, iconOnly = true)
             }
 
             if (entry != null && frameWidth > 0.dp) {
-                val arrival = DayText.clock(entry.time, zone)
-                val departure = checkout?.let { DayText.clock(it.time, zone) } ?: "—"
-                val label = if (showingOut) "Ra $departure" else "Vào $arrival"
-                val gesture = if (outName == null) Modifier else {
-                    Modifier.clickable(role = Role.Button, onClickLabel = "Ảnh tiếp") { flip.value() }
-                        .pointerInput(Unit) {
-                            var drag = 0f
-                            detectHorizontalDragGestures(
-                                onDragStart = { drag = 0f },
-                                onDragEnd = { if (abs(drag) >= 36.dp.toPx()) flip.value() },
-                            ) { _, amount -> drag += amount }
-                        }
+                val arrival = entry.arrivalTime?.let { DayText.clock(it, zone) } ?: "—"
+                val departure = checkout?.takeUnless { halfDay == HalfDayStatus.missingOut }
+                    ?.let { DayText.clock(it.time, zone) } ?: "—"
+                key(day, LocalReduceMotion.current) {
+                    DetailPhotoStack(
+                        day, showingOut, hasTwoPhotos,
+                        rememberStoredPhoto(entry.photoFile.takeUnless { halfDay == HalfDayStatus.missingIn }
+                            ?.let(photoFile), maxDimension = photoPixels),
+                        rememberStoredPhoto(outName?.let(photoFile), maxDimension = photoPixels),
+                        arrival, departure, Modifier.width(frameWidth).aspectRatio(selfieRatio),
+                        onFlip = { onSelectPhoto(if (showingOut) PhotoKind.checkIn else PhotoKind.checkOut) },
+                    )
                 }
-                Box(Modifier.width(frameWidth).aspectRatio(selfieRatio).then(gesture)) {
-                    if (outName != null) {
-                        val back = rememberStoredPhoto(photoFile(if (showingOut) entry.photoFile else outName), sampleSize = 2)
-                        if (back != null) {
-                            Image(back, null, Modifier.matchParentSize().graphicsLayer {
-                                translationX = 10.dp.toPx()
-                                translationY = if (paused) 0f else -6.dp.toPx()
-                                rotationZ = if (paused) 0f else 5f
-                                scaleX = .95f
-                                scaleY = .95f
-                            }.clip(selfieShape), contentScale = ContentScale.Crop)
-                        }
-                    }
-                    val photo = rememberStoredPhoto(file)
-                    Box(Modifier.matchParentSize().shadow(12.dp, selfieShape).clip(selfieShape)
-                        .background(sky.viewfinderBottom), contentAlignment = Alignment.Center) {
-                        if (photo != null) Image(photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        else Text("Không có ảnh", color = Sky.onPhoto, style = SkyText.footnote)
-                        PhotoLabel(label, Modifier.align(Alignment.BottomCenter))
-                    }
-                }
-                if (outName != null) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (hasTwoPhotos) {
+                    Row(Modifier.semantics { hideFromAccessibility() }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(Modifier.size(7.dp).background(if (showingOut) sky.track else sky.ink, CircleShape))
                         Box(Modifier.size(7.dp).background(if (showingOut) sky.ink else sky.track, CircleShape))
                     }
                 }
-                val duration = StreakRules.workedMinutes(entry)?.let { " · ${DayText.duration(it)}" }.orEmpty()
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$arrival → $departure$duration", style = SkyText.title2, textAlign = TextAlign.Center)
-                    val note = TodayState.arrival(StreakRules.minutesFromStart(entry.time, data, zone))
-                    val incomplete = if (day < todayKey && outName == null) " · Chưa chụp ra về" else ""
-                    Text("Có mặt $note$incomplete", color = sky.inkSecondary, style = SkyText.subheadline,
-                        textAlign = TextAlign.Center)
+                val shape = RoundedCornerShape(22.dp)
+                val duration = if (hasTwoPhotos) StreakRules.workedMinutes(entry)?.let(DayText::duration) else null
+                val note = entry.arrivalTime?.let { TodayState.arrival(StreakRules.minutesFromStart(it, data, zone)) }
+                val status = halfDay?.takeIf { day < todayKey || it == HalfDayStatus.missingIn }
+                val label = entry.photoAccessibilityDetails(day, todayKey, zone, duration)
+                    .replaceFirstChar { it.uppercaseChar() } + (note?.let { ", có mặt $it" } ?: "")
+                Column(
+                    Modifier.fillMaxWidth().background(sky.surface, shape).border(1.dp, sky.softCardBorder, shape)
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                        .clearAndSetSemantics { contentDescription = label },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TimeRange(arrival, departure, SkyText.title2)
+                    if (duration != null) Text(duration, color = Sky.onPhoto, style = SkyText.roundedSubheadline)
+                    if (note != null) {
+                        Text("Có mặt $note", color = Sky.onPhotoSecondary, style = SkyText.footnote,
+                            textAlign = TextAlign.Center)
+                    }
+                    if (status != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            val iconSize = with(LocalDensity.current) { 12.sp.toDp() }
+                            HalfDayIcon(status, Sky.onPhotoSecondary, Modifier.size(iconSize))
+                            Text("Nửa ngày · ${status.label}", color = Sky.onPhotoSecondary,
+                                style = SkyText.footnote, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+                        }
+                    }
                 }
-                if (day == todayKey) {
+                if (day == todayKey && (if (showingOut) outName != null else entry.photoFile.isNotEmpty())) {
                     GlassAction(if (showingOut) "Chụp lại ảnh ra" else "Chụp lại ảnh vào",
                         { onRetake(if (showingOut) PhotoKind.checkOut else PhotoKind.checkIn) })
                 }
             }
         }
+    }
+}
+
+
+internal fun shouldFlip(dragDp: Float, velocityDp: Float, reduced: Boolean): Boolean =
+    abs(dragDp) > (if (reduced) 40 else 100) || abs(velocityDp) > (if (reduced) 300 else 600)
+
+internal fun flipRotation(dragDp: Float): Float = (dragDp / 20f).coerceIn(-12f, 12f)
+
+@Composable
+private fun DetailPhotoStack(
+    day: DayKey,
+    showingOut: Boolean,
+    hasTwoPhotos: Boolean,
+    arrival: ImageBitmap?,
+    departure: ImageBitmap?,
+    arrivalTime: String,
+    departureTime: String,
+    modifier: Modifier,
+    onFlip: () -> Unit,
+) {
+    val reduced = LocalReduceMotion.current
+    val density = LocalDensity.current.density
+    val haptic = LocalHapticFeedback.current
+    val flip by rememberUpdatedState(onFlip)
+    val scope = rememberCoroutineScope()
+    var drag by remember { mutableStateOf(Offset.Zero) }
+    var movingCard by remember { mutableStateOf<Boolean?>(null) }
+    val travel = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val isOut by rememberUpdatedState(showingOut)
+
+    fun settle(direction: Float?) {
+        if (movingCard != null) return
+        if (reduced) {
+            drag = Offset.Zero
+            if (direction != null) {
+                flip()
+                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+            }
+            return
+        }
+        movingCard = isOut
+        scope.launch {
+            travel.snapTo(drag)
+            drag = Offset.Zero
+            if (direction == null) {
+                travel.animateTo(Offset.Zero, Motion.spring(350, .15f))
+            } else {
+                travel.animateTo(Offset(direction * 360f, travel.value.y * .35f), Motion.spring(350))
+                flip()
+                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                travel.animateTo(Offset.Zero, Motion.spring(500, .15f))
+            }
+            movingCard = null
+        }
+    }
+
+    val gesture = if (!hasTwoPhotos) Modifier else Modifier
+        .motionClick(label = "Ảnh tiếp") { settle(-1f) }
+        .pointerInput(density) {
+            val velocity = VelocityTracker()
+            var start = Offset.Zero
+            detectDragGestures(
+                orientationLock = Orientation.Horizontal,
+                onDragStart = { down, _, _ ->
+                    start = down.position
+                    velocity.resetTracking()
+                    velocity.addPointerInputChange(down)
+                },
+                onDragEnd = { release ->
+                    if (movingCard == null) {
+                        velocity.addPointerInputChange(release)
+                        val speed = velocity.calculateVelocity().x / density
+                        val sign = if (drag.x == 0f) speed else drag.x
+                        settle(if (shouldFlip(drag.x, speed, reduced)) if (sign < 0f) -1f else 1f else null)
+                    }
+                },
+                onDragCancel = { if (drag != Offset.Zero) settle(null) },
+            ) { change, _ ->
+                if (movingCard == null) {
+                    velocity.addPointerInputChange(change)
+                    drag = (change.position - start) / density
+                }
+            }
+        }
+    Box(modifier.photoBounds(day, selfieShape).then(gesture).semantics(mergeDescendants = true) {
+        if (hasTwoPhotos) contentDescription = if (showingOut) "Ảnh 2 trên 2" else "Ảnh 1 trên 2"
+    }) {
+        if (reduced) {
+            AnimatedContent(showingOut, Modifier.matchParentSize(), transitionSpec = {
+                val fade = tween<Float>(250, easing = Motion.easeInOut)
+                fadeIn(fade) togetherWith fadeOut(fade)
+            }, label = "Đổi ảnh") { out ->
+                DetailPhoto(if (out) departure else arrival, if (out) "Ra $departureTime" else "Vào $arrivalTime",
+                    Modifier.fillMaxSize())
+            }
+        } else {
+            for (out in if (hasTwoPhotos) listOf(false, true) else listOf(showingOut)) {
+                val top = showingOut == out
+                val backStyle = if (top) Modifier else Modifier.semantics { hideFromAccessibility() }
+                DetailPhoto(
+                    if (out) departure else arrival,
+                    if (top) if (out) "Ra $departureTime" else "Vào $arrivalTime" else null,
+                    Modifier.matchParentSize().zIndex(if (top) 1f else 0f).then(backStyle).graphicsLayer {
+                        val offset = when {
+                            movingCard == out -> travel.value
+                            top && movingCard == null -> drag
+                            else -> Offset.Zero
+                        }
+                        translationX = (offset.x + if (top) 0f else 10f).dp.toPx()
+                        translationY = (offset.y + if (top) 0f else -6f).dp.toPx()
+                        rotationZ = if (top) flipRotation(offset.x) else 5f + flipRotation(offset.x) * .4f
+                        scaleX = if (top) 1f else .95f
+                        scaleY = scaleX
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailPhoto(image: ImageBitmap?, label: String?, modifier: Modifier) {
+    Box(modifier.shadow(12.dp, selfieShape).clip(selfieShape).background(LocalSky.current.viewfinderBottom),
+        contentAlignment = Alignment.Center) {
+        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Text("Không có ảnh", color = Sky.onPhoto, style = SkyText.footnote)
+        if (label != null) PhotoLabel(label, Modifier.align(Alignment.BottomCenter))
     }
 }

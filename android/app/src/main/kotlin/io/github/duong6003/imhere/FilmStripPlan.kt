@@ -18,7 +18,10 @@ internal fun filmFrames(data: AttendanceData, now: Instant, zone: ZoneId): List<
     val past = mutableListOf<FilmFrame>()
     if (earliest != null) {
         for (offset in 1..366) {
-            val day = today.minusDays(offset.toLong()).atStartOfDay(zone).toInstant()
+            val date = today.minusDays(offset.toLong())
+            val local = date.atStartOfDay(zone)
+            if (local.toLocalDate() != date) continue
+            val day = local.toInstant()
             val key = zone.dayKey(day)
             if (key < earliest || past.size == 14) break
             val kind = when {
@@ -35,9 +38,11 @@ internal fun filmFrames(data: AttendanceData, now: Instant, zone: ZoneId): List<
         add(FilmFrame(zone.dayKey(now), "Hôm nay", FilmFrame.Kind.Today))
         for (offset in 1..14) {
             val date = today.plusDays(offset.toLong())
-            val day = date.atStartOfDay(zone).toInstant()
+            val local = date.atStartOfDay(zone)
+            if (local.toLocalDate() != date) continue
+            val day = local.toInstant()
             if (!StreakRules.isDue(data, day, zone)) continue
-            val label = if (offset == 1) "Mai" else DayText.weekdayName(date.dayOfWeek.value % 7 + 1)
+            val label = if (date == today.plusDays(1)) "Mai" else DayText.weekdayName(date.dayOfWeek.value % 7 + 1)
             add(FilmFrame(zone.dayKey(day), label, FilmFrame.Kind.Next))
             break
         }

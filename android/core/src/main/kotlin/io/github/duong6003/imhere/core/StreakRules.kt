@@ -7,6 +7,12 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.math.roundToInt
 
+sealed interface StreakFlameState {
+    data object Empty : StreakFlameState
+    data class Half(val status: HalfDayStatus, val isToday: Boolean) : StreakFlameState
+    data object Full : StreakFlameState
+}
+
 object StreakRules {
     private const val maxLookbackDays = 3650
 
@@ -22,18 +28,26 @@ object StreakRules {
         return day.weekday in data.workDays || key in data.overtimeDays
     }
 
-    fun streak(data: AttendanceData, today: Instant, calendar: ZoneId): Int {
+    fun streak(data: AttendanceData, today: Instant, calendar: ZoneId): Int =
+        currentRun(data, today, calendar).count()
+
+    fun flameState(data: AttendanceData, today: Instant, calendar: ZoneId): StreakFlameState {
+        val (offset, entry) = currentRun(data, today, calendar).firstOrNull() ?: return StreakFlameState.Empty
+        return entry.halfDayStatus?.let { StreakFlameState.Half(it, isToday = offset == 0) } ?: StreakFlameState.Full
+    }
+
+    private fun currentRun(data: AttendanceData, today: Instant, calendar: ZoneId) = sequence {
+        if (data.checkins.isEmpty()) return@sequence
         val todayStart = calendar.startOfDay(today)
-        var count = 0
         for (offset in 0 until maxLookbackDays) {
             val day = todayStart.addingDays(-offset)
-            if (day.dayKey() in data.checkins) {
-                count += 1
+            val entry = data.checkins[day.dayKey()]
+            if (entry != null) {
+                yield(offset to entry)
             } else if (offset > 0 && isDue(data, day)) {
                 break
             }
         }
-        return count
     }
 
     fun bestStreak(data: AttendanceData, today: Instant, calendar: ZoneId): Int {
@@ -78,7 +92,8 @@ object StreakRules {
         for ((key, checkIn) in data.checkins) {
             val day = calendar.date(key) ?: continue
             if (YearMonth.from(day.atZone(calendar)) != month) continue
-            total += checkIn.time.atZone(calendar).minuteOfDay
+            val arrival = checkIn.arrivalTime ?: continue
+            total += arrival.atZone(calendar).minuteOfDay
             count += 1
         }
         if (count == 0) return null
@@ -86,8 +101,10 @@ object StreakRules {
         return Arrival(hour = average / 60, minute = average % 60)
     }
 
-    fun workedMinutes(checkIn: CheckIn): Int? =
-        checkIn.checkOut?.let { elapsedMinutes(checkIn.time, it.time) }
+    fun workedMinutes(checkIn: CheckIn): Int? {
+        val arrival = checkIn.arrivalTime ?: return null
+        return checkIn.checkOut?.let { elapsedMinutes(arrival, it.time) }
+    }
 
     fun averageWorkedMinutes(data: AttendanceData, inMonthOf: Instant, calendar: ZoneId): Int? {
         val month = YearMonth.from(inMonthOf.atZone(calendar))
@@ -118,7 +135,7 @@ object StreakRules {
             if (worked != null) {
                 total += worked
             } else if (day.isEqual(todayStart)) {
-                total += elapsedMinutes(checkIn.time, now)
+                checkIn.arrivalTime?.let { total += elapsedMinutes(it, now) }
             }
         }
         return total
@@ -134,11 +151,21 @@ object StreakRules {
         val earliest = data.checkins.keys.mapNotNull(calendar::date)
             .filter { it <= todayStart.toInstant() }
             .minOrNull() ?: return MonthAttendance(present = 0, required = 0)
-        val month = YearMonth.from(monthOf.atZone(calendar))
+        return monthAttendance(data, YearMonth.from(monthOf.atZone(calendar)), todayStart, earliest)
+    }
+
+    internal fun monthAttendance(
+        data: AttendanceData,
+        month: YearMonth,
+        todayStart: ZonedDateTime,
+        earliest: Instant,
+    ): MonthAttendance {
         var present = 0
         var required = 0
         for (day in 1..month.lengthOfMonth()) {
-            val date = month.atDay(day).atStartOfDay().atZone(calendar)
+            val local = month.atDay(day)
+            val date = local.atStartOfDay(todayStart.zone)
+            if (date.toLocalDate() != local) continue
             if (date.isAfter(todayStart)) break
             if (date.toInstant() < earliest || !isDue(data, date)) continue
             val isPresent = date.dayKey() in data.checkins

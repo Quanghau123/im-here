@@ -1,5 +1,11 @@
 import Foundation
 
+public enum StreakFlameState: Hashable, Sendable {
+    case empty
+    case half(HalfDayStatus, isToday: Bool)
+    case full
+}
+
 /// Quy tắc streak — hàm thuần, port từ `src/streak.ts`.
 public enum StreakRules {
     /// Số ngày tối đa đi lùi khi tính streak.
@@ -26,6 +32,23 @@ public enum StreakRules {
             }
         }
         return count
+    }
+
+    /// Trạng thái của ngày có mặt gần nhất trong chuỗi hiện tại.
+    public static func flameState(_ data: AttendanceData, today: Date, calendar: Calendar) -> StreakFlameState {
+        guard !data.checkins.isEmpty else { return .empty }
+        let todayStart = calendar.startOfDay(for: today)
+        for offset in 0..<maxLookbackDays {
+            guard let day = calendar.date(byAdding: .day, value: -offset, to: todayStart) else { break }
+            if let checkIn = data.checkins[calendar.dayKey(for: day)] {
+                if let status = checkIn.halfDayStatus {
+                    return .half(status, isToday: offset == 0)
+                }
+                return .full
+            }
+            if offset > 0, isDue(data, day: day, calendar: calendar) { break }
+        }
+        return .empty
     }
 
     /// Streak dài nhất theo cùng quy tắc, trong cùng cửa sổ 3650 ngày tính đến hôm nay
@@ -69,9 +92,10 @@ public enum StreakRules {
         var count = 0
         for (key, checkIn) in data.checkins {
             guard let day = calendar.date(for: key),
-                  calendar.dateComponents([.year, .month], from: day) == month
+                  calendar.dateComponents([.year, .month], from: day) == month,
+                  let arrival = checkIn.arrivalTime
             else { continue }
-            let parts = calendar.dateComponents([.hour, .minute], from: checkIn.time)
+            let parts = calendar.dateComponents([.hour, .minute], from: arrival)
             total += (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
             count += 1
         }
@@ -80,10 +104,10 @@ public enum StreakRules {
         return (hour: average / 60, minute: average % 60)
     }
 
-    /// Số phút làm việc giữa giờ vào và giờ ra; `nil` nếu chưa ra về.
+    /// Số phút làm việc giữa giờ vào và giờ ra; `nil` nếu thiếu một trong hai mốc.
     public static func workedMinutes(_ checkIn: CheckIn) -> Int? {
-        guard let checkOut = checkIn.checkOut else { return nil }
-        return max(0, Int(checkOut.time.timeIntervalSince(checkIn.time) / 60))
+        guard let arrival = checkIn.arrivalTime, let checkOut = checkIn.checkOut else { return nil }
+        return max(0, Int(checkOut.time.timeIntervalSince(arrival) / 60))
     }
 
     /// Số phút làm việc trung bình trong tháng chứa `inMonthOf` (chỉ tính ngày có cả vào và ra);
@@ -132,8 +156,8 @@ public enum StreakRules {
             guard let checkIn = data.checkins[key] else { continue }
             if let worked = workedMinutes(checkIn) {
                 total += worked
-            } else if day == todayStart {
-                total += max(0, Int(now.timeIntervalSince(checkIn.time) / 60))
+            } else if day == todayStart, let arrival = checkIn.arrivalTime {
+                total += max(0, Int(now.timeIntervalSince(arrival) / 60))
             }
         }
         return total

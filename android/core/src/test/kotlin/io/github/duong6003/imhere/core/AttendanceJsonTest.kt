@@ -9,6 +9,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
@@ -113,6 +114,16 @@ class AttendanceJsonTest {
         assertEquals(CheckIn(time, "in.jpg", checkOut = CheckOut(time)), decoded.checkins["2001-01-01"])
         val encoded = Json.parseToJsonElement(AttendanceJson.encode(decoded)).jsonObject
         assertFalse("photoRetentionDays" in encoded)
+    }
+
+    @Test
+    fun checkoutOnlyRecordWithoutArrivalFieldsRoundTrips() {
+        val decoded = AttendanceJson.decode("""{"checkins":{"2001-01-01":{"checkOut":{"time":0,"photoFile":"out.jpg"}}}}""")
+        val entry = decoded.checkins.getValue("2001-01-01")
+        assertNull(entry.arrivalTime)
+        assertEquals(HalfDayStatus.missingIn, entry.halfDayStatus)
+        assertNull(StreakRules.workedMinutes(entry))
+        assertEquals(decoded, AttendanceJson.decode(AttendanceJson.encode(decoded)))
     }
 
     @Test

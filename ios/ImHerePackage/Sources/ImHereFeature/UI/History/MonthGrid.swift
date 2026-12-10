@@ -178,7 +178,7 @@ struct DayCell: View {
         return Color.clear
             .aspectRatio(3 / 4, contentMode: .fit)
             .overlay {
-                if checkIn.checkOut?.photoFile != nil {
+                if checkIn.halfDayStatus == nil {
                     // Thẻ xếp chồng gọn trong ô: ảnh vào co 3pt mỗi cạnh, tấm ra scale 0.9, xoay 6°, offset (2,-2).
                     ZStack {
                         Color.clear
@@ -225,7 +225,8 @@ struct DayCell: View {
                 } else {
                     Color.clear
                         .overlay {
-                            SelfieImage(dayKey: day.key, kind: .checkIn, checkIn: checkIn, size: .cell) {
+                            let kind: PhotoKind = checkIn.halfDayStatus == .missingIn ? .checkOut : .checkIn
+                            SelfieImage(dayKey: day.key, kind: kind, checkIn: checkIn, size: .cell) {
                                 MissingPhoto()
                             }
                         }
@@ -247,14 +248,9 @@ struct DayCell: View {
                             }
                         }
                         .overlay(alignment: .bottomLeading) {
-                            if day.key < todayKey {
-                                Image(systemName: "circle.lefthalf.filled")
-                                    .font(.system(size: 9))
-                                    .foregroundStyle(Sky.onPhoto.opacity(0.92))
-                                    .frame(width: 16, height: 16)
-                                    .background(Sky.photoScrim.opacity(0.55), in: .circle)
+                            if let status = checkIn.halfDayStatus, day.key < todayKey || status == .missingIn {
+                                HalfDayBadge(status: status, style: .cell)
                                     .padding(4)
-                                    .accessibilityHidden(true)
                             }
                         }
                         .clipShape(.rect(cornerRadius: Metrics.cellCorner))
@@ -311,14 +307,9 @@ struct DayCell: View {
     private var accessibilityLabel: String {
         switch day.kind {
         case let .photo(checkIn):
-            let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
+            let details = checkIn.photoAccessibilityDetails(calendar: store.calendar, dayKey: day.key, todayKey: todayKey)
             let videoSuffix = hasVideo ? ", video" : ""
-            if let checkOut = checkIn.checkOut, checkOut.photoFile != nil {
-                let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
-                return "\(dayName), vào \(inClock), ra \(outClock), 2 ảnh\(videoSuffix)"
-            }
-            let status = day.key < todayKey ? ", chưa chụp ra về" : day.key == todayKey ? ", đang làm" : ""
-            return "\(dayName), vào \(inClock)\(status)\(videoSuffix)"
+            return "\(dayName), \(details)\(videoSuffix)"
         case .off:
             return "\(dayName), nghỉ"
         case .missed:

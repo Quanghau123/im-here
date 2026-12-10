@@ -38,19 +38,36 @@ public struct CheckOut: Codable, Equatable, Sendable {
     }
 }
 
+public enum HalfDayStatus: CaseIterable, Hashable, Sendable {
+    case missingOut
+    case missingIn
+}
+
 public struct CheckIn: Codable, Equatable, Sendable {
-    public var time: Date
+    /// `nil` với bản ghi cũ chỉ có mốc ra về.
+    public var time: Date?
     /// Tên file ảnh (không phải đường dẫn), ví dụ "2026-12-09.jpg".
     public var photoFile: String
     /// Tên file video (không phải đường dẫn), ví dụ "2026-12-09.mp4"; `nil` nếu là ảnh tĩnh.
     public var videoFile: String?
     public var checkOut: CheckOut?
 
-    public init(time: Date, photoFile: String, videoFile: String? = nil, checkOut: CheckOut? = nil) {
+    public init(time: Date?, photoFile: String, videoFile: String? = nil, checkOut: CheckOut? = nil) {
         self.time = time
         self.photoFile = photoFile
         self.videoFile = videoFile
         self.checkOut = checkOut
+    }
+
+    var arrivalTime: Date? {
+        // Bản ghi chỉ có mốc ra cũng có thể dùng tên ảnh vào rỗng và giờ giữ chỗ.
+        if checkOut != nil, photoFile.isEmpty, videoFile == nil { return nil }
+        return time
+    }
+
+    var halfDayStatus: HalfDayStatus? {
+        if arrivalTime == nil, checkOut != nil { return .missingIn }
+        return checkOut?.photoFile == nil ? .missingOut : nil
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -59,10 +76,15 @@ public struct CheckIn: Codable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        time = try container.decode(Date.self, forKey: .time)
-        photoFile = try container.decode(String.self, forKey: .photoFile)
-        videoFile = try container.decodeIfPresent(String.self, forKey: .videoFile)
         checkOut = try container.decodeIfPresent(CheckOut.self, forKey: .checkOut)
+        if checkOut == nil {
+            time = try container.decode(Date.self, forKey: .time)
+            photoFile = try container.decode(String.self, forKey: .photoFile)
+        } else {
+            time = try container.decodeIfPresent(Date.self, forKey: .time)
+            photoFile = try container.decodeIfPresent(String.self, forKey: .photoFile) ?? ""
+        }
+        videoFile = try container.decodeIfPresent(String.self, forKey: .videoFile)
     }
 }
 

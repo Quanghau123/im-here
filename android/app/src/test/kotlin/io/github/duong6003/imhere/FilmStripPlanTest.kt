@@ -3,6 +3,7 @@ package io.github.duong6003.imhere
 import io.github.duong6003.imhere.core.AttendanceData
 import io.github.duong6003.imhere.core.CheckIn
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
@@ -33,6 +34,18 @@ class FilmStripPlanTest {
         assertEquals(listOf("Hôm nay", "Mai"), filmFrames(data, friday, zone).map { it.label })
         assertEquals(listOf("Hôm nay"), filmFrames(data.copy(workDays = emptySet(), overtimeDays = emptySet()), friday, zone)
             .map { it.label })
+    }
+
+    @Test
+    fun `skipped Apia date cannot duplicate today in the film strip`() {
+        val apia = ZoneId.of("Pacific/Apia")
+        val now = Instant.parse("2011-12-30T22:00:00Z")
+        val data = AttendanceData(
+            checkins = mapOf("2011-12-29" to CheckIn(now.minusSeconds(86_400), "in.jpg")),
+            workDays = (1..7).toSet(),
+        )
+
+        assertEquals(listOf("2011-12-29", "2011-12-31", "2012-01-01"), filmFrames(data, now, apia).map { it.key })
     }
 
     @Test

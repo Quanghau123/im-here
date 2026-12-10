@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
+import java.time.LocalTime
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -30,15 +31,16 @@ fun SkyBackground(
     modifier: Modifier = Modifier,
     streak: Int = 0,
     showsCelestialShowcase: Boolean = false,
-    paused: Boolean = rememberVisualMotionPaused(),
+    paused: Boolean = LocalAmbientPaused.current,
+    time: LocalTime = LocalTime.now(),
 ) {
     Crossfade(
         targetState = mode,
         modifier = modifier,
-        animationSpec = if (paused) snap() else tween(800, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)),
+        animationSpec = if (LocalReduceMotion.current) snap() else tween(800, easing = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)),
         label = "Bầu trời",
     ) { activeMode ->
-        SkyBackground(rememberSky(activeMode), Modifier.fillMaxSize(), streak, showsCelestialShowcase, paused)
+        SkyBackground(rememberSky(activeMode, time), Modifier.fillMaxSize(), streak, showsCelestialShowcase, paused)
     }
 }
 

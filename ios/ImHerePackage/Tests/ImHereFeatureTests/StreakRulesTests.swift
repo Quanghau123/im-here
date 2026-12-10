@@ -226,6 +226,22 @@ struct StreakRulesTests {
 
     // MARK: - workedMinutes & averageWorkedMinutes
 
+    @Test func legacyCheckOutWithoutArrivalDecodesAndKeepsRightHalf() throws {
+        let json = """
+        {"checkins":{"2026-12-09":{"checkOut":{"time":0,"photoFile":"out.jpg"}}}}
+        """
+        let data = try JSONDecoder().decode(AttendanceData.self, from: Data(json.utf8))
+        let entry = try #require(data.checkins["2026-12-09"])
+        #expect(entry.arrivalTime == nil)
+        #expect(entry.halfDayStatus == .missingIn)
+        #expect(entry.checkOut?.photoFile == "out.jpg")
+        #expect(StreakRules.flameState(data, today: wed, calendar: calendar) == .half(.missingIn, isToday: true))
+        #expect(StreakRules.streak(data, today: wed, calendar: calendar) == 1)
+        #expect(StreakRules.averageArrival(data, inMonthOf: wed, calendar: calendar) == nil)
+        #expect(StreakRules.workedMinutes(entry) == nil)
+        #expect(try JSONDecoder().decode(AttendanceData.self, from: JSONEncoder().encode(data)) == data)
+    }
+
     @Test func workedMinutesNilWithoutCheckOut() {
         let checkIn = CheckIn(time: date(2026, 12, 9, 8, 12), photoFile: "2026-12-09.jpg")
         #expect(StreakRules.workedMinutes(checkIn) == nil)

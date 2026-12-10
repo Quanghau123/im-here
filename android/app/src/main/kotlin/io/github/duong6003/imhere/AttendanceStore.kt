@@ -12,33 +12,86 @@ import io.github.duong6003.imhere.core.dayKey
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.charset.CharacterCodingException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.time.Instant
 import java.time.ZoneId
+import java.util.UUID
 
-internal class AttendanceStore(directory: File) {
+internal class AttendanceStore(private val directory: File) {
+    private companion object {
+        // The application owns one store. Reopened handles also share the transaction lock.
+        val lock = Any()
+        val managedMedia = Regex("""\d{4}-\d{2}-\d{2}(-out)?\.(jpg|mp4)""")
+    }
     private val json = File(directory, "attendance.json")
     private val photos = File(directory, "checkins")
 
-    fun read(): AttendanceData = try {
-        AttendanceJson.decode(Files.readAllBytes(json.toPath()).decodeToString())
-    } catch (_: NoSuchFileException) {
-        AttendanceData()
+    data class Opened(val data: AttendanceData, val recoveryFolder: String? = null)
+
+    fun open(): Opened = synchronized(lock) {
+        val data = try {
+            read()
+        } catch (error: Exception) {
+            if (error !is IllegalArgumentException && error !is CharacterCodingException) throw error
+            // Preserve the original media too, since the unreadable JSON cannot identify its owners.
+            val recovery = File(directory, "attendance-recovery-${UUID.randomUUID()}")
+            Files.createDirectory(recovery.toPath())
+            File(recovery, "attendance.corrupt.json").writeAtomically { output ->
+                json.inputStream().use { it.copyTo(output) }
+            }
+            if (photos.isDirectory) Files.move(photos.toPath(), File(recovery, photos.name).toPath(), ATOMIC_MOVE)
+            Files.delete(json.toPath())
+            cleanPending(directory)
+            return Opened(AttendanceData(), recovery.name)
+        }
+        val referenced = buildSet {
+            data.checkins.values.forEach { entry ->
+                add(entry.photoFile)
+                entry.videoFile?.let(::add)
+                entry.checkOut?.photoFile?.let(::add)
+                entry.checkOut?.videoFile?.let(::add)
+            }
+        }
+        cleanPending(directory)
+        cleanPending(photos)
+        photos.listFiles()?.forEach { file ->
+            if (managedMedia.matches(file.name) && file.name !in referenced && file.isFile) file.delete()
+        }
+        Opened(data)
     }
 
-    fun photo(name: String): File? = File(photos, name).takeIf {
-        File(name).name == name && it.isFile
+    private fun cleanPending(folder: File) {
+        folder.listFiles()?.forEach { file ->
+            if (file.name.startsWith(".pending-") && file.name.endsWith(".tmp") && file.isFile) file.delete()
+        }
     }
 
-    @Synchronized
+    fun read(): AttendanceData = synchronized(lock) {
+        val bytes = try {
+            Files.readAllBytes(json.toPath())
+        } catch (_: NoSuchFileException) {
+            return AttendanceData()
+        }
+        AttendanceJson.decode(bytes.decodeToString(throwOnInvalidSequence = true))
+    }
+
+    // Construct paths without a disk read. Callers resolve/decode them on the I/O dispatcher.
+    fun photoPath(name: String): File? = File(photos, name).takeIf {
+        name.isNotEmpty() && name != "." && name != ".." && File(name).name == name
+    }
+
+    internal fun photo(name: String): File? = synchronized(lock) { photoPath(name)?.takeIf { it.isFile } }
+
     fun record(
         kind: PhotoKind,
         time: Instant,
         zone: ZoneId,
+        beforeCommit: () -> Unit = {},
         writeJpeg: (FileOutputStream, compact: Boolean) -> Unit,
-    ): AttendanceData {
+    ): AttendanceData = synchronized(lock) {
         val data = read()
         val state = TodayState.make(data, time, zone, requiresCheckOutPhoto = true)
         val key = zone.dayKey(time)
@@ -52,8 +105,9 @@ internal class AttendanceStore(directory: File) {
             PhotoKind.checkOut -> {
                 check(state.canHoldToCheckOut)
                 val checkIn = data.checkins.getValue(key)
-                val checkOutTime = if (time > checkIn.time) time else checkIn.time.plusSeconds(1)
-                check(zone.dayKey(checkOutTime) == key)
+                val arrival = checkNotNull(checkIn.arrivalTime)
+                val checkOutTime = if (time > arrival) time else arrival.plusSeconds(1)
+                if (zone.dayKey(checkOutTime) != key) throw CaptureDayChanged()
                 name = "$key-out.jpg"
                 checkIn.copy(checkOut = CheckOut(checkOutTime, name))
             }
@@ -65,6 +119,7 @@ internal class AttendanceStore(directory: File) {
         Files.createDirectories(photos.toPath())
         photo.writeAtomically { writeJpeg(it, data.compactPhotos) }
         try {
+            beforeCommit()
             write(updated)
         } catch (error: Exception) {
             photo.delete()
@@ -73,37 +128,43 @@ internal class AttendanceStore(directory: File) {
         return updated
     }
 
-    @Synchronized
-    fun retake(
-        kind: PhotoKind,
-        day: DayKey,
-        now: Instant,
-        zone: ZoneId,
-        writeJpeg: (FileOutputStream, compact: Boolean) -> Unit,
-    ): AttendanceData {
-        check(day == zone.dayKey(now))
-        val data = read()
+    fun saveCapture(target: CaptureTarget, draft: File, receipt: File, now: () -> Instant = Instant::now): AttendanceData =
+        synchronized(lock) {
+            target.checkDay(now())
+            if (target.retake) {
+                val data = read()
+                val photo = retakePath(data, target.day, target.kind)
+                Files.createDirectories(photos.toPath())
+                // If a restored session has a receipt but no draft, the atomic retake finished.
+                receipt.writeAtomically {}
+                target.checkDay(now())
+                Files.move(draft.toPath(), photo.toPath(), ATOMIC_MOVE)
+                data
+            } else {
+                record(target.kind, target.time, target.zone, beforeCommit = { target.checkDay(now()) }) { output, _ ->
+                    draft.inputStream().use { it.copyTo(output) }
+                }.also { draft.delete() }
+            }
+        }
+
+    private fun retakePath(data: AttendanceData, day: DayKey, kind: PhotoKind): File {
         val entry = data.checkins.getValue(day)
         val name = when (kind) {
             PhotoKind.checkIn -> entry.photoFile
             PhotoKind.checkOut -> checkNotNull(entry.checkOut?.photoFile)
         }
-        check(name.isNotEmpty() && File(name).name == name)
-        Files.createDirectories(photos.toPath())
-        File(photos, name).writeAtomically { writeJpeg(it, data.compactPhotos) }
-        return data
+        return checkNotNull(photoPath(name))
     }
 
-    @Synchronized
-    fun updateSettings(update: (AttendanceData) -> AttendanceData): AttendanceData =
+    fun updateSettings(update: (AttendanceData) -> AttendanceData): AttendanceData = synchronized(lock) {
         update(read()).also(::write)
+    }
 
-    @Synchronized
-    fun expiredPhotoDays(retentionDays: Int, now: Instant, zone: ZoneId): Int =
+    fun expiredPhotoDays(retentionDays: Int, now: Instant, zone: ZoneId): Int = synchronized(lock) {
         expiredPhotos(read(), retentionDays, now, zone).size
+    }
 
-    @Synchronized
-    fun pruneExpiredPhotos(now: Instant, zone: ZoneId): Boolean {
+    fun pruneExpiredPhotos(now: Instant, zone: ZoneId): Boolean = synchronized(lock) {
         val data = read()
         val retention = data.photoRetentionDays ?: return false
         val expired = expiredPhotos(data, retention, now, zone).flatten().distinct()
@@ -123,8 +184,7 @@ internal class AttendanceStore(directory: File) {
         }
     }
 
-    @Synchronized
-    fun apply(action: TodayState.Action, now: Instant, zone: ZoneId): AttendanceData {
+    fun apply(action: TodayState.Action, now: Instant, zone: ZoneId): AttendanceData = synchronized(lock) {
         val data = read()
         if (TodayState.make(data, now, zone).action != action) return data
         val key = zone.dayKey(now)
@@ -143,7 +203,7 @@ internal class AttendanceStore(directory: File) {
     }
 }
 
-private fun File.writeAtomically(write: (FileOutputStream) -> Unit) {
+internal fun File.writeAtomically(write: (FileOutputStream) -> Unit) {
     val staged = Files.createTempFile(toPath().parent, ".pending-", ".tmp").toFile()
     try {
         FileOutputStream(staged).use {

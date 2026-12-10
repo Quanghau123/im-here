@@ -42,7 +42,8 @@ struct DayDetail: View {
     @State private var isPlayingOnce = false
 
     private var checkIn: CheckIn? { store.data.checkins[dayKey] }
-    private var hasTwoPhotos: Bool { checkIn?.checkOut?.photoFile != nil }
+    private var hasTwoPhotos: Bool { checkIn.map { $0.halfDayStatus == nil } ?? false }
+    private var visibleKind: PhotoKind { checkIn?.halfDayStatus == .missingIn ? .checkOut : topKind }
     private var todayKey: DayKey { store.calendar.dayKey(for: todayStart) }
 
     var body: some View {
@@ -79,8 +80,8 @@ struct DayDetail: View {
         }
         .selfieCapture(
             isPresented: $showsRetakeCamera,
-            isCheckOut: topKind == .checkOut,
-            originalTime: topKind == .checkOut ? checkIn?.checkOut?.time : checkIn?.time,
+            isCheckOut: visibleKind == .checkOut,
+            originalTime: visibleKind == .checkOut ? checkIn?.checkOut?.time : checkIn?.arrivalTime,
             zoomSource: CameraZoomSource(id: "retake", namespace: cameraNamespace),
             onCapture: handleRetake
         )
@@ -131,8 +132,8 @@ struct DayDetail: View {
     }
 
     private var shareURL: URL? {
-        if let video = store.videoURL(for: dayKey, kind: topKind) { return video }
-        let photo = topKind == .checkIn ? store.photoURL(for: dayKey) : store.checkOutPhotoURL(for: dayKey)
+        if let video = store.videoURL(for: dayKey, kind: visibleKind) { return video }
+        let photo = visibleKind == .checkIn ? store.photoURL(for: dayKey) : store.checkOutPhotoURL(for: dayKey)
         return photo.flatMap { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) ? $0 : nil }
     }
 
@@ -145,13 +146,15 @@ struct DayDetail: View {
 
     private func cardStack(checkIn: CheckIn) -> some View {
         let canFlip = hasTwoPhotos
-        let topHasVideo = store.videoURL(for: dayKey, kind: topKind) != nil
+        let topHasVideo = store.videoURL(for: dayKey, kind: visibleKind) != nil
         return ZStack {
             ZStack {
                 if canFlip {
                     photoSlide(kind: .checkOut, checkIn: checkIn)
+                    photoSlide(kind: .checkIn, checkIn: checkIn)
+                } else {
+                    photoSlide(kind: visibleKind, checkIn: checkIn)
                 }
-                photoSlide(kind: .checkIn, checkIn: checkIn)
             }
             .contentShape(.rect)
             .gesture(canFlip ? flipDragGesture : nil)
@@ -163,9 +166,10 @@ struct DayDetail: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(stackAccessibilityLabel(checkIn: checkIn))
             .accessibilityHint(canFlip ? "Chạm hoặc vuốt ngang để xem ảnh còn lại" : "")
-            .accessibilityAction(named: "Ảnh tiếp") {
-                guard canFlip else { return }
-                flipProgrammatically()
+            .accessibilityActions {
+                if canFlip {
+                    Button("Ảnh tiếp", action: flipProgrammatically)
+                }
             }
 
             if reduceMotion, topHasVideo, !isPlayingOnce {
@@ -261,7 +265,8 @@ struct DayDetail: View {
     private func slideBadge(kind: PhotoKind, checkIn: CheckIn) -> String {
         switch kind {
         case .checkIn:
-            return "Vào \(DayText.clock(checkIn.time, calendar: store.calendar))"
+            let inClock = checkIn.arrivalTime.map { DayText.clock($0, calendar: store.calendar) } ?? "—"
+            return "Vào \(inClock)"
         case .checkOut:
             if let outTime = checkIn.checkOut?.time {
                 return "Ra \(DayText.clock(outTime, calendar: store.calendar))"
@@ -357,31 +362,60 @@ struct DayDetail: View {
     }
 
     private func summarySection(checkIn: CheckIn) -> some View {
-        let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
-        let arrivalMinutes = StreakRules.minutesFromStart(checkIn.time, data: store.data, calendar: store.calendar)
-        let arrivalNote = TodayState.arrival(arrivalMinutes)
+        let inClock = checkIn.arrivalTime.map { DayText.clock($0, calendar: store.calendar) } ?? "—"
+        let arrivalNote = checkIn.arrivalTime.map {
+            TodayState.arrival(StreakRules.minutesFromStart($0, data: store.data, calendar: store.calendar))
+        }
+        let status = checkIn.halfDayStatus
+        let showsHalfDay = dayKey < todayKey || status == .missingIn
+        let timeRange: String
+        var accessibilityLabel: String
+
+        if hasTwoPhotos, let checkOut = checkIn.checkOut, let worked = StreakRules.workedMinutes(checkIn) {
+            let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
+            let workedText = DayText.duration(minutes: worked)
+            timeRange = "\(inClock) → \(outClock) · \(workedText)"
+            accessibilityLabel = "Vào \(inClock), ra \(outClock), làm \(workedText)"
+        } else if status == .missingIn, let checkOut = checkIn.checkOut {
+            let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
+            timeRange = "— → \(outClock)"
+            accessibilityLabel = "Nửa ngày, \(HalfDayStatus.missingIn.label), ra \(outClock)"
+        } else {
+            timeRange = "\(inClock) → —"
+            accessibilityLabel = showsHalfDay
+                ? "Nửa ngày, vào \(inClock), \(HalfDayStatus.missingOut.label)"
+                : "Vào \(inClock), đang làm"
+        }
+        if let arrivalNote {
+            accessibilityLabel += ", có mặt \(arrivalNote)"
+        }
 
         return VStack(spacing: 4) {
-            if let checkOut = checkIn.checkOut, let worked = StreakRules.workedMinutes(checkIn) {
-                let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
-                Text("\(inClock) → \(outClock) · \(DayText.duration(minutes: worked))")
-                    .font(.system(.headline, design: .rounded, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Sky.onPhoto)
-            } else {
-                // Quên ra về: ghi "8:12 → —", không màu cảnh báo.
-                Text("\(inClock) → —")
-                    .font(.system(.headline, design: .rounded, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(Sky.onPhoto)
+            Text(timeRange)
+                .font(.system(.headline, design: .rounded, weight: .semibold).monospacedDigit())
+                .foregroundStyle(Sky.onPhoto)
+            if let arrivalNote {
+                Text("Có mặt \(arrivalNote)")
+                    .font(.footnote)
+                    .foregroundStyle(Sky.onPhotoSecondary)
             }
-            let note = dayKey < todayKey && checkIn.checkOut?.photoFile == nil ? " · Chưa chụp ra về" : ""
-            Text("Có mặt \(arrivalNote)\(note)")
-                .font(.footnote)
+            if showsHalfDay, let status {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: status.symbolName)
+                        .accessibilityHidden(true)
+                    Text("Nửa ngày · \(status.label)")
+                }
+                .font(.footnote.weight(.medium))
                 .foregroundStyle(Sky.onPhotoSecondary)
+                .accessibilityHidden(true)
+            }
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
         .glassCard(cornerRadius: 22)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel)
     }
 
     private var retakeButton: some View {
@@ -397,7 +431,7 @@ struct DayDetail: View {
                 .glassCard(cornerRadius: 22)
         }
         .buttonStyle(PressScaleButtonStyle())
-        .accessibilityHint(topKind == .checkOut ? "Mở camera cho mốc ra về" : "Mở camera cho mốc có mặt")
+        .accessibilityHint(visibleKind == .checkOut ? "Mở camera cho mốc ra về" : "Mở camera cho mốc có mặt")
     }
 
     private func handleRetake(_ result: ConfirmedSelfie) {
@@ -418,7 +452,7 @@ struct DayDetail: View {
             do {
                 switch kind {
                 case .checkIn:
-                    let time = checkIn.time
+                    guard let time = checkIn.arrivalTime else { return }
                     // Lưu trước rồi mới nạp cache: lưu lỗi thì không hiện ảnh chưa được ghi.
                     let poster: UIImage
                     switch media {
@@ -463,7 +497,7 @@ struct DayDetail: View {
                     await ThumbnailCache.shared.prime(poster, key: cardKey, size: .card)
                 }
             } catch AttendanceStoreError.checkOutBeforeCheckIn {
-                let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
+                let inClock = checkIn.arrivalTime.map { DayText.clock($0, calendar: store.calendar) } ?? "—"
                 errorMessage = "Giờ ra phải sau giờ vào (\(inClock))."
             } catch AttendanceStoreError.videoExportFailed {
                 errorMessage = "Không xuất được video. Thử quay lại nhé."
@@ -474,8 +508,8 @@ struct DayDetail: View {
     }
 
     private func stackAccessibilityLabel(checkIn: CheckIn) -> String {
-        let currentBadge = slideBadge(kind: topKind, checkIn: checkIn)
-        let isVideo = store.videoURL(for: dayKey, kind: topKind) != nil
+        let currentBadge = slideBadge(kind: visibleKind, checkIn: checkIn)
+        let isVideo = store.videoURL(for: dayKey, kind: visibleKind) != nil
         if hasTwoPhotos {
             let index = topKind == .checkIn ? 1 : 2
             let mediaWord = isVideo ? "video" : "ảnh"

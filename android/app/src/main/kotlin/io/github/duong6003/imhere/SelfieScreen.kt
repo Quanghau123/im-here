@@ -10,6 +10,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.ImageCapture
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,26 +44,28 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -74,27 +84,43 @@ import io.github.duong6003.imhere.core.DayText
 import io.github.duong6003.imhere.core.PhotoKind
 import io.github.duong6003.imhere.ui.GlassAction
 import io.github.duong6003.imhere.ui.LocalSky
+import io.github.duong6003.imhere.ui.LocalPhotoTransition
+import io.github.duong6003.imhere.ui.LocalReduceMotion
+import io.github.duong6003.imhere.ui.Motion
+import io.github.duong6003.imhere.ui.photoBounds
+import io.github.duong6003.imhere.ui.pressScale
 import io.github.duong6003.imhere.ui.SkyText
 import io.github.duong6003.imhere.ui.skyCard
 import io.github.duong6003.imhere.ui.skyPill
 import java.time.Instant
-import java.time.ZoneId
-import kotlinx.coroutines.launch
+import java.io.File
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun SelfieScreen(
-    kind: PhotoKind,
-    zone: ZoneId,
-    saving: Boolean,
+    target: CaptureTarget,
+    attendance: AttendanceViewModel,
+    active: Boolean,
     originalTime: Instant?,
-    onClose: () -> Unit,
-    onUsePhoto: (Selfie) -> Unit,
 ) {
     val context = LocalContext.current
     val sky = LocalSky.current
     val owner = LocalLifecycleOwner.current
-    val scope = rememberCoroutineScope()
-    val now = minuteClock()
+    val reduced = LocalReduceMotion.current
+    val haptic = LocalHapticFeedback.current
+    val cameraKey = LocalPhotoTransition.current?.cameraKey
+    val shutter = remember { MutableInteractionSource() }
+    val flash = remember { Animatable(0f) }
+    var flashTrigger by remember { mutableIntStateOf(0) }
+    LaunchedEffect(flashTrigger, reduced) {
+        if (flashTrigger > 0) {
+            flash.snapTo(if (reduced) .18f else .35f)
+            delay(24)
+            flash.animateTo(0f, tween(if (reduced) 150 else 180, easing = Motion.easeOut))
+        }
+    }
+    val saving = attendance.saving
+    val onClose = attendance::cancelCapture
     val permission = Manifest.permission.CAMERA
     val frontCamera = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT) }
     fun hasPermission() = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
@@ -122,8 +148,13 @@ internal fun SelfieScreen(
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(frontCamera, restricted) {
-        if (frontCamera && !restricted && !hasPermission() && !requested) {
+    var lastPhoto by remember { mutableStateOf<File?>(null) }
+    val currentPhoto = attendance.review
+    val receivedPhoto = active && currentPhoto != null && lastPhoto != currentPhoto
+    val photo = if (active) currentPhoto else lastPhoto
+    SideEffect { if (currentPhoto != null) lastPhoto = currentPhoto }
+    LaunchedEffect(active, frontCamera, restricted, photo) {
+        if (active && photo == null && frontCamera && !restricted && !hasPermission() && !requested) {
             requested = true
             requesting = true
             request.launch(permission)
@@ -132,26 +163,40 @@ internal fun SelfieScreen(
 
     var status by remember { mutableStateOf(CameraStatus.loading) }
     var capture by remember { mutableStateOf<ImageCapture?>(null) }
-    var takingPhoto by remember { mutableStateOf(false) }
-    var captureError by remember { mutableStateOf(false) }
+    val takingPhoto = attendance.takingPhoto
+    val captureError = attendance.captureError
     var retry by remember { mutableIntStateOf(0) }
-    var review by remember { mutableStateOf<Selfie?>(null) }
-    val photo = review
-    val tag = if (kind == PhotoKind.checkIn) "Vào" else "Ra"
-    val clock = DayText.clock(originalTime ?: photo?.time ?: now, zone)
+    val tag = if (target.kind == PhotoKind.checkIn) "Vào" else "Ra"
+    val clock = DayText.clock(originalTime ?: target.time, target.zone)
     val noCamera = !frontCamera || status == CameraStatus.noCamera
     val cameraRestricted = restricted || status == CameraStatus.restricted
     val denied = !allowed && requested && !requesting
     val largeText = LocalDensity.current.fontScale >= 1.4f
 
-    BackHandler { if (!saving) onClose() }
+    LaunchedEffect(currentPhoto, active) {
+        if (receivedPhoto) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+
+    fun retake() {
+        if (saving || !active) return
+        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        capture = null
+        status = CameraStatus.loading
+        retry++
+        attendance.discardReview()
+    }
+    BackHandler(enabled = active) {
+        if (photo != null) retake() else onClose()
+    }
     Column(
         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(min = 48.dp)) {
-            GlassAction("×", onClose, Modifier.align(Alignment.CenterStart)
-                .semantics { contentDescription = "Đóng camera" }, enabled = !saving)
+            GlassAction("Đóng camera", onClose, Modifier.align(Alignment.CenterStart),
+                enabled = active && !saving, icon = R.drawable.ic_close, iconOnly = true)
             Row(
                 Modifier.align(Alignment.Center).skyPill().padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -165,113 +210,132 @@ internal fun SelfieScreen(
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().padding(vertical = 15.dp), contentAlignment = Alignment.Center) {
             val frameWidth = minOf(maxWidth, maxHeight * selfieRatio, 420.dp)
             if (frameWidth > 0.dp) {
+                val bounds = if (cameraKey == null) Modifier else Modifier.photoBounds(cameraKey, selfieShape)
                 Box(
-                    Modifier.width(frameWidth).aspectRatio(selfieRatio).shadow(16.dp, selfieShape).clip(selfieShape)
+                    Modifier.width(frameWidth).aspectRatio(selfieRatio).then(bounds).shadow(16.dp, selfieShape).clip(selfieShape)
                         .then(if (photo == null && (!allowed || noCamera || cameraRestricted || status == CameraStatus.unavailable)) {
                             Modifier.skyCard(32.dp)
                         } else Modifier.background(sky.viewfinderBottom, selfieShape)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    when {
-                        photo != null -> {
-                            Box(Modifier.fillMaxSize().clearAndSetSemantics {
-                                contentDescription = "Xem trước ảnh ${tag.lowercase()} lúc $clock"
-                                liveRegion = LiveRegionMode.Polite
-                            }) {
-                                Image(photo.bitmap.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                                PhotoLabel("$tag $clock", Modifier.align(Alignment.BottomCenter))
-                            }
-                        }
-                        noCamera -> CameraMessage("Thiết bị không có camera", "imin cần camera trước để chụp ảnh chấm công.")
-                        cameraRestricted -> CameraMessage("Camera đang bị giới hạn", "Thiết bị đang chặn quyền camera trong cấu hình quản lý.")
-                        denied -> CameraMessage(
-                            "Cần quyền camera",
-                            "Bật quyền camera cho imin trong Cài đặt để chụp ảnh khi có mặt.",
-                            privacyNote = true,
-                        )
-                        !allowed -> CircularProgressIndicator()
-                        else -> {
-                            key(retry) {
-                                SelfieCamera { next, useCase ->
-                                    status = next
-                                    capture = useCase
+                    AnimatedContent(photo != null, Modifier.fillMaxSize(), transitionSpec = { reviewFade(reduced).using(null) }, label = "Xem lại ảnh") { review ->
+                        when {
+                            review -> {
+                                Box(Modifier.fillMaxSize().clearAndSetSemantics {
+                                    contentDescription = "Xem trước ảnh ${tag.lowercase()} lúc $clock"
+                                    liveRegion = LiveRegionMode.Polite
+                                }) {
+                                    val image = rememberStoredPhoto(photo ?: lastPhoto, maxDimension = 1600)
+                                    if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                                    else CircularProgressIndicator()
+                                    PhotoLabel("$tag $clock", Modifier.align(Alignment.BottomCenter))
                                 }
                             }
-                            if (status == CameraStatus.unavailable) {
-                                CameraMessage("Camera chưa sẵn sàng", "Kiểm tra quyền truy cập camera rồi thử lại nhé.")
-                            } else {
-                                Box(Modifier.fillMaxSize().border(1.dp, Color.White.copy(alpha = .25f), selfieShape))
-                                ViewfinderCorners(Color.White.copy(alpha = .45f), inset = 19.dp, stroke = 2.dp)
-                                if (status == CameraStatus.loading) CircularProgressIndicator()
+                            noCamera -> CameraMessage("Thiết bị không có camera", "imin cần camera trước để chụp ảnh chấm công.")
+                            cameraRestricted -> CameraMessage("Camera đang bị giới hạn", "Thiết bị đang chặn quyền camera trong cấu hình quản lý.")
+                            denied -> CameraMessage(
+                                "Cần quyền camera",
+                                "Bật quyền camera cho imin trong Cài đặt để chụp ảnh khi có mặt.",
+                                privacyNote = true,
+                            )
+                            !allowed -> CircularProgressIndicator()
+                            else -> {
+                                key(retry) {
+                                    SelfieCamera { next, useCase ->
+                                        status = next
+                                        capture = useCase
+                                    }
+                                }
+                                if (status == CameraStatus.unavailable) {
+                                    CameraMessage("Camera chưa sẵn sàng", "Kiểm tra quyền truy cập camera rồi thử lại nhé.")
+                                } else {
+                                    Box(Modifier.fillMaxSize().border(1.dp, Color.White.copy(alpha = .25f), selfieShape))
+                                    ViewfinderCorners(Color.White.copy(alpha = .45f), inset = 19.dp, stroke = 2.dp)
+                                    if (status == CameraStatus.loading) CircularProgressIndicator()
+                                }
                             }
                         }
                     }
+                    Box(Modifier.matchParentSize().drawBehind {
+                        if (flash.value > 0f) drawRect(Color.White.copy(alpha = flash.value))
+                    })
                 }
             }
         }
 
-        Column(
-            Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(min = if (largeText) 126.dp else 122.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-        ) {
-            when {
-                photo != null -> ReviewButtons(largeText, saving, onRetake = {
-                    capture = null
-                    status = CameraStatus.loading
-                    review = null
-                }, onUse = { onUsePhoto(photo) })
-                noCamera || cameraRestricted -> GlassAction(
-                    if (noCamera) "Đóng" else "Đã hiểu", onClose, Modifier.fillMaxWidth(), primary = true,
-                )
-                denied -> {
-                    GlassAction("Mở Cài đặt", {
-                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-                    }, Modifier.fillMaxWidth(), primary = true)
-                    GlassAction("Để sau", onClose, Modifier.fillMaxWidth())
-                }
-                status == CameraStatus.unavailable -> GlassAction("Thử lại", {
-                    status = CameraStatus.loading
-                    retry++
-                }, primary = true)
-                else -> {
-                    Text(
-                        if (captureError) "Không chụp được ảnh. Thử lại nhé." else "Chạm chụp",
-                        Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = SkyText.caption, fontWeight = FontWeight.Medium, color = sky.inkSecondary,
-                        textAlign = TextAlign.Center,
+        AnimatedContent(photo != null, Modifier.widthIn(max = 440.dp).fillMaxWidth(),
+            transitionSpec = { reviewFade(reduced).using(null) }, label = "Điều khiển camera",
+        ) { review ->
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = if (largeText) 126.dp else 122.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+            ) {
+                when {
+                    review -> ReviewButtons(largeText, saving || !active || photo == null, onRetake = ::retake, onUse = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        attendance.usePhoto()
+                    })
+                    noCamera || cameraRestricted -> GlassAction(
+                        if (noCamera) "Đóng" else "Đã hiểu", onClose, Modifier.fillMaxWidth(), primary = true,
                     )
-                    Box(
-                        Modifier.size(76.dp).clip(CircleShape)
-                            .background(Color.White.copy(alpha = .46f))
-                            .border(3.dp, sky.ink.copy(alpha = .3f), CircleShape)
-                            .clickable(
-                                enabled = allowed && status == CameraStatus.ready && !takingPhoto,
-                                role = Role.Button,
-                                onClickLabel = "Chụp ảnh",
-                            ) {
-                                val useCase = capture
-                                if (useCase != null && !takingPhoto) {
-                                    takingPhoto = true
-                                    captureError = false
-                                    useCase.takeSelfie { result ->
-                                        scope.launch {
-                                            takingPhoto = false
-                                            result.onSuccess { review = it }.onFailure { captureError = true }
+                    denied -> {
+                        GlassAction("Mở Cài đặt", {
+                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                        }, Modifier.fillMaxWidth(), primary = true)
+                        GlassAction("Để sau", onClose, Modifier.fillMaxWidth())
+                    }
+                    status == CameraStatus.unavailable -> GlassAction("Thử lại", {
+                        status = CameraStatus.loading
+                        retry++
+                    }, primary = true)
+                    else -> {
+                        Text(
+                            if (captureError) "Không chụp được ảnh. Thử lại nhé." else "Chạm chụp",
+                            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = SkyText.caption, fontWeight = FontWeight.Medium, color = sky.inkSecondary,
+                            textAlign = TextAlign.Center,
+                        )
+                        Box(
+                            Modifier.size(76.dp).clip(CircleShape)
+                                .background(Color.White.copy(alpha = .46f))
+                                .border(3.dp, sky.ink.copy(alpha = .3f), CircleShape)
+                                .clickable(
+                                    interactionSource = shutter,
+                                    indication = null,
+                                    enabled = active && photo == null && allowed && status == CameraStatus.ready && !takingPhoto,
+                                    role = Role.Button,
+                                    onClickLabel = "Chụp ảnh",
+                                ) {
+                                    val useCase = capture
+                                    if (useCase != null && hasPermission()) {
+                                        val shot = attendance.beginPhoto()
+                                        if (shot != null) {
+                                            flashTrigger++
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            useCase.takeSelfie(ContextCompat.getMainExecutor(context), shot) {
+                                                attendance.receivePhoto(shot, it)
+                                            }
                                         }
-                                    }
+                                    } else allowed = hasPermission()
                                 }
-                            }
-                            .semantics { contentDescription = "Chụp ảnh" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (takingPhoto) CircularProgressIndicator(Modifier.size(36.dp))
-                        else Box(Modifier.size(62.dp).background(Color.White, CircleShape))
+                                .semantics { contentDescription = "Chụp ảnh" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (takingPhoto) CircularProgressIndicator(Modifier.size(36.dp))
+                            else Box(Modifier.size(62.dp).pressScale(shutter, pressedScale = .9f, millis = 150, reducedAlpha = 1f)
+                                .background(Color.White, CircleShape))
+                        }
                     }
                 }
             }
         }
     }
+}
+
+private fun reviewFade(reduced: Boolean): ContentTransform {
+    val timing = if (reduced) tween<Float>(200, easing = Motion.easeInOut) else Motion.spring(250)
+    return fadeIn(timing) togetherWith fadeOut(timing)
 }
 
 @Composable
@@ -315,11 +379,11 @@ private fun CameraNoticeIcon(color: Color) {
 @Composable
 private fun ReviewButtons(largeText: Boolean, saving: Boolean, onRetake: () -> Unit, onUse: () -> Unit) {
     val use: @Composable (Modifier) -> Unit = { modifier ->
-        GlassAction(if (saving) "Đang lưu…" else "✓  Dùng ảnh", onUse, modifier.heightIn(min = 52.dp),
-            primary = true, enabled = !saving)
+        GlassAction(if (saving) "Đang lưu…" else "Dùng ảnh", onUse, modifier.heightIn(min = 52.dp),
+            primary = true, enabled = !saving, icon = if (saving) null else R.drawable.ic_check)
     }
     val retake: @Composable (Modifier) -> Unit = { modifier ->
-        GlassAction("↻  Chụp lại", onRetake, modifier.heightIn(min = 52.dp), enabled = !saving)
+        GlassAction("Chụp lại", onRetake, modifier.heightIn(min = 52.dp), enabled = !saving, icon = R.drawable.ic_refresh)
     }
     if (largeText) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

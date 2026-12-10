@@ -74,6 +74,7 @@ Mọi màu/chữ lấy từ `Sky.now` và text style; **không hardcode** trong 
 | `borderFade` | `easeOut(0.2s)` | viền cam mờ đi sau khi chụp thành công (P1-1) |
 | `reveal` | `spring(duration: 0.6, bounce: 0.15)`, blur 12→0 + scale 1.08→1 + opacity | ảnh selfie lấp thẻ sau khi camera đóng (M3) |
 | `streakIncrement` | `spring(duration: 0.5, bounce: 0.2)`, trễ 0.35s sau ảnh + lửa `bounce.up` | streak tăng sau khi ảnh hiện (M4) |
+| `flameFill` | `spring(duration: 0.55, bounce: 0.22)`, trễ 0.35s sau ảnh + lửa `bounce.up` | lửa tô từ đáy, 48% → 100%, khi chụp ảnh ra về |
 | `numericSmooth` | `.smooth(duration: 0.4)` | giờ lớn đổi trạng thái & 4 số thống kê Lịch sử (M8) |
 | `buttonPress` | `.snappy(duration: 0.2)`, scale 0.96 | nhấn ô Lịch sử / thẻ ảnh (M10) |
 | `stateChange` | `.smooth(duration: 0.35)`, `.blurReplace` | chuyển thẻ nghỉ / tăng ca (M13) |
@@ -82,9 +83,9 @@ Mọi màu/chữ lấy từ `Sky.now` và text style; **không hardcode** trong 
 | `checkOutDeal` | giữ 0.8s → `keyframeAnimator` x: 0→150 (0.25s cubic) → 10 (0.45s bounce 0.2), xoay 7°, scale 0.94 | ảnh ra về chia bài lùi xuống sau ảnh vào |
 | `flip` | bay ra `spring(0.35, bounce: 0)`, đổi chỗ, về sau `spring(0.5, bounce: 0.15)` | lật xấp thẻ trong xem lớn |
 | `carousel` | `scrollTransition(.interactive)`: thẻ lệch tâm scale 0.84, xoay Y 14°, mờ 35% | cuộn phim |
-| `sunburst` | vòng sáng accent bung `0.72s` + 8 hạt nắng bay về pill streak + Đốm nhảy `Companion Hop` `0.72s` (tổng ≤ `1.05s`), `allowsHitTesting(false)` | phản hồi vừa có mặt |
+| `sunburst` | vòng sáng accent bung `0.72s` + 8 hạt nắng bay về pill streak + Đốm nhảy `Companion Hop` `0.72s` (tổng ≤ `1.05s`), `allowsHitTesting(false)` | phản hồi khi có mặt và khi chụp ảnh ra về lần đầu |
 
-**Reduce Motion:** bỏ xoay 3D, scale và lật bay; ảnh hiện bằng fade 0.25s; chia bài đổi sang crossfade 0.3s không nghiêng; lật xấp bằng crossfade 0.25s; nút nhấn dùng opacity 0.8; viền giữ vẫn chạy (thông tin, không phải trang trí); bầu trời sống và Đốm đứng yên (không chớp mắt, không nhảy); phản hồi check-in chỉ giữ một nhịp sáng mờ 0.35s, không hạt.
+**Reduce Motion** thay xoay 3D, scale và lật bay bằng fade. Ảnh hiện trong 0.25s, chia bài dùng crossfade 0.3s và lật xấp dùng crossfade 0.25s. Nút nhấn dùng opacity 0.8. Viền vẫn chạy để báo tiến độ giữ. Bầu trời và Đốm đứng yên. Khi có mặt hoặc chụp ảnh ra về, hiệu ứng dùng một nhịp sáng mờ 0.35s và đổi biểu cảm Đốm. Lửa dùng crossfade 0.25s tại mốc haptic `.success` 0.35s.
 
 ### Haptic (`.sensoryFeedback`)
 Giữ ổn định 120ms `.impact(.light)` · đủ 1 giây `.impact(.medium)` rồi mở camera · streak tăng / ra về xong `.success` · lật tấm ảnh xem lớn `.impact(.soft)` · chọn bầu trời / ngày làm việc / nghỉ `.selection`.
@@ -95,7 +96,7 @@ Giữ ổn định 120ms `.impact(.light)` · đủ 1 giây `.impact(.medium)` r
 
 ### Hôm nay
 Trên → dưới:
-1. **Hàng đầu:** ngày hiện tại bên trái (`"Thứ Năm, 10 tháng 12"`, rounded semibold, `sky.ink`) + pill kính streak bên phải (`flame.fill` màu accent + `"6 ngày"`, streak 0 → `"Chưa có streak"`).
+1. **Hàng đầu:** ngày hiện tại bên trái (`"Thứ Năm, 10 tháng 12"`, rounded semibold, `sky.ink`) + pill kính streak bên phải (`"6 ngày"`, streak 0 → `"Chưa có streak"`). Lửa phản ánh ngày có mặt gần nhất trong chuỗi hiện tại (mục 10).
 2. **Thẻ kính nhịp ngày (`WorkdayRhythmCard`, bo 26, `glassCard`):** gom nhãn trạng thái giọng mềm + giờ lớn bên trái (rounded semibold `@ScaledMetric` quanh 50pt, đổi theo mục 9: chưa vào = giờ hiện tại, đã vào = giờ có mặt, đã ra = tổng giờ làm `"9:33"`, `numericText` chỉ khi đổi chế độ), vòng tiến độ bên phải (~68pt: chưa vào = Đốm ngồi chờ trên vầng sáng thở nhẹ, ban đêm ngủ; đã vào = cung accent + `"5:53"` / `"đã làm"`; đã ra = vòng kín + dấu tích; nghỉ / không phải ngày làm = `moon.zzz.fill`), và trục ngày làm (thanh mảnh từ giờ vào lịch tới giờ tan lịch, chấm vị trí hiện tại kẹp `0…1` không đếm ngược; 3 nhãn dưới trục `"Vào 9:00"` / `"Vào 8:12"`, `"Tuần 41g 33p"`, `"Tan 18:00"` / `"Ra 17:45"`; ẩn trục khi nghỉ / không phải ngày làm). Cỡ chữ AX xếp vòng xuống dưới giờ lớn và xếp dọc nhãn trục. VoiceOver đọc gộp thẻ thành một phần tử.
 3. **Cuộn phim:** nằm giữa phần không gian còn lại; các ngày làm gần nhất (tối đa 14) ← **thẻ hôm nay** (216×308, tỉ lệ 7:10; khi đã vào có Đốm đậu trên mép trên ngoài vùng ảnh selfie) → thẻ "Mai" viền nét đứt. Vuốt sang trái xem lại các ngày trước; chạm ảnh mở xem lớn.
 4. **Chân màn:** nút kính capsule cao ≥ 44 cho hành động phụ (`"Hôm nay nghỉ"` / `"Huỷ ngày nghỉ"` / `"Hôm nay tăng ca"` / `"Huỷ tăng ca"`). Khi không có hành động: pill kính nhỏ hiển thị lời chào theo khung trời + kỷ lục (chưa vào) hoặc câu khen ấm của Đốm + kỷ lục (đã vào/đã ra).
@@ -111,7 +112,7 @@ Trên → dưới:
 | Lần đầu dùng | "Ngày đầu tiên. Giữ thẻ để bắt đầu" | khung ngắm, không có thẻ cũ bên trái | ẩn (gợi ý đổi giờ vào) |
 
 ### Lịch sử
-1. **Hàng tiêu đề:** `"Lịch sử"` bên trái + pill kính `"🔥 5 ngày · Kỷ lục 21"` bên phải.
+1. **Hàng tiêu đề:** `"Lịch sử"` bên trái + pill kính streak bên phải (`"5 ngày · Kỷ lục 21"`), dùng cùng ngọn lửa với Hôm nay.
 2. **Thẻ tóm tắt nhịp tháng (`MonthSummaryCard`, bo 26, kính đục hơn):** vòng tỉ lệ đi làm tháng hiện tại (`"5/6 ngày"`, có mặt / ngày phải làm tính tới hôm nay, không tính hôm nay nếu chưa có mặt), tiêu đề `"Nhịp tháng 12"`, huy hiệu `"Sớm TB 16p"` góc phải chỉ hiện khi trung bình đến sớm hơn giờ vào (muộn thì ẩn, không cảnh báo), và hai cột đều `"Giờ đến TB"` / `"Giờ làm TB"` (chưa có → `"—"`).
 3. **Mỗi tháng một thẻ kính nhẹ hơn (`MonthGrid`, bo đồng tâm 22 = ô 10 + padding 12):** hàng đầu gồm tên tháng bên trái và thanh tiến độ mini + `"5/6 ngày"` của riêng tháng đó bên phải, phía dưới là lưới 7 cột (T2…CN), tháng mới nhất trên cùng, tháng hiện tại chỉ hiện tới hết tuần này. Tháng đã qua có `leadingBlanks ≥ 4` và trọn 100% (`present == required > 0`) hiện tem kính phủ các ô trống hàng đầu với Đốm đội vương miện + `"Trọn tháng N · Đủ X/X ngày làm"` (ẩn ở cỡ chữ AX).
 
@@ -169,15 +170,17 @@ Duyệt ngày 2026-12-10. Làm sau đợt audit UI/UX.
 **Luồng**
 - Sau khi có mặt, thẻ hôm nay đổi thành "Giữ để ra về": giữ 1 giây → **selfie ra về** → lưu. Cùng `hold` / haptic / `reveal` như lúc vào.
 - Chụp lại thì **thay** ảnh của mốc đó, không cộng dồn. Mỗi ngày tối đa 2 ảnh: vào, ra.
-- Quên ra về: giờ ra là "—". Chạm ngày trong Lịch sử → thêm/sửa giờ ra (không bắt chụp bù).
-- Streak vẫn chỉ tính theo giờ vào; thiếu giờ ra không làm đứt streak.
+- Trên dấu ngày, nửa trái biểu thị mốc vào, nửa phải biểu thị mốc ra. Ngày có mặt mà chưa chụp ảnh ra về (`missingOut`) tô nửa trái và hiển thị giờ ra là "—". Bản ghi cũ chỉ có mốc ra (`missingIn`) tô nửa phải và hiển thị giờ vào là "—". Chụp lại chỉ dành cho hôm nay.
+- Streak tính theo ngày có mặt. Lửa lấy ngày có mặt gần nhất trong chuỗi hiện tại, với cùng quy tắc ngày nghỉ, ngày làm và tăng ca. Lửa có ba trạng thái rỗng, nửa và đầy. Khi chuỗi bằng 0, chỉ hiện viền `flame` màu `sky.inkSecondary`. Thiếu ra và thiếu vào dùng chung lửa nửa, với `flame.fill` cắt ngang ở 48% chiều cao tính từ đáy và viền `flame` đầy đủ. Ngày đủ mốc dùng lửa đầy `flame.fill`. Viền và phần tô của lửa nửa đều dùng `sky.accent`, cùng màu với lửa đầy. Cỡ lửa 15pt semibold, scale đến tối đa 22pt.
+- Khi có mặt, lửa đổi cùng số streak ở mốc 0.35s. Khi chụp ảnh ra về lần đầu, Sunburst và Đốm phản hồi cùng lúc ảnh hiện. Ở mốc 0.35s, mực lửa dâng từ 48% lên 100% chiều cao kèm haptic. Reduce Motion dùng crossfade 0.25s sang lửa đầy. Ảnh bắt đầu lùi lúc 0.80s.
 
 **Hiển thị — thẻ xếp chồng**
-- **Ô lịch sử:** ảnh vào ở trên; ngày có ảnh ra thì tấm ảnh ra nằm sau, lệch vài pt và nghiêng ~7°, không lấn ô bên cạnh.
+- **Ô lịch sử** xếp ảnh ra sau ảnh vào khi có đủ hai ảnh. Tấm sau lệch vài pt và nghiêng ~7° trong phạm vi ô. Bản ghi chỉ có mốc ra hiển thị trực tiếp ảnh ra nếu có.
 - **Thẻ hôm nay:** ảnh ra ló sau ảnh vào (hợp với cuộn phim 3D). Chữ trên thẻ: "8:12 → 17:45 · 9 giờ 33 phút".
 - **Xem lớn:** cả xấp thẻ; vuốt tấm trên sang bên để lộ tấm dưới, như lật xấp ảnh. Nhãn từng tấm "Vào 8:12" / "Ra 17:45", tổng giờ làm ở dưới.
+- **Dấu nửa ngày** dùng `circle.lefthalf.filled` khi chưa chụp ra về và `circle.righthalf.filled` khi thiếu giờ vào. Với ngày cũ, dấu nằm ở góc dưới trái ô Lịch sử, góc trên trái thẻ cuộn phim và cạnh dòng trạng thái trong thẻ tóm tắt Xem ngày. Dòng phụ Nhịp tháng hiển thị số ngày của từng loại cạnh dấu tương ứng, tính các ngày phải làm đã qua trong tháng.
 - Reduce Motion: đổi tấm bằng crossfade, không bay, không nghiêng.
-- VoiceOver: ô đọc "Thứ Hai, 2 tháng 12, vào 8:12, ra 17:45, 2 ảnh"; xem lớn đọc từng tấm, có hành động "Ảnh tiếp".
+- VoiceOver đọc "chưa chụp ra về" hoặc "thiếu giờ vào" theo trạng thái. Pill streak nói rõ trạng thái thuộc hôm nay hay ngày làm gần nhất. Ô lưới, thẻ cuộn phim và Xem ngày đọc giờ của mốc hiện có. Nhịp tháng đọc số ngày của từng loại. Từng tấm ảnh có nhãn giờ. Ngày có hai ảnh có hành động "Ảnh tiếp".
 
 **Trạng thái Hôm nay thêm**
 | Trạng thái | Dòng trạng thái | Thẻ hôm nay | Hành động phụ |

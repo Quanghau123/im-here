@@ -110,7 +110,7 @@ struct TodayCard: View {
     let checkOutInFrontZIndex: Bool
     let checkOutDealTrigger: Int
     var celebrationTrigger: Int = 0
-    var isCelebratingCheckIn: Bool = false
+    var isCelebratingCapture: Bool = false
 
     @AppStorage(Companion.storageKey) private var companion = Companion.dom
 
@@ -139,16 +139,14 @@ struct TodayCard: View {
                 .opacity(progress > 0 ? borderOpacity : 0)
         }
         .overlay {
-            if celebrationTrigger > 0 {
-                SunburstRingOverlay(trigger: celebrationTrigger)
-            }
+            SunburstRingOverlay(trigger: celebrationTrigger)
         }
         .overlay(alignment: .topTrailing) {
             if showsPerchedCompanion {
                 // Đốm đậu trên mép trên thẻ selfie (nằm ngoài vùng ảnh, không che mặt).
                 CompanionView(
                     sky: sky,
-                    mood: isCelebratingCheckIn ? .joy : .happy,
+                    mood: isCelebratingCapture ? .joy : .happy,
                     size: 52,
                     isPerched: true,
                     hopTrigger: celebrationTrigger
@@ -165,9 +163,19 @@ struct TodayCard: View {
     @ViewBuilder
     private func todayPhotoStack(checkIn: CheckIn) -> some View {
         ZStack {
-            if checkIn.checkOut?.photoFile != nil {
-                checkOutLayer(checkIn: checkIn)
-                    .zIndex(checkOutInFrontZIndex ? 2 : 0)
+            if checkIn.halfDayStatus == nil {
+                if reduceMotion {
+                    checkOutLayer(checkIn: checkIn)
+                        .offset(Metrics.stackCardReducedOffset)
+                    if checkOutPhotoOnTop {
+                        checkOutLayer(checkIn: checkIn)
+                            .transition(.opacity)
+                            .zIndex(2)
+                    }
+                } else {
+                    checkOutLayer(checkIn: checkIn)
+                        .zIndex(checkOutInFrontZIndex ? 2 : 0)
+                }
             }
             checkInLayer(checkIn: checkIn)
                 .zIndex(1)
@@ -177,7 +185,8 @@ struct TodayCard: View {
     private func checkInLayer(checkIn: CheckIn) -> some View {
         Color.clear
             .overlay {
-                SelfieImage(dayKey: dayKey, kind: .checkIn, checkIn: checkIn, size: .card) { MissingPhoto() }
+                let kind: PhotoKind = checkIn.halfDayStatus == .missingIn ? .checkOut : .checkIn
+                SelfieImage(dayKey: dayKey, kind: kind, checkIn: checkIn, size: .card) { MissingPhoto() }
             }
             .clipped()
             .overlay(alignment: .topLeading) {
@@ -206,7 +215,6 @@ struct TodayCard: View {
 
         if reduceMotion {
             card
-                .offset(checkOutPhotoOnTop ? .zero : Metrics.stackCardReducedOffset)
         } else {
             card
                 .keyframeAnimator(
@@ -298,9 +306,9 @@ struct TodayCard: View {
             }
         } else if let checkOut = checkIn.checkOut {
             // Đã ra: giờ lớn hiện tổng giờ làm (9:33), trên thẻ hiện "8:12 → 17:45" + "Hôm nay · 2 ảnh".
-            let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
+            let inClock = checkIn.arrivalTime.map { DayText.clock($0, calendar: store.calendar) } ?? "—"
             let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
-            let subtitle = checkOut.photoFile != nil ? "Hôm nay · 2 ảnh" : "Hôm nay"
+            let subtitle = checkIn.halfDayStatus == nil ? "Hôm nay · 2 ảnh" : "Hôm nay"
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(inClock) → \(outClock)")
                     .font(.system(.subheadline, design: .rounded, weight: .semibold).monospacedDigit())

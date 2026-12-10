@@ -2,6 +2,10 @@ package io.github.duong6003.imhere
 
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
+import android.util.Size
 import android.util.Log
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -12,8 +16,12 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -41,12 +49,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import java.time.Instant
+import io.github.duong6003.imhere.ui.Motion
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
-
-internal data class Selfie(val bitmap: Bitmap, val time: Instant)
 
 internal enum class CameraStatus { loading, ready, noCamera, restricted, unavailable }
 
@@ -64,6 +72,8 @@ internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     var focus by remember { mutableStateOf<Offset?>(null) }
+    var focusTrigger by remember { mutableStateOf(0) }
+    val focusOpacity = remember { Animatable(0f) }
 
     Box(Modifier.fillMaxSize()) {
         AndroidView({ view }, Modifier.fillMaxSize().onSizeChanged { size = it })
@@ -76,17 +86,23 @@ internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
                             val point = view.meteringPointFactory.createPoint(position.x, position.y)
                             it.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
                             focus = position
+                            focusTrigger++
                         }
                     }
                 },
         ) {
-            focus?.let { drawCircle(Color.White, 28.dp.toPx(), it, style = Stroke(2.dp.toPx())) }
+            focus?.let {
+                drawCircle(Color.White.copy(alpha = .85f * focusOpacity.value), 28.dp.toPx(),
+                    it, style = Stroke(1.5.dp.toPx()))
+            }
         }
     }
 
-    LaunchedEffect(focus) {
+    LaunchedEffect(focusTrigger) {
         if (focus != null) {
-            delay(900)
+            focusOpacity.snapTo(1f)
+            delay(800)
+            focusOpacity.animateTo(0f, tween(150, easing = Motion.easeOut))
             focus = null
         }
     }
@@ -96,7 +112,21 @@ internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
             val executor = ContextCompat.getMainExecutor(context)
             val future = ProcessCameraProvider.getInstance(context)
             val preview = Preview.Builder().build()
-            val capture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+            val capture = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
+                    ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER),
+                ).build())
+                .build()
+            val displays = context.getSystemService(DisplayManager::class.java)
+            val rotationListener = object : DisplayManager.DisplayListener {
+                override fun onDisplayAdded(displayId: Int) = Unit
+                override fun onDisplayRemoved(displayId: Int) = Unit
+                override fun onDisplayChanged(displayId: Int) {
+                    view.display?.takeIf { it.displayId == displayId }?.let { capture.targetRotation = it.rotation }
+                }
+            }
+            displays.registerDisplayListener(rotationListener, Handler(Looper.getMainLooper()))
             var provider: ProcessCameraProvider? = null
             var boundCamera: Camera? = null
             var disposed = false
@@ -140,6 +170,7 @@ internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
 
             onDispose {
                 disposed = true
+                displays.unregisterDisplayListener(rotationListener)
                 view.previewStreamState.removeObserver(streamObserver)
                 boundCamera?.cameraInfo?.cameraState?.removeObserver(stateObserver)
                 provider?.unbind(preview, capture)
@@ -149,16 +180,26 @@ internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
     }
 }
 
-internal fun ImageCapture.takeSelfie(onResult: (Result<Selfie>) -> Unit) {
-    val time = Instant.now()
+internal fun ImageCapture.takeSelfie(
+    mainExecutor: Executor,
+    active: AtomicBoolean,
+    onResult: (Result<Bitmap>) -> Unit,
+) {
     takePicture(Dispatchers.IO.asExecutor(), object : ImageCapture.OnImageCapturedCallback() {
         override fun onCaptureSuccess(image: ImageProxy) {
-            val result = runCatching { image.use { Selfie(it.toPortrait(), time) } }
-            onResult(result)
+            image.use {
+                if (!active.get()) return
+                val result = runCatching { image.toPortrait() }
+                deliver(result)
+            }
         }
 
-        override fun onError(exception: ImageCaptureException) {
-            onResult(Result.failure(exception))
+        override fun onError(exception: ImageCaptureException) = deliver(Result.failure(exception))
+
+        private fun deliver(result: Result<Bitmap>) {
+            mainExecutor.execute {
+                if (active.get()) onResult(result) else result.getOrNull()?.recycle()
+            }
         }
     })
 }

@@ -44,7 +44,7 @@ fun Modifier.glassPill(
 @Composable
 private fun Modifier.glass(backdrop: Backdrop, shape: Shape, sky: Sky): Modifier {
     val tint = Color.White.copy(alpha = if (sky.isDark) Sky.GlassDarkAlpha else Sky.GlassLightAlpha)
-    if (LocalInspectionMode.current) return background(tint, shape)
+    if (LocalInspectionMode.current || LocalStaticGlass.current) return background(tint, shape)
 
     // Effect chain adapted from Kyant0/AndroidLiquidGlass LiquidButton, Apache-2.0.
     // https://github.com/Kyant0/AndroidLiquidGlass/blob/kmp/app/src/commonMain/kotlin/com/kyant/backdrop/catalog/components/LiquidButton.kt

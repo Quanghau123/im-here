@@ -97,6 +97,9 @@ class SharedCasesTest {
             }
             assertEquals(expected, actual, field)
         }
+        fixture.expectedFlameState?.let {
+            assertEquals(it.state, StreakRules.flameState(data, now, calendar), "flameState")
+        }
     }
 
     private fun verifyToday(fixture: Fixture, calendar: ZoneId, json: Json) {
@@ -115,7 +118,7 @@ class SharedCasesTest {
         assertEquals(expected.isNearWorkEnd, state.isNearWorkEnd, "isNearWorkEnd")
         if (expected.arrival != null) {
             val checkIn = fixture.data.checkins.getValue(calendar.dayKey(fixture.now))
-            val minutes = StreakRules.minutesFromStart(checkIn.time, fixture.data, calendar)
+            val minutes = StreakRules.minutesFromStart(requireNotNull(checkIn.arrivalTime), fixture.data, calendar)
             assertEquals(expected.arrival, TodayState.arrival(minutes), "arrival")
         }
     }
@@ -137,6 +140,14 @@ class SharedCasesTest {
 
 private enum class Area { streak, today, reminders }
 
+private enum class FlameExpectation(val state: StreakFlameState) {
+    empty(StreakFlameState.Empty),
+    missingOutToday(StreakFlameState.Half(HalfDayStatus.missingOut, isToday = true)),
+    missingOutPast(StreakFlameState.Half(HalfDayStatus.missingOut, isToday = false)),
+    missingInPast(StreakFlameState.Half(HalfDayStatus.missingIn, isToday = false)),
+    full(StreakFlameState.Full),
+}
+
 @Serializable
 private data class Fixture(
     val area: Area,
@@ -147,6 +158,7 @@ private data class Fixture(
     val reference: Instant? = null,
     val dayKey: DayKey? = null,
     val minutes: Int? = null,
+    val expectedFlameState: FlameExpectation? = null,
 )
 
 @Serializable

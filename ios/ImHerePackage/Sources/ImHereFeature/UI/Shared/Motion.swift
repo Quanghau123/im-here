@@ -21,6 +21,9 @@ enum Motion {
     static let streakDelayFromStatus: Duration = .milliseconds(200)
     static let streakIncrement = Animation.spring(duration: 0.5, bounce: 0.2)
     static let firstCheckInPromptDelay: Duration = .seconds(1.2)
+    static let flameFillDelay = statusDelay + streakDelayFromStatus
+    static let flameFill = Animation.spring(duration: 0.55, bounce: 0.22)
+    static let reducedFlameFill = Animation.easeInOut(duration: 0.25)
 
     // M7: Đổi chế độ bầu trời trong Cài đặt
     static let skyModeChange = Animation.easeInOut(duration: 0.8)
@@ -51,7 +54,7 @@ enum Motion {
     static let flipCancel = Animation.snappy
     static let reducedFlip = Animation.easeInOut(duration: 0.25)
 
-    // Phản hồi có mặt (Sunburst Ripple + Companion Hop, ≤ 1.1s)
+    // Phản hồi có mặt / ra về (Sunburst Ripple + Companion Hop, ≤ 1.1s)
     static let sunburstDuration: TimeInterval = 1.05
     static let sunburstRingDuration: TimeInterval = 0.72
     static let companionHopDuration: TimeInterval = 0.72

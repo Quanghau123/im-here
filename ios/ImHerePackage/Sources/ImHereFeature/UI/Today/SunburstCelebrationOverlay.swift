@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Vòng sáng accent bung từ viền thẻ hôm nay khi vừa có mặt (Sunburst Ripple, ≤ 0.72s).
+/// Vòng sáng accent bung từ viền thẻ hôm nay khi vừa có mặt / ra về (Sunburst Ripple, ≤ 0.72s).
 /// Reduce Motion: chỉ một nhịp sáng mờ tĩnh, không bung scale.
 struct SunburstRingOverlay: View {
     @Environment(\.sky) private var sky
@@ -49,7 +49,7 @@ struct SunburstRingOverlay: View {
     }
 }
 
-/// 8 hạt nắng mảnh bay cong từ đỉnh thẻ selfie về phía pill streak khi vừa có mặt (≤ 1.05s).
+/// 8 hạt nắng mảnh bay cong từ đỉnh thẻ selfie về phía pill streak khi vừa có mặt / ra về (≤ 1.05s).
 /// Tự dừng hoàn toàn khi hết chu kỳ để không tiêu thụ CPU/GPU khi nhàn rỗi; tắt hạt khi Reduce Motion.
 struct SunburstMotesOverlay: View {
     @Environment(\.sky) private var sky

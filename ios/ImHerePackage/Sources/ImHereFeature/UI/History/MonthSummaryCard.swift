@@ -70,12 +70,14 @@ struct MonthSummaryCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 headerRow
                 if summary.presentDays > 0 {
-                    Text("\(summary.completeDays) ngày trọn vẹn")
+                    completionRow
                         .font(.caption.weight(.medium).monospacedDigit())
                         .foregroundStyle(sky.inkSecondary)
+                        .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
                         .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(summary.completeDays)))
                         .animation(Motion.numericSmooth, value: summary.completeDays)
+                        .accessibilityHidden(true)
                 }
             }
             statsPair
@@ -142,6 +144,16 @@ struct MonthSummaryCard: View {
         }
     }
 
+    private var completionRow: Text {
+        var counts = Text("\(summary.completeDays) ngày trọn vẹn")
+        for status in HalfDayStatus.allCases {
+            if let count = summary.pastHalfDays[status] {
+                counts = Text("\(counts) · \(count) nửa ngày") // Không chèn SF Symbol trong Text: Accessibility Audit báo nhầm "Text clipped"; dấu ◐ đã có ngay ở ô lưới bên dưới.
+            }
+        }
+        return counts
+    }
+
     private var accessibilityLabel: String {
         var parts = [
             "Nhịp tháng \(summary.month)",
@@ -149,6 +161,11 @@ struct MonthSummaryCard: View {
         ]
         if summary.presentDays > 0 {
             parts.append("\(summary.completeDays) ngày trọn vẹn")
+        }
+        for status in HalfDayStatus.allCases {
+            if let count = summary.pastHalfDays[status] {
+                parts.append("\(count) nửa ngày, \(status.label)")
+            }
         }
         if let early = summary.earlyAverageMinutes, early > 0 {
             parts.append("sớm trung bình \(DayText.duration(minutes: early))")

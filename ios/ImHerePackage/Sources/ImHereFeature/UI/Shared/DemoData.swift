@@ -163,7 +163,7 @@ enum DemoData {
         for (offset, key) in targetKeys.enumerated() {
             guard let existing = store.data.checkins[key] else { continue }
             let inClip = offset == 0 ? morningClip : goldenClip
-            if (try? await store.checkIn(video: inClip, at: existing.time)) != nil {
+            if let arrival = existing.arrivalTime, (try? await store.checkIn(video: inClip, at: arrival)) != nil {
                 updatedKeys.append(key)
             }
             if offset == 0, let checkOut = existing.checkOut, checkOut.photoFile != nil {
@@ -174,7 +174,7 @@ enum DemoData {
         // Nếu demoToday đã có mặt/ra về thì gắn video cho hôm nay luôn.
         let todayKey = calendar.dayKey(for: todayStart)
         if let todayCheckIn = store.data.checkins[todayKey] {
-            if (try? await store.checkIn(video: morningClip, at: todayCheckIn.time)) != nil {
+            if let arrival = todayCheckIn.arrivalTime, (try? await store.checkIn(video: morningClip, at: arrival)) != nil {
                 updatedKeys.append(todayKey)
             }
             if let checkOut = todayCheckIn.checkOut, checkOut.photoFile != nil {

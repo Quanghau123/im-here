@@ -48,9 +48,9 @@ struct WorkdayRhythmMetrics: Equatable, Sendable {
             )
 
         case .checkedIn:
-            let elapsed = todayCheckIn.map { max(0, Int(now.timeIntervalSince($0.time) / 60)) } ?? 0
+            let elapsed = todayCheckIn?.arrivalTime.map { max(0, Int(now.timeIntervalSince($0) / 60)) } ?? 0
             let ring = min(1, max(0, Double(elapsed) / Double(scheduledMinutes)))
-            let inClock = todayCheckIn.map { DayText.clock($0.time, calendar: calendar) } ?? startClock
+            let inClock = todayCheckIn?.arrivalTime.map { DayText.clock($0, calendar: calendar) } ?? startClock
             return WorkdayRhythmMetrics(
                 ringProgress: ring,
                 axisProgress: clampedAxis,
@@ -64,7 +64,7 @@ struct WorkdayRhythmMetrics: Equatable, Sendable {
 
         case .checkedOut:
             let worked = todayCheckIn.flatMap(StreakRules.workedMinutes) ?? 0
-            let inClock = todayCheckIn.map { DayText.clock($0.time, calendar: calendar) } ?? startClock
+            let inClock = todayCheckIn?.arrivalTime.map { DayText.clock($0, calendar: calendar) } ?? "—"
             let outClock = todayCheckIn?.checkOut.map { DayText.clock($0.time, calendar: calendar) } ?? endClock
             return WorkdayRhythmMetrics(
                 ringProgress: 1,

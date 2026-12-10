@@ -1,29 +1,40 @@
 package io.github.duong6003.imhere
 
-import android.content.res.Configuration
-import android.graphics.Bitmap
+import android.Manifest
+import android.content.pm.PackageManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.viewModels
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -34,10 +45,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -48,12 +61,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.scale
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import io.github.duong6003.imhere.core.AttendanceData
@@ -65,36 +87,52 @@ import io.github.duong6003.imhere.core.TodayState
 import io.github.duong6003.imhere.core.dayKey
 import io.github.duong6003.imhere.ui.LocalSky
 import io.github.duong6003.imhere.ui.LocalSkyBackdrop
-import io.github.duong6003.imhere.ui.LocalVisualMotionPaused
+import io.github.duong6003.imhere.ui.LocalStaticGlass
+import io.github.duong6003.imhere.ui.AppMotionScale
+import io.github.duong6003.imhere.ui.LocalAmbientPaused
+import io.github.duong6003.imhere.ui.LocalPhotoTransition
+import io.github.duong6003.imhere.ui.LocalReduceMotion
+import io.github.duong6003.imhere.ui.Motion
+import io.github.duong6003.imhere.ui.PhotoTransition
+import io.github.duong6003.imhere.ui.TodayCameraKey
+import io.github.duong6003.imhere.ui.VisualMotion
+import io.github.duong6003.imhere.ui.animationScale
+import io.github.duong6003.imhere.ui.rememberVisualMotion
 import io.github.duong6003.imhere.ui.Sky
 import io.github.duong6003.imhere.ui.SkyBackground
 import io.github.duong6003.imhere.ui.SkySnapshot
 import io.github.duong6003.imhere.ui.SkyText
 import io.github.duong6003.imhere.ui.SkyTheme
-import io.github.duong6003.imhere.ui.floatingTabSpace
+import io.github.duong6003.imhere.ui.LocalFloatingTabSpace
+import io.github.duong6003.imhere.ui.LocalMediaRevision
 import io.github.duong6003.imhere.ui.rememberSky
-import io.github.duong6003.imhere.ui.rememberVisualMotionPaused
 import io.github.duong6003.imhere.ui.skyPill
-import java.io.FileOutputStream
-import java.io.IOException
+import java.time.Duration
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
-    private val store by lazy { AttendanceStore(filesDir) }
+    private val attendance by viewModels<AttendanceViewModel>()
 
+    @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val preferences = getSharedPreferences("visual_preferences", MODE_PRIVATE)
-        setContent {
+        val motionScale = AppMotionScale(animationScale())
+        val compose = ComposeView(this)
+        compose.setParentCompositionContext(compose.createLifecycleAwareWindowRecomposer(motionScale, lifecycle))
+        compose.setContent {
             var visual by remember { mutableStateOf(VisualPreferences.load(preferences)) }
             AttendanceApp(
-                store = store,
+                attendance = attendance,
+                motion = rememberVisualMotion(motionScale),
                 visual = visual,
                 onVisualChange = { next ->
                     next.save(preferences)
@@ -109,7 +147,14 @@ class MainActivity : ComponentActivity() {
                 },
             )
         }
+        setContentView(compose)
     }
+}
+
+private sealed interface AppRoute {
+    data object Home : AppRoute
+    data object Camera : AppRoute
+    data class Detail(val day: DayKey) : AppRoute
 }
 
 private enum class AppTab(val label: String, val icon: Int) {
@@ -119,69 +164,72 @@ private enum class AppTab(val label: String, val icon: Int) {
 }
 
 @Composable
-internal fun minuteClock(): Instant {
-    var now by remember { mutableStateOf(Instant.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = Instant.now()
-            delay(60_000L - Math.floorMod(now.toEpochMilli(), 60_000L))
+private fun appTime(mode: Sky.Mode): Pair<Instant, ZoneId> {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    fun current() = Instant.now() to ZoneId.systemDefault()
+    var clock by remember { mutableStateOf(current()) }
+    DisposableEffect(context, owner) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) { clock = current() }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_DATE_CHANGED)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) clock = current()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            context.unregisterReceiver(receiver)
+            owner.lifecycle.removeObserver(observer)
         }
     }
-    return now
+    LaunchedEffect(clock, mode) {
+        val (time, zone) = clock
+        val date = time.atZone(zone).toLocalDate()
+        val midnight = date.plusDays(1).atStartOfDay(zone).toInstant()
+        val next = if (mode.fixed != null) midnight else {
+            // Update the palette at the sky boundary and at the end of its blend.
+            listOf(5, 10, 16, 19).flatMap { hour ->
+                val boundary = date.atTime(hour, 0).atZone(zone).toInstant()
+                listOf(boundary, boundary.plusSeconds(23 * 60L))
+            }.filter { it > time }.minOrNull() ?: midnight
+        }
+        delay(Duration.between(Instant.now(), next).toMillis().coerceAtLeast(1))
+        clock = current()
+    }
+    return clock
 }
 
 @Composable
+@OptIn(ExperimentalSharedTransitionApi::class)
 private fun AttendanceApp(
-    store: AttendanceStore,
+    attendance: AttendanceViewModel,
+    motion: VisualMotion,
     visual: VisualPreferences,
     onVisualChange: (VisualPreferences) -> Unit,
     onSkyChange: (Sky) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val now = minuteClock()
-    val zone = ZoneId.systemDefault()
+    val (now, zone) = appTime(visual.sky)
     val todayKey = zone.dayKey(now)
+    val store = attendance.store
     val tabState = rememberSaveableStateHolder()
     var tab by rememberSaveable { mutableStateOf(AppTab.Today) }
     var selectedDay by rememberSaveable { mutableStateOf<DayKey?>(null) }
     var selectedPhoto by rememberSaveable { mutableStateOf(PhotoKind.checkIn) }
     var remindersOpen by rememberSaveable { mutableStateOf(false) }
-    var data by remember { mutableStateOf<AttendanceData?>(null) }
-    var loadFailed by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var earlyCheckout by remember { mutableStateOf<Instant?>(null) }
-    var captureKind by rememberSaveable { mutableStateOf<PhotoKind?>(null) }
-    var saving by remember { mutableStateOf(false) }
-    var mediaRevision by remember { mutableIntStateOf(0) }
+    var checkingRetention by remember { mutableStateOf(false) }
+    val busy = attendance.saving || checkingRetention || !attendance.canWrite
     var retentionConfirmation by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
-    val photoFile = remember(store, mediaRevision) { { name: String -> store.photo(name) } }
-
-    fun load() {
-        loadFailed = false
-        scope.launch {
-            withContext(Dispatchers.IO) { runCatching { store.read() } }
-                .onSuccess { data = it }
-                .onFailure { loadFailed = true }
-        }
-    }
-
-    LaunchedEffect(store) { load() }
-
-    fun save(message: String, operation: () -> AttendanceData, onSuccess: () -> Unit = {}) {
-        if (saving) return
-        saving = true
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching(operation) }
-            saving = false
-            result.onSuccess {
-                data = it
-                onSuccess()
-            }.onFailure { error = message }
-        }
-    }
+    val photoFile = remember(store) { store::photoPath }
 
     fun updateSettings(update: (AttendanceData) -> AttendanceData) {
-        save("Không lưu được thay đổi. Thử lại nhé.", { store.updateSettings(update) })
+        attendance.save("Không lưu được thay đổi. Thử lại nhé.", { store.updateSettings(update) })
     }
 
     fun setRetention(days: Int?) {
@@ -193,16 +241,16 @@ private fun AttendanceApp(
             setRetention(null)
             return
         }
-        if (saving) return
-        saving = true
+        if (busy) return
+        checkingRetention = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { store.expiredPhotoDays(days, Instant.now(), zone) }
             }
-            saving = false
+            checkingRetention = false
             result.onSuccess { affected ->
                 if (affected > 0) retentionConfirmation = days to affected else setRetention(days)
-            }.onFailure { error = "Không kiểm tra được ảnh cũ. Thử lại nhé." }
+            }.onFailure { attendance.reportError("Không kiểm tra được ảnh cũ. Thử lại nhé.") }
         }
     }
 
@@ -211,109 +259,175 @@ private fun AttendanceApp(
         selectedDay = day
     }
 
-    val snapshot = data
-    val kind = captureKind
+    val snapshot = attendance.data
+    val target = attendance.capture.takeIf { attendance.canWrite }
     val day = selectedDay
+    val route = when {
+        target != null -> AppRoute.Camera
+        day != null && snapshot?.checkins?.containsKey(day) == true -> AppRoute.Detail(day)
+        else -> AppRoute.Home
+    }
+    val navigation = updateTransition(route, label = "Màn hình ảnh")
+    val transitioning = navigation.currentState != route || navigation.isRunning
+    val cameraVisible = route == AppRoute.Camera || navigation.currentState == AppRoute.Camera
+    val detailVisible = route is AppRoute.Detail || navigation.currentState is AppRoute.Detail
+    val feedback = attendance.captureFeedback
+    var previousTarget by remember { mutableStateOf<CaptureTarget?>(null) }
+    SideEffect { if (target != null) previousTarget = target }
+    val cameraKey = if (cameraVisible) {
+        (target ?: previousTarget)?.let { if (it.retake) it.day else TodayCameraKey }
+    } else null
     val retention = snapshot?.photoRetentionDays
     LaunchedEffect(retention, todayKey, zone) {
-        if (retention != null) {
-            val result = withContext(Dispatchers.IO) { runCatching { store.pruneExpiredPhotos(now, zone) } }
-            result.onSuccess { if (it) mediaRevision++ }.onFailure {
-                mediaRevision++
-                error = "Không xoá được một số ảnh cũ."
-            }
-        }
+        if (retention != null) attendance.prune(now, zone)
+    }
+    LaunchedEffect(snapshot, day) {
+        if (snapshot != null && day != null && day !in snapshot.checkins) selectedDay = null
     }
 
-    BackHandler(enabled = kind == null && (day != null || remindersOpen)) {
+    BackHandler(enabled = target == null && (day != null || remindersOpen)) {
         if (day != null) selectedDay = null else remindersOpen = false
     }
 
     val sky = rememberSky(visual.sky, now.atZone(zone).toLocalTime())
-    val streak = remember(snapshot, todayKey, zone) {
-        snapshot?.let { StreakRules.streak(it, now, zone) } ?: 0
+    val streak by produceState(0, snapshot, todayKey, zone) {
+        value = withContext(Dispatchers.Default) { snapshot?.let { StreakRules.streak(it, now, zone) } ?: 0 }
     }
-    val showTabs = snapshot != null && kind == null && day == null
-    LaunchedEffect(sky.sky) { onSkyChange(sky.sky) }
+    val showTabs = snapshot != null && route == AppRoute.Home
+    val barSky = if (route is AppRoute.Detail) Sky.Night else sky.sky
+    val context = LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(barSky) { onSkyChange(barSky) }
 
     AttendanceScenery(
         sky = sky,
+        skyMode = visual.sky,
+        time = now.atZone(zone).toLocalTime(),
+        motion = motion,
         streak = streak,
-        showsCelestialShowcase = (tab == AppTab.Today && day == null) || kind != null,
+        showsCelestialShowcase = tab == AppTab.Today && !cameraVisible && !detailVisible,
+        detail = route is AppRoute.Detail && !transitioning,
+        detailVisible = detailVisible,
+        cameraVisible = cameraVisible,
+        mediaRevision = attendance.thumbnailNamespace to attendance.mediaRevision,
         visibleTab = tab.takeIf { showTabs },
         onSelectTab = { next ->
-            if (next != AppTab.Settings) remindersOpen = false
-            tab = next
+            if (!transitioning) {
+                if (next != AppTab.Settings) remindersOpen = false
+                if (next != AppTab.Today && tab == AppTab.Today) attendance.finishCaptureAnimation()
+                tab = next
+            }
         },
     ) {
-        when {
-            snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (loadFailed) {
-                    TextButton(onClick = ::load) { Text("Không đọc được dữ liệu. Thử lại") }
-                } else {
-                    CircularProgressIndicator()
-                }
-            }
-            kind != null -> SelfieScreen(
-                kind = kind,
-                zone = zone,
-                saving = saving,
-                originalTime = day?.let { snapshot.checkins[it] }?.let {
-                    if (kind == PhotoKind.checkOut) it.checkOut?.time else it.time
+        SharedTransitionLayout(Modifier.fillMaxSize()) {
+            val shared = this
+            navigation.AnimatedContent(
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    val duration = if (motion.reduced) 250 else 350
+                    (fadeIn(tween(duration, easing = Motion.easeInOut)) togetherWith
+                        fadeOut(tween(duration, easing = Motion.easeInOut))).using(null)
                 },
-                onClose = { captureKind = null },
-                onUsePhoto = { photo ->
-                    save("Không lưu được ảnh. Thử chụp lại nhé.", {
-                        val writeJpeg: (FileOutputStream, Boolean) -> Unit = { output, compact ->
-                            val image = photo.bitmap
-                            val stored = if (compact && image.height > 800) image.scale(width = 560, height = 800) else image
-                            if (!stored.compress(Bitmap.CompressFormat.JPEG, if (compact) 60 else 80, output)) {
-                                throw IOException("JPEG compression failed")
+            ) { screen ->
+                val isDetail = screen is AppRoute.Detail
+                val surface = if (isDetail) Modifier.background(Sky.detailBackground) else Modifier
+                val semantics = if (screen != route) Modifier.semantics { hideFromAccessibility() } else Modifier
+                SkyTheme(if (isDetail) Sky.Night else sky.sky) {
+                    CompositionLocalProvider(
+                        LocalPhotoTransition provides PhotoTransition(shared, this@AnimatedContent, cameraKey),
+                        LocalStaticGlass provides (LocalStaticGlass.current || isDetail),
+                    ) {
+                        Box(Modifier.fillMaxSize().then(surface).then(semantics).safeDrawingPadding()) {
+                            when (screen) {
+                                AppRoute.Camera -> (target ?: previousTarget)?.let { capture ->
+                                    SelfieScreen(
+                                        target = capture,
+                                        attendance = attendance,
+                                        active = route == screen,
+                                        originalTime = snapshot?.checkins?.get(capture.day)?.let {
+                                            if (capture.kind == PhotoKind.checkOut) it.checkOut?.time else it.arrivalTime
+                                        },
+                                    )
+                                }
+                                is AppRoute.Detail -> if (snapshot != null) {
+                                    DayDetailScreen(snapshot, screen.day, todayKey, zone, selectedPhoto, photoFile,
+                                        onSelectPhoto = { selectedPhoto = it },
+                                        onClose = { selectedDay = null },
+                                        onRetake = {
+                                            val time = Instant.now()
+                                            if (!busy && !transitioning) attendance.openCapture(
+                                                CaptureTarget(it, screen.day, time, zone, retake = true),
+                                            )
+                                        },
+                                    )
+                                }
+                                AppRoute.Home -> when {
+                                    snapshot == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator()
+                                    }
+                                    remindersOpen -> ReminderSettingsScreen(snapshot, !busy, ::updateSettings) { remindersOpen = false }
+                                    else -> tabState.SaveableStateProvider(tab.name) {
+                                        when (tab) {
+                                            AppTab.Today -> Box(Modifier.padding(bottom = LocalFloatingTabSpace.current)) {
+                                                TodayScreen(
+                                                    snapshot = snapshot,
+                                                    zone = zone,
+                                                    photoFile = photoFile,
+                                                    companion = visual.companion,
+                                                    captureFeedback = feedback,
+                                                    captureTransitioning = transitioning,
+                                                    captureInFlight = cameraVisible || attendance.earlyCheckout != null,
+                                                    enabled = !busy && !transitioning,
+                                                    onCaptureAnimated = attendance::finishCaptureAnimation,
+                                                    onFirstCheckIn = {
+                                                        if (Build.VERSION.SDK_INT >= 33) scope.launch {
+                                                            delay(Motion.firstCheckInPromptDelay)
+                                                            lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
+                                                            val permission = Manifest.permission.POST_NOTIFICATIONS
+                                                            if (ContextCompat.checkSelfPermission(context, permission) !=
+                                                                PackageManager.PERMISSION_GRANTED
+                                                            ) requestNotifications.launch(permission)
+                                                        }
+                                                    },
+                                                    onOpenPhoto = ::openDay,
+                                                    onSchedule = { tab = AppTab.Settings },
+                                                    onHold = {
+                                                        val currentTime = Instant.now()
+                                                        val currentZone = ZoneId.systemDefault()
+                                                        val currentDay = currentZone.dayKey(currentTime)
+                                                        val state = TodayState.make(snapshot, currentTime, currentZone, requiresCheckOutPhoto = true)
+                                                        val kind = when {
+                                                            busy || transitioning -> null
+                                                            state.canHoldToCheckIn -> PhotoKind.checkIn
+                                                            state.canHoldToCheckOut -> PhotoKind.checkOut
+                                                            else -> null
+                                                        }
+                                                        if (kind != null) {
+                                                            val capture = CaptureTarget(kind, currentDay, currentTime, currentZone, retake = false)
+                                                            if (kind == PhotoKind.checkOut && !state.isNearWorkEnd) {
+                                                                attendance.confirmEarlyCheckout(capture)
+                                                            } else attendance.openCapture(capture)
+                                                        }
+                                                    },
+                                                    onAction = { action ->
+                                                        attendance.save("Không lưu được thay đổi. Thử lại nhé.", {
+                                                            store.apply(action, Instant.now(), ZoneId.systemDefault())
+                                                        })
+                                                    },
+                                                )
+                                            }
+                                            AppTab.History -> HistoryScreen(snapshot, now, zone, photoFile, visual.companion) {
+                                                if (!transitioning) openDay(it)
+                                            }
+                                            AppTab.Settings -> SettingsScreen(snapshot, !busy, visual, onVisualChange, ::updateSettings, ::chooseRetention) {
+                                                remindersOpen = true
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
-                        if (day == null) store.record(kind, photo.time, zone, writeJpeg)
-                        else store.retake(kind, day, Instant.now(), zone, writeJpeg)
-                    }) {
-                        if (day != null) mediaRevision++
-                        captureKind = null
-                    }
-                },
-            )
-            day != null -> DayDetailScreen(snapshot, day, todayKey, zone, selectedPhoto, photoFile,
-                onSelectPhoto = { selectedPhoto = it },
-                onClose = { selectedDay = null },
-                onRetake = { if (!saving && day == zone.dayKey(Instant.now())) captureKind = it },
-            )
-            remindersOpen -> ReminderSettingsScreen(snapshot, !saving, ::updateSettings) { remindersOpen = false }
-            else -> tabState.SaveableStateProvider(tab.name) {
-                when (tab) {
-                    AppTab.Today -> Box(Modifier.padding(bottom = floatingTabSpace)) {
-                        TodayScreen(
-                            data = snapshot,
-                            now = now,
-                            zone = zone,
-                            photoFile = photoFile,
-                            companion = visual.companion,
-                            onOpenPhoto = ::openDay,
-                            onSchedule = { tab = AppTab.Settings },
-                            onHold = {
-                                val currentTime = Instant.now()
-                                val state = TodayState.make(snapshot, currentTime, zone, requiresCheckOutPhoto = true)
-                                when {
-                                    saving -> Unit
-                                    state.canHoldToCheckIn -> captureKind = PhotoKind.checkIn
-                                    state.canHoldToCheckOut && state.isNearWorkEnd -> captureKind = PhotoKind.checkOut
-                                    state.canHoldToCheckOut -> earlyCheckout = currentTime
-                                }
-                            },
-                            onAction = { action ->
-                                save("Không lưu được thay đổi. Thử lại nhé.", { store.apply(action, Instant.now(), zone) })
-                            },
-                        )
-                    }
-                    AppTab.History -> HistoryScreen(snapshot, now, zone, photoFile, visual.companion) { openDay(it) }
-                    AppTab.Settings -> SettingsScreen(snapshot, !saving, visual, onVisualChange, ::updateSettings, ::chooseRetention) {
-                        remindersOpen = true
                     }
                 }
             }
@@ -334,26 +448,39 @@ private fun AttendanceApp(
             )
         }
 
-        earlyCheckout?.let { time ->
+        attendance.earlyCheckout?.takeIf { attendance.canWrite }?.let { checkout ->
             AlertDialog(
-                onDismissRequest = { earlyCheckout = null },
-                title = { Text("Ra về lúc ${DayText.clock(time, zone)}?") },
+                onDismissRequest = attendance::cancelEarlyCheckout,
+                title = { Text("Ra về lúc ${DayText.clock(checkout.time, checkout.zone)}?") },
                 confirmButton = {
                     TextButton(onClick = {
-                        earlyCheckout = null
-                        captureKind = PhotoKind.checkOut
+                        attendance.confirmEarlyCheckout(null)
+                        attendance.openCapture(checkout.copy(time = Instant.now()))
                     }) { Text("Ra về") }
                 },
-                dismissButton = { TextButton(onClick = { earlyCheckout = null }) { Text("Huỷ") } },
+                dismissButton = { TextButton(onClick = attendance::cancelEarlyCheckout) { Text("Huỷ") } },
             )
         }
 
-        error?.let { message ->
+        attendance.recoveryMessage?.let { message ->
             AlertDialog(
-                onDismissRequest = { error = null },
-                title = { Text("Không lưu được") },
+                onDismissRequest = attendance::dismissRecovery,
+                title = { Text("Kho chấm công") },
                 text = { Text(message) },
-                confirmButton = { TextButton(onClick = { error = null }) { Text("Đóng") } },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (attendance.canWrite) attendance.dismissRecovery() else attendance.load()
+                    }) { Text(if (attendance.canWrite) "Đã hiểu" else "Thử lại") }
+                },
+            )
+        }
+
+        attendance.error?.let { message ->
+            AlertDialog(
+                onDismissRequest = attendance::dismissError,
+                title = { Text("Chấm công") },
+                text = { Text(message) },
+                confirmButton = { TextButton(onClick = attendance::dismissError) { Text("Đóng") } },
             )
         }
     }
@@ -362,33 +489,50 @@ private fun AttendanceApp(
 @Composable
 private fun AttendanceScenery(
     sky: SkySnapshot,
+    skyMode: Sky.Mode,
+    time: LocalTime,
+    motion: VisualMotion,
     streak: Int,
     showsCelestialShowcase: Boolean,
+    detail: Boolean,
+    detailVisible: Boolean,
+    cameraVisible: Boolean,
+    mediaRevision: Pair<Any, Int>,
     visibleTab: AppTab?,
     onSelectTab: (AppTab) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val paused = rememberVisualMotionPaused()
     val skyBackdrop = rememberLayerBackdrop()
-    val tabBackdrop = rememberLayerBackdrop()
     val recordContent = visibleTab == AppTab.History || visibleTab == AppTab.Settings
+    val staticGlass = recordContent || detailVisible || cameraVisible
+    val staticSky = motion.ambientPaused || staticGlass
+    val density = LocalDensity.current
+    var tabHeight by remember { mutableStateOf(68.dp) }
 
-    SkyTheme(sky.sky) {
-        CompositionLocalProvider(LocalSkyBackdrop provides skyBackdrop, LocalVisualMotionPaused provides paused) {
+    SkyTheme(if (detail) Sky.Night else sky.sky) {
+        CompositionLocalProvider(
+            LocalSkyBackdrop provides skyBackdrop,
+            LocalReduceMotion provides motion.reduced,
+            LocalAmbientPaused provides motion.ambientPaused,
+            LocalStaticGlass provides staticGlass,
+            LocalFloatingTabSpace provides tabHeight + 8.dp,
+            LocalMediaRevision provides mediaRevision,
+        ) {
             Box(Modifier.fillMaxSize()) {
-                Box(Modifier.matchParentSize().then(if (recordContent) Modifier.layerBackdrop(tabBackdrop) else Modifier)) {
-                    SkyBackground(sky, Modifier.matchParentSize().layerBackdrop(skyBackdrop), streak,
-                        showsCelestialShowcase = showsCelestialShowcase, paused = paused)
-                    val topSpacing = if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) 0.dp else 64.dp
-                    val contentInsets = WindowInsets.safeDrawing.union(WindowInsets(top = topSpacing))
-                    Box(Modifier.fillMaxSize().windowInsetsPadding(contentInsets)) { content() }
+                if (detail) {
+                    Box(Modifier.matchParentSize().background(Sky.detailBackground))
+                } else {
+                    val backdrop = if (staticGlass) Modifier else Modifier.layerBackdrop(skyBackdrop)
+                    SkyBackground(skyMode, Modifier.matchParentSize().then(backdrop), streak,
+                        showsCelestialShowcase = showsCelestialShowcase, paused = staticSky, time = time)
                 }
+                content()
                 if (visibleTab != null) {
                     Box(Modifier.matchParentSize().safeDrawingPadding().padding(bottom = 8.dp),
                         contentAlignment = Alignment.BottomCenter) {
-                        CompositionLocalProvider(LocalSkyBackdrop provides if (recordContent) tabBackdrop else skyBackdrop) {
-                            FloatingTabs(visibleTab, onSelectTab)
-                        }
+                        FloatingTabs(visibleTab, onSelectTab, Modifier.onSizeChanged {
+                            tabHeight = with(density) { it.height.toDp() }
+                        })
                     }
                 }
             }
@@ -397,10 +541,10 @@ private fun AttendanceScenery(
 }
 
 @Composable
-private fun FloatingTabs(selected: AppTab, onSelect: (AppTab) -> Unit) {
+private fun FloatingTabs(selected: AppTab, onSelect: (AppTab) -> Unit, modifier: Modifier) {
     val sky = LocalSky.current
     Row(
-        Modifier.shadow(5.dp, CircleShape, clip = false).skyPill().padding(4.dp).selectableGroup(),
+        modifier.shadow(5.dp, CircleShape, clip = false).skyPill().padding(4.dp).selectableGroup(),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {

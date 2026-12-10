@@ -42,8 +42,8 @@ class HistoryPlanTest {
         assertEquals(HistoryDay.Kind.NonWork, dec.days[4].kind)
         assertEquals(HistoryDay.Kind.Off, dec.days[6].kind)
         assertEquals(HistoryDay.Kind.Photo(pastPhoto), dec.days[7].kind)
-        assertTrue(dec.days[7].isIncomplete(zone.dayKey(today)))
-        assertFalse(dec.days[7].isIncomplete("2026-12-08"))
+        assertEquals(HalfDayStatus.missingOut, dec.days[7].pastHalfDayStatus(zone.dayKey(today)))
+        assertNull(dec.days[7].pastHalfDayStatus("2026-12-08"))
         assertEquals(HistoryDay.Kind.Today, dec.days[8].kind)
         assertEquals(HistoryDay.Kind.Future, dec.days[9].kind)
         assertEquals(6, nov.leadingBlanks)
@@ -82,6 +82,28 @@ class HistoryPlanTest {
     }
 
     @Test
+    fun `past half days count each missing milestone only on due days this month`() {
+        val data = AttendanceData(
+            checkins = mapOf(
+                "2026-11-30" to entry("2026-11-30"),
+                "2026-12-04" to entry("2026-12-04").copy(checkOut = CheckOut(at("2026-12-04", 18))),
+                "2026-12-05" to CheckIn(null, "", checkOut = CheckOut(at("2026-12-05", 18), "out.jpg")),
+                "2026-12-06" to entry("2026-12-06"),
+                "2026-12-07" to entry("2026-12-07"),
+                "2026-12-09" to entry("2026-12-09"),
+                "2026-12-10" to entry("2026-12-10"),
+            ),
+            overtimeDays = setOf("2026-12-05"),
+            offDays = setOf("2026-12-07"),
+        )
+        val summary = HistoryPlan.summary(data, today, zone)
+        assertEquals(mapOf(HalfDayStatus.missingOut to 1, HalfDayStatus.missingIn to 1), summary.pastHalfDays)
+        assertEquals(0, summary.completeDays)
+        val saturday = HistoryPlan.months(data, today, zone).first().days[4]
+        assertEquals(HalfDayStatus.missingIn, saturday.pastHalfDayStatus(zone.dayKey(today)))
+    }
+
+    @Test
     fun `stamp needs a past full month with four free cells`() {
         val nov = (1..30).map { LocalDate.of(2026, 11, it) }
             .filter { it.dayOfWeek.value <= 5 }.associate { it.toString() to entry(it.toString()) }
@@ -98,6 +120,23 @@ class HistoryPlanTest {
         assertEquals("Tháng 12, 2026", decGrid.title)
         assertEquals(1, decGrid.leadingBlanks)
         assertFalse(decGrid.showsFullMonthStamp)
+    }
+
+    @Test
+    fun `skipped Apia date keeps its grid slot but does not count toward attendance`() {
+        val apia = ZoneId.of("Pacific/Apia")
+        val now = Instant.parse("2011-12-30T22:00:00Z")
+        val entry = CheckIn(now, "2011-12-31.jpg")
+        val data = AttendanceData(
+            checkins = mapOf("2011-12-29" to entry.copy(time = now.minusSeconds(86_400)), "2011-12-31" to entry),
+            workDays = (1..7).toSet(),
+        )
+
+        val month = HistoryPlan.months(data, now, apia).single()
+        assertEquals(month.days.size, month.days.map { it.key }.distinct().size)
+        assertEquals(HistoryDay.Kind.Skipped, month.days[29].kind)
+        assertEquals(HistoryDay.Kind.Photo(entry), month.days[30].kind)
+        assertEquals(StreakRules.MonthAttendance(2, 2), month.attendance)
     }
 
     @Test
