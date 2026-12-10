@@ -50,7 +50,31 @@
           "color": "#F26B33"
         }
       ],
-      "@react-native-community/datetimepicker"
-    ]
+      "@react-native-community/datetimepicker",
+      [
+        "react-native-android-widget",
+        {
+          "widgets": [
+            {
+              "name": "LocketMoment",
+              "label": "imin · Ảnh bạn bè",
+              "minWidth": "180dp",
+              "minHeight": "180dp",
+              "targetCellWidth": 2,
+              "targetCellHeight": 2,
+              "resizeMode": "horizontal|vertical",
+              "description": "Hiển thị ảnh mới nhất từ bạn bè ngay trên màn hình chính.",
+              "updatePeriodMillis": 1800000
+            }
+          ]
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "2ab5dae2-aa25-4e97-a6ba-f97a99625a2c"
+      }
+    },
+    "owner": "quanghau"
   }
 }
