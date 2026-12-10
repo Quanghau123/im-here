@@ -151,7 +151,9 @@ Tiêu đề `"Cài đặt"` bên trái + pill kính trạng thái bầu trời b
 `Sky` (+ `Sky.Mode`), `SkyBackground`, `SkyMesh`, `SkyPicker`, `FilmStrip`, `TodayCard` (+ `Viewfinder`), `PhotoCard`, `MonthGrid`, `DayCell`, `DayDetail`, `WeekdayPicker`; dữ liệu qua một `@Observable AttendanceStore` đặt trong `@Environment`. Không ViewModel. Prototype hiện tại được viết lại theo spec này rồi xoá thư mục `Prototype/` và ảnh mẫu.
 
 ## 8. Ngoài phạm vi (v1)
-Bộ màu ngoài 4 khung trời, cấp độ/phần thưởng, chia sẻ, iCloud, widget/Live Activity, ngày lễ tự động, geofence, xuất dữ liệu.
+Bộ màu ngoài 4 khung trời, cấp độ/phần thưởng, chia sẻ, iCloud, Live Activity, ngày lễ tự động, geofence, xuất dữ liệu.
+
+Widget "Hôm nay" (nhỏ trên màn hình chính, tròn và chữ nhật trên màn hình khoá) đã có: hiện đã có mặt chưa và chuỗi ngày, nền theo khung trời, chạm để mở camera. Widget đọc `attendance.json` trong App Group `group.io.github.duong6003.imhere`; ảnh/video vẫn ở trong app.
 
 ## 9. Đã chốt
 - Có chọn bầu trời trong Cài đặt (Tự động + 4 khung cố định); không theo Dark Mode của máy.

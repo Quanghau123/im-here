@@ -1,10 +1,13 @@
 import SwiftUI
+import WidgetKit
 
 public struct ContentView: View {
     @State private var store: AttendanceStore
     @State private var tab: Int
     @State private var autoSky: Sky
     @State private var todayStart: Date
+    /// Tăng mỗi lần mở app từ widget để màn Hôm nay mở camera.
+    @State private var captureRequest = 0
     @AppStorage("skyMode") private var skyMode = Sky.Mode.auto
     @Environment(\.scenePhase) private var scenePhase
 
@@ -49,6 +52,7 @@ public struct ContentView: View {
         if !useDemo {
             let service = reminderService
             attendanceStore.onChange = { data in
+                WidgetCenter.shared.reloadTimelines(ofKind: TodayWidget.kind)
                 Task {
                     await service.reschedule(
                         for: data,
@@ -71,6 +75,7 @@ public struct ContentView: View {
         TabView(selection: $tab) {
             Tab("Hôm nay", systemImage: "sun.max.fill", value: 0) {
                 TodayView(
+                    captureRequest: captureRequest,
                     onFirstCheckIn: requestNotificationsAndReschedule,
                     onOpenSettings: { tab = 2 }
                 )
@@ -109,6 +114,11 @@ public struct ContentView: View {
                 guard !Task.isCancelled else { break }
                 refreshDayAndSkyIfNeeded()
             }
+        }
+        .onOpenURL { url in
+            guard url == TodayWidget.captureURL else { return }
+            tab = 0
+            captureRequest += 1
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }

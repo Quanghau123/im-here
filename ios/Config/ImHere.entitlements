@@ -3,6 +3,11 @@
 <plist version="1.0">
 <dict>
 	<!-- Base entitlements - add your app's entitlements here -->
+	<!-- App Group: chia sẻ attendance.json với widget -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.io.github.duong6003.imhere</string>
+	</array>
 	<!-- AI agents can safely modify this file to add capabilities -->
 	
 	<!-- Example entitlements (commented out by default):

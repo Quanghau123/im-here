@@ -40,9 +40,11 @@ public final class AttendanceStore {
         } else {
             let support = Self.userDirectory(.applicationSupportDirectory, fileManager: fileManager)
             let documents = Self.userDirectory(.documentDirectory, fileManager: fileManager)
-            dataURL = support
+            let legacyURL = support
                 .appending(path: "ImHere", directoryHint: .isDirectory)
                 .appending(path: "attendance.json", directoryHint: .notDirectory)
+            dataURL = Self.resolveDataURL(legacy: legacyURL, shared: SharedStorage.dataURL, fileManager: fileManager)
+            // Ảnh/video giữ trong Documents của app: widget không cần, khỏi phải chuyển file nặng.
             photosDirectory = documents.appending(path: "checkins", directoryHint: .isDirectory)
         }
         data = Self.load(from: dataURL, fileManager: fileManager)
@@ -482,6 +484,22 @@ public final class AttendanceStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(data).write(to: dataURL, options: .atomic)
+    }
+
+    /// JSON nằm trong App Group để widget đọc được. Lần đầu chép file cũ sang (giữ nguyên bản cũ làm dự phòng);
+    /// không có App Group hoặc chép lỗi thì dùng tiếp file cũ để không mất dữ liệu.
+    static func resolveDataURL(legacy: URL, shared: URL?, fileManager: FileManager) -> URL {
+        guard let shared else { return legacy }
+        let sharedExists = fileManager.fileExists(atPath: shared.path(percentEncoded: false))
+        guard !sharedExists, fileManager.fileExists(atPath: legacy.path(percentEncoded: false)) else { return shared }
+        do {
+            try fileManager.createDirectory(at: shared.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fileManager.copyItem(at: legacy, to: shared)
+            return shared
+        } catch {
+            logger.error("Không chép được attendance.json sang App Group: \(error.localizedDescription, privacy: .public)")
+            return legacy
+        }
     }
 
     private static func load(from url: URL, fileManager: FileManager) -> AttendanceData {

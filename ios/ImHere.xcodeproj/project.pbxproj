@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		8B41F6832DEDD23B001A66F9 /* ImHereFeature in Frameworks */ = {isa = PBXBuildFile; productRef = 8B41F6822DEDD23B001A66F9 /* ImHereFeature */; };
 		8B41F6852DEDD25C001A66F9 /* ImHereFeature in Frameworks */ = {isa = PBXBuildFile; productRef = 8B41F6842DEDD25C001A66F9 /* ImHereFeature */; };
+		8C0A1D002F00000000000000 /* ImHereFeature in Frameworks */ = {isa = PBXBuildFile; productRef = 8C0A1D0F2F0000000000000F /* ImHereFeature */; };
+		8C0A1D012F00000000000001 /* ImHereWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 8C0A1D042F00000000000004 /* ImHereWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -19,11 +21,33 @@
 			remoteGlobalIDString = 8B41F6442DEDD0D5001A66F9;
 			remoteInfo = ImHere;
 		};
+		8C0A1D022F00000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 8B41F63D2DEDD0D5001A66F9 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 8C0A1D0A2F0000000000000A;
+			remoteInfo = ImHereWidget;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		8C0A1D032F00000000000003 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				8C0A1D012F00000000000001 /* ImHereWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		8B41F6452DEDD0D5001A66F9 /* ImHere.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ImHere.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8B41F65C2DEDD0D6001A66F9 /* ImHere.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ImHere.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		8C0A1D042F00000000000004 /* ImHereWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ImHereWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -34,8 +58,16 @@
 				Release.xcconfig,
 				Shared.xcconfig,
 				Tests.xcconfig,
+				Widget.xcconfig,
 			);
 			target = 8B41F6442DEDD0D5001A66F9 /* ImHere */;
+		};
+		8C0A1D052F00000000000005 /* Exceptions for "ImHereWidget" folder in "ImHereWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 8C0A1D0A2F0000000000000A /* ImHereWidget */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -58,6 +90,14 @@
 			path = Config;
 			sourceTree = "<group>";
 		};
+		8C0A1D062F00000000000006 /* ImHereWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				8C0A1D052F00000000000005 /* Exceptions for "ImHereWidget" folder in "ImHereWidget" target */,
+			);
+			path = ImHereWidget;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -77,6 +117,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		8C0A1D072F00000000000007 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8C0A1D002F00000000000000 /* ImHereFeature in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -86,6 +134,7 @@
 				8BD71C052DEE41D800CEDD92 /* Config */,
 				8B41F6472DEDD0D5001A66F9 /* ImHere */,
 				8B41F65F2DEDD0D6001A66F9 /* ImHereUITests */,
+				8C0A1D062F00000000000006 /* ImHereWidget */,
 				8B41F6812DEDD23B001A66F9 /* Frameworks */,
 				8B41F6462DEDD0D5001A66F9 /* Products */,
 			);
@@ -96,6 +145,7 @@
 			children = (
 				8B41F6452DEDD0D5001A66F9 /* ImHere.app */,
 				8B41F65C2DEDD0D6001A66F9 /* ImHere.xctest */,
+				8C0A1D042F00000000000004 /* ImHereWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -117,10 +167,12 @@
 				8B41F6412DEDD0D5001A66F9 /* Sources */,
 				8B41F6422DEDD0D5001A66F9 /* Frameworks */,
 				8B41F6432DEDD0D5001A66F9 /* Resources */,
+				8C0A1D032F00000000000003 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				8C0A1D0B2F0000000000000B /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				8B41F6472DEDD0D5001A66F9 /* ImHere */,
@@ -158,6 +210,29 @@
 			productReference = 8B41F65C2DEDD0D6001A66F9 /* ImHere.xctest */;
 			productType = "com.apple.product-type.bundle.ui-testing";
 		};
+		8C0A1D0A2F0000000000000A /* ImHereWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8C0A1D0E2F0000000000000E /* Build configuration list for PBXNativeTarget "ImHereWidget" */;
+			buildPhases = (
+				8C0A1D082F00000000000008 /* Sources */,
+				8C0A1D072F00000000000007 /* Frameworks */,
+				8C0A1D092F00000000000009 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				8C0A1D062F00000000000006 /* ImHereWidget */,
+			);
+			name = ImHereWidget;
+			packageProductDependencies = (
+				8C0A1D0F2F0000000000000F /* ImHereFeature */,
+			);
+			productName = ImHereWidget;
+			productReference = 8C0A1D042F00000000000004 /* ImHereWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -174,6 +249,9 @@
 					8B41F65B2DEDD0D6001A66F9 = {
 						CreatedOnToolsVersion = 16.3;
 						TestTargetID = 8B41F6442DEDD0D5001A66F9;
+					};
+					8C0A1D0A2F0000000000000A = {
+						CreatedOnToolsVersion = 16.3;
 					};
 				};
 			};
@@ -193,6 +271,7 @@
 			targets = (
 				8B41F6442DEDD0D5001A66F9 /* ImHere */,
 				8B41F65B2DEDD0D6001A66F9 /* ImHereUITests */,
+				8C0A1D0A2F0000000000000A /* ImHereWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -206,6 +285,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		8B41F65A2DEDD0D6001A66F9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8C0A1D092F00000000000009 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -229,6 +315,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		8C0A1D082F00000000000008 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -236,6 +329,11 @@
 			isa = PBXTargetDependency;
 			target = 8B41F6442DEDD0D5001A66F9 /* ImHere */;
 			targetProxy = 8B41F65D2DEDD0D6001A66F9 /* PBXContainerItemProxy */;
+		};
+		8C0A1D0B2F0000000000000B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 8C0A1D0A2F0000000000000A /* ImHereWidget */;
+			targetProxy = 8C0A1D022F00000000000002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -437,6 +535,38 @@
 			};
 			name = Release;
 		};
+		8C0A1D0C2F0000000000000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 8BD71C052DEE41D800CEDD92 /* Config */;
+			baseConfigurationReferenceRelativePath = Widget.xcconfig;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = JC83Q344GC;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Debug;
+		};
+		8C0A1D0D2F0000000000000D /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 8BD71C052DEE41D800CEDD92 /* Config */;
+			baseConfigurationReferenceRelativePath = Widget.xcconfig;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = JC83Q344GC;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -467,6 +597,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		8C0A1D0E2F0000000000000E /* Build configuration list for PBXNativeTarget "ImHereWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8C0A1D0C2F0000000000000C /* Debug */,
+				8C0A1D0D2F0000000000000D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -475,6 +614,10 @@
 			productName = ImHereFeature;
 		};
 		8B41F6842DEDD25C001A66F9 /* ImHereFeature */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ImHereFeature;
+		};
+		8C0A1D0F2F0000000000000F /* ImHereFeature */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ImHereFeature;
 		};

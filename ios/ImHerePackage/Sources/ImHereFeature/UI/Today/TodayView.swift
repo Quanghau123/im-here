@@ -11,6 +11,8 @@ struct TodayView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// Tăng khi app được mở từ widget: mở camera như khi giữ thẻ đủ 1 giây.
+    var captureRequest = 0
     var onFirstCheckIn: () -> Void = {}
     var onOpenSettings: () -> Void = {}
 
@@ -79,6 +81,7 @@ struct TodayView: View {
             onCancel: resetHoldBorderAfterCancel
         )
         .dayDetailSheet($selectedDay, namespace: detailNamespace)
+        .onChange(of: captureRequest) { openCameraFromWidget() }
         .confirmationDialog(
             earlyCheckOutDialogTitle,
             isPresented: earlyCheckOutBinding,
@@ -353,6 +356,25 @@ struct TodayView: View {
             holdBorderLineWidth = 7
         }
 
+        if state.canHoldToCheckIn {
+            captureMode = .checkIn
+            showsCamera = true
+        } else if state.canHoldToCheckOut {
+            if state.isNearWorkEnd {
+                captureMode = .checkOut
+                showsCamera = true
+            } else {
+                earlyCheckOutTime = now
+            }
+        }
+    }
+
+    /// Cùng luật với `completeHold` (ra sớm vẫn hỏi xác nhận), không rung và không hiệu ứng giữ.
+    private func openCameraFromWidget() {
+        let now = clock.now(calendar: store.calendar)
+        let state = TodayState.make(data: store.data, now: now, calendar: store.calendar)
+        guard !showsCamera else { return }
+        selectedDay = nil
         if state.canHoldToCheckIn {
             captureMode = .checkIn
             showsCamera = true

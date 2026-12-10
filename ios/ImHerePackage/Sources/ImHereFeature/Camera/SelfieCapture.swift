@@ -200,12 +200,12 @@ private struct CameraPicker: UIViewControllerRepresentable {
             didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
         ) {
             if let sourceURL = info[.mediaURL] as? URL {
-                // Sao chép sang file tạm riêng để file không bị hệ thống dọn mất khi picker đóng.
+                // Chuyển sang file tạm riêng để hệ thống không dọn mất khi picker đóng (chuyển, không chép: khỏi để lại bản gốc).
                 let ext = sourceURL.pathExtension.isEmpty ? "mov" : sourceURL.pathExtension
                 let stagedURL = FileManager.default.temporaryDirectory
                     .appending(path: "imhere-capture-\(UUID().uuidString).\(ext)", directoryHint: .notDirectory)
                 do {
-                    try FileManager.default.copyItem(at: sourceURL, to: stagedURL)
+                    try FileManager.default.moveItem(at: sourceURL, to: stagedURL)
                     onCapture(.video(stagedURL))
                 } catch {
                     onCapture(.video(sourceURL))
