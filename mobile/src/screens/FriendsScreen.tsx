@@ -2,10 +2,12 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Dimensions,
+  FlatList,
   Image,
   Modal,
   Pressable,
@@ -17,20 +19,29 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { type CameraCaptureResult, SelfieCameraModal } from '../components/SelfieCameraModal.tsx';
 import * as DayText from '../core/dayText.ts';
 import { currentSky, skyTokens } from '../core/sky.ts';
 import { useAttendance } from '../services/attendanceStore.tsx';
 import { type MomentItem, useSocial } from '../services/socialService.tsx';
 
 const REACTIONS = ['❤️', '🔥', '😂', '🥹', '👍'];
+const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 
-function MomentVideo({ uri }: { uri: string }) {
+function MomentVideo({ uri, active }: { uri: string; active: boolean }) {
   const player = useVideoPlayer(uri, (p) => {
     p.loop = true;
     p.muted = true;
-    p.play();
+    if (active) p.play();
   });
+
+  React.useEffect(() => {
+    if (active) {
+      player.play();
+    } else {
+      player.pause();
+    }
+  }, [active, player]);
+
   return <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="cover" nativeControls={false} />;
 }
 
@@ -55,7 +66,6 @@ export function FriendsScreen({ now }: { now: Date }) {
     sendFriendRequest,
     acceptFriendRequest,
     removeFriendship,
-    publishMoment,
     toggleReaction,
   } = useSocial();
 
@@ -67,20 +77,24 @@ export function FriendsScreen({ now }: { now: Date }) {
   const [authBusy, setAuthBusy] = useState(false);
 
   const [filterUserId, setFilterUserId] = useState<string | null>(null);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
   const [friendsModalOpen, setFriendsModalOpen] = useState(false);
   const [friendUsernameInput, setFriendUsernameInput] = useState('');
   const [refreshing, setRefreshing] = useState(false);
 
-  const [cameraOpen, setCameraOpen] = useState(false);
-  const [draftCapture, setDraftCapture] = useState<CameraCaptureResult | null>(null);
-  const [draftCaption, setDraftCaption] = useState('');
-  const [selectedRecipients, setSelectedRecipients] = useState<string[]>([]);
-  const [publishing, setPublishing] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const viewerListRef = useRef<FlatList<MomentItem>>(null);
 
   const filteredMoments = useMemo(() => {
     if (!filterUserId) return moments;
     return moments.filter((m) => m.sender_id === filterUserId);
   }, [filterUserId, moments]);
+
+  const selectedFriendLabel = useMemo(() => {
+    if (!filterUserId) return `Tất cả bạn bè (${friends.length})`;
+    const found = friends.find((f) => f.otherProfile.id === filterUserId);
+    return found ? found.otherProfile.display_name : `Tất cả bạn bè (${friends.length})`;
+  }, [filterUserId, friends]);
 
   const handleAuth = async () => {
     if (authBusy) return;
@@ -109,27 +123,6 @@ export function FriendsScreen({ now }: { now: Date }) {
     }
   };
 
-  const handlePublish = async () => {
-    if (!draftCapture || publishing) return;
-    setPublishing(true);
-    try {
-      await publishMoment({
-        uri: draftCapture.uri,
-        mediaType: draftCapture.type,
-        caption: draftCaption,
-        recipientIds: selectedRecipients.length > 0 ? selectedRecipients : null,
-      });
-      setDraftCapture(null);
-      setDraftCaption('');
-      setSelectedRecipients([]);
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch (err) {
-      Alert.alert('Đăng thất bại', err instanceof Error ? err.message : 'Không thể tải ảnh lên.');
-    } finally {
-      setPublishing(false);
-    }
-  };
-
   if (!configured) {
     return (
       <View style={[styles.centerWrap, { paddingHorizontal: 24 }]}>
@@ -137,8 +130,7 @@ export function FriendsScreen({ now }: { now: Date }) {
           <Ionicons name="cloud-offline-outline" size={36} color={tokens.accent} />
           <Text style={[styles.cardHeading, { color: tokens.ink }]}>Chưa kết nối Supabase</Text>
           <Text style={[styles.cardSub, { color: tokens.inkSecondary }]}>
-            Tạo project miễn phí trên Supabase, chạy file supabase/schema.sql và điền EXPO_PUBLIC_SUPABASE_URL +
-            EXPO_PUBLIC_SUPABASE_ANON_KEY vào mobile/.env để bật kết bạn, feed Locket và Push Notification.
+            Kiểm tra lại EXPO_PUBLIC_SUPABASE_URL và EXPO_PUBLIC_SUPABASE_ANON_KEY khi build app.
           </Text>
         </View>
       </View>
@@ -161,7 +153,7 @@ export function FriendsScreen({ now }: { now: Date }) {
             {isRegister ? 'Tạo tài khoản Bạn bè' : 'Đăng nhập Bạn bè'}
           </Text>
           <Text style={[styles.cardSub, { color: tokens.inkSecondary }]}>
-            Kết bạn nhiều người để chia sẻ ảnh trực tiếp và hiện trên Widget màn hình chính.
+            Khi chụp có mặt ở tab Hôm nay, ảnh sẽ tự động gửi tới bạn bè của bạn.
           </Text>
 
           {isRegister ? (
@@ -222,9 +214,11 @@ export function FriendsScreen({ now }: { now: Date }) {
     <View style={styles.root}>
       {/* Header */}
       <View style={styles.headerRow}>
-        <View>
-          <Text style={[styles.title, { color: tokens.ink }]}>Bạn bè</Text>
-          <Text style={[styles.subHandle, { color: tokens.inkSecondary }]}>
+        <View style={styles.headerLeft}>
+          <Text style={[styles.title, { color: tokens.ink }]} numberOfLines={1}>
+            Bạn bè
+          </Text>
+          <Text style={[styles.subHandle, { color: tokens.inkSecondary }]} numberOfLines={1}>
             @{profile?.username ?? 'user'} · {friends.length} bạn
           </Text>
         </View>
@@ -233,7 +227,7 @@ export function FriendsScreen({ now }: { now: Date }) {
             onPress={() => setFriendsModalOpen(true)}
             style={[styles.iconPill, { backgroundColor: tokens.glassCard, borderColor: tokens.glassBorder }]}
           >
-            <Ionicons name="people" size={16} color={tokens.ink} />
+            <Ionicons name="person-add-outline" size={16} color={tokens.ink} />
             <Text style={[styles.iconPillText, { color: tokens.ink }]}>
               Kết bạn{incomingRequests.length > 0 ? ` (${incomingRequests.length})` : ''}
             </Text>
@@ -248,42 +242,79 @@ export function FriendsScreen({ now }: { now: Date }) {
         </View>
       </View>
 
-      {/* Friend Filter Bar */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterRow}>
+      {/* Collapsible Friend Dropdown */}
+      <View style={styles.dropdownSection}>
         <Pressable
-          onPress={() => setFilterUserId(null)}
-          style={[
-            styles.filterChip,
-            { backgroundColor: filterUserId === null ? tokens.ink : tokens.glassCard, borderColor: tokens.glassBorder },
-          ]}
+          onPress={() => setDropdownOpen((v) => !v)}
+          style={[styles.dropdownTrigger, { backgroundColor: tokens.glassCard, borderColor: tokens.glassBorder }]}
         >
-          <Text style={[styles.filterText, { color: filterUserId === null ? tokens.inkInverse : tokens.ink }]}>
-            Tất cả
-          </Text>
+          <View style={styles.dropdownTriggerLeft}>
+            <Ionicons name="people-outline" size={16} color={tokens.accent} />
+            <Text style={[styles.dropdownTriggerText, { color: tokens.ink }]} numberOfLines={1}>
+              {selectedFriendLabel}
+            </Text>
+          </View>
+          <Ionicons name={dropdownOpen ? 'chevron-up' : 'chevron-down'} size={18} color={tokens.inkSecondary} />
         </Pressable>
-        {friends.map((f) => {
-          const active = filterUserId === f.otherProfile.id;
-          return (
-            <Pressable
-              key={f.id}
-              onPress={() => setFilterUserId(active ? null : f.otherProfile.id)}
-              style={[
-                styles.filterChip,
-                { backgroundColor: active ? tokens.ink : tokens.glassCard, borderColor: tokens.glassBorder },
-              ]}
-            >
-              <Text style={[styles.filterText, { color: active ? tokens.inkInverse : tokens.ink }]}>
-                {f.otherProfile.display_name}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </ScrollView>
 
-      {/* Feed */}
-      <ScrollView
-        style={styles.feedScroll}
-        contentContainerStyle={styles.feedContent}
+        {dropdownOpen ? (
+          <View
+            style={[
+              styles.dropdownPanel,
+              {
+                backgroundColor: tokens.isDark ? 'rgba(22, 26, 64, 0.94)' : 'rgba(255, 255, 255, 0.92)',
+                borderColor: tokens.glassBorder,
+                maxHeight: SCREEN_H * 0.34,
+              },
+            ]}
+          >
+            <ScrollView nestedScrollEnabled showsVerticalScrollIndicator={true}>
+              <Pressable
+                onPress={() => {
+                  setFilterUserId(null);
+                  setDropdownOpen(false);
+                }}
+                style={[styles.dropdownItem, filterUserId === null && { backgroundColor: tokens.accentRingFill }]}
+              >
+                <Text style={[styles.dropdownItemText, { color: tokens.ink }]}>Tất cả bạn bè ({friends.length})</Text>
+                {filterUserId === null ? <Ionicons name="checkmark" size={17} color={tokens.accent} /> : null}
+              </Pressable>
+
+              {friends.map((f) => {
+                const active = filterUserId === f.otherProfile.id;
+                return (
+                  <Pressable
+                    key={f.id}
+                    onPress={() => {
+                      setFilterUserId(f.otherProfile.id);
+                      setDropdownOpen(false);
+                    }}
+                    style={[styles.dropdownItem, active && { backgroundColor: tokens.accentRingFill }]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.dropdownItemText, { color: tokens.ink }]} numberOfLines={1}>
+                        {f.otherProfile.display_name}
+                      </Text>
+                      <Text style={[styles.dropdownItemSub, { color: tokens.inkSecondary }]} numberOfLines={1}>
+                        @{f.otherProfile.username}
+                      </Text>
+                    </View>
+                    {active ? <Ionicons name="checkmark" size={17} color={tokens.accent} /> : null}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+        ) : null}
+      </View>
+
+      {/* 3-Column Photo Grid */}
+      <FlatList
+        data={filteredMoments}
+        keyExtractor={(item) => item.id}
+        numColumns={3}
+        style={styles.gridList}
+        contentContainerStyle={styles.gridContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -294,112 +325,108 @@ export function FriendsScreen({ now }: { now: Date }) {
             }}
           />
         }
-      >
-        <Pressable
-          onPress={() => setCameraOpen(true)}
-          style={[styles.captureBanner, { backgroundColor: tokens.viewfinderBg, borderColor: tokens.viewfinderBorder }]}
-        >
-          <View style={[styles.captureCircle, { backgroundColor: tokens.accent }]}>
-            <Ionicons name="camera" size={24} color="#FFFFFF" />
-          </View>
-          <View style={styles.captureInfo}>
-            <Text style={styles.captureTitle}>Gửi khoảnh khắc mới</Text>
-            <Text style={styles.captureSub}>Chụp ảnh hoặc quay clip 3s hiện lên Widget của bạn bè</Text>
-          </View>
-        </Pressable>
-
-        {filteredMoments.length === 0 ? (
+        ListEmptyComponent={
           <View style={[styles.emptyCard, { backgroundColor: tokens.softCardSurface, borderColor: tokens.softCardBorder }]}>
+            <Ionicons name="camera-outline" size={32} color={tokens.inkSecondary} />
             <Text style={[styles.emptyText, { color: tokens.inkSecondary }]}>
-              Chưa có ảnh nào. Hãy kết bạn hoặc gửi ảnh đầu tiên!
+              Chưa có ảnh nào. Chụp ở tab Hôm nay để tự động chia sẻ với bạn bè!
             </Text>
           </View>
-        ) : (
-          filteredMoments.map((m) => (
-            <MomentCard
-              key={m.id}
-              item={m}
-              currentUserId={session.user.id}
-              tokens={tokens}
-              onReact={(emoji) => void toggleReaction(m.id, emoji)}
-            />
-          ))
-        )}
-      </ScrollView>
+        }
+        renderItem={({ item, index }) => {
+          const isMe = item.sender_id === session.user.id;
+          const senderLabel = isMe ? 'Bạn' : item.sender?.display_name ?? 'Bạn bè';
+          return (
+            <Pressable
+              onPress={() => setViewerIndex(index)}
+              style={styles.gridCellSlot}
+              accessibilityRole="button"
+              accessibilityLabel={`Ảnh từ ${senderLabel}`}
+            >
+              <View style={[styles.gridCard, { backgroundColor: tokens.viewfinderBg }]}>
+                {item.media_type === 'photo' ? (
+                  <Image source={{ uri: item.media_url }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                ) : (
+                  <View style={styles.videoGridPlaceholder}>
+                    <Ionicons name="videocam" size={26} color="rgba(255,255,255,0.85)" />
+                  </View>
+                )}
 
-      {/* Camera Modal */}
-      <SelfieCameraModal
-        visible={cameraOpen}
-        onCancel={() => setCameraOpen(false)}
-        onCaptured={(res) => {
-          setCameraOpen(false);
-          setDraftCapture(res);
+                {item.media_type === 'video' ? (
+                  <View style={styles.videoBadge}>
+                    <Ionicons name="play" size={10} color="#FFFFFF" />
+                  </View>
+                ) : null}
+
+                <LinearGradient
+                  colors={['transparent', 'rgba(0,0,0,0.72)']}
+                  style={styles.gridScrim}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 0, y: 1 }}
+                >
+                  <Text style={styles.gridSender} numberOfLines={1}>
+                    {senderLabel}
+                  </Text>
+                  <Text style={styles.gridTime}>{DayText.clockFromDate(new Date(item.created_at))}</Text>
+                </LinearGradient>
+              </View>
+            </Pressable>
+          );
         }}
       />
 
-      {/* Compose Moment Modal */}
-      <Modal visible={Boolean(draftCapture)} animationType="slide" presentationStyle="fullScreen">
-        <SafeAreaView style={styles.composeRoot}>
-          <View style={styles.composeTop}>
-            <Pressable onPress={() => setDraftCapture(null)} style={styles.iconBtnDark}>
+      {/* Zoomed Horizontal Swipe Viewer */}
+      <Modal
+        visible={viewerIndex !== null}
+        animationType="fade"
+        presentationStyle="fullScreen"
+        onRequestClose={() => setViewerIndex(null)}
+      >
+        <SafeAreaView style={styles.viewerRoot}>
+          <View style={styles.viewerHeader}>
+            <Text style={styles.viewerCounter}>
+              {viewerIndex !== null ? `${viewerIndex + 1} / ${filteredMoments.length}` : ''}
+            </Text>
+            <Pressable
+              onPress={() => setViewerIndex(null)}
+              style={styles.viewerCloseBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Đóng xem ảnh"
+            >
               <Ionicons name="close" size={24} color="#FFFFFF" />
             </Pressable>
-            <Text style={styles.composeHeaderTitle}>Gửi tới bạn bè</Text>
-            <View style={{ width: 40 }} />
           </View>
 
-          {draftCapture ? (
-            <View style={styles.composePreview}>
-              {draftCapture.type === 'photo' ? (
-                <Image source={{ uri: draftCapture.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-              ) : (
-                <MomentVideo uri={draftCapture.uri} />
+          {viewerIndex !== null ? (
+            <FlatList
+              ref={viewerListRef}
+              data={filteredMoments}
+              keyExtractor={(item) => item.id}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              initialScrollIndex={viewerIndex}
+              getItemLayout={(_, index) => ({
+                length: SCREEN_W,
+                offset: SCREEN_W * index,
+                index,
+              })}
+              onMomentumScrollEnd={(e) => {
+                const nextIdx = Math.round(e.nativeEvent.contentOffset.x / SCREEN_W);
+                if (nextIdx >= 0 && nextIdx < filteredMoments.length) {
+                  setViewerIndex(nextIdx);
+                }
+              }}
+              renderItem={({ item, index }) => (
+                <ZoomedMomentPage
+                  item={item}
+                  active={viewerIndex === index}
+                  currentUserId={session.user.id}
+                  onReact={(emoji) => void toggleReaction(item.id, emoji)}
+                />
               )}
-            </View>
+            />
           ) : null}
-
-          <TextInput
-            value={draftCaption}
-            onChangeText={setDraftCaption}
-            maxLength={120}
-            placeholder="Thêm lời nhắn ngắn..."
-            placeholderTextColor="rgba(255,255,255,0.6)"
-            style={styles.composeInput}
-          />
-
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.recipientRow}>
-            <Pressable
-              onPress={() => setSelectedRecipients([])}
-              style={[styles.recipientChip, selectedRecipients.length === 0 && styles.recipientChipActive]}
-            >
-              <Text style={styles.recipientText}>Tất cả bạn bè ({friends.length})</Text>
-            </Pressable>
-            {friends.map((f) => {
-              const id = f.otherProfile.id;
-              const active = selectedRecipients.includes(id);
-              return (
-                <Pressable
-                  key={id}
-                  onPress={() =>
-                    setSelectedRecipients((prev) =>
-                      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
-                    )
-                  }
-                  style={[styles.recipientChip, active && styles.recipientChipActive]}
-                >
-                  <Text style={styles.recipientText}>{f.otherProfile.display_name}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          <Pressable
-            onPress={() => void handlePublish()}
-            disabled={publishing}
-            style={[styles.sendBtn, { backgroundColor: '#F26B33' }]}
-          >
-            <Text style={styles.sendBtnText}>{publishing ? 'Đang gửi...' : 'Gửi ngay'}</Text>
-          </Pressable>
         </SafeAreaView>
       </Modal>
 
@@ -433,7 +460,7 @@ export function FriendsScreen({ now }: { now: Date }) {
                 <Text style={[styles.sectionLabel, { color: tokens.inkSecondary }]}>LỜI MỜI ĐẾN</Text>
                 {incomingRequests.map((req) => (
                   <View key={req.id} style={[styles.friendRow, { backgroundColor: tokens.surface }]}>
-                    <View>
+                    <View style={{ flex: 1, paddingRight: 8 }}>
                       <Text style={[styles.friendName, { color: tokens.ink }]}>{req.otherProfile.display_name}</Text>
                       <Text style={[styles.friendHandle, { color: tokens.inkSecondary }]}>@{req.otherProfile.username}</Text>
                     </View>
@@ -461,7 +488,7 @@ export function FriendsScreen({ now }: { now: Date }) {
                 <Text style={[styles.sectionLabel, { color: tokens.inkSecondary }]}>ĐÃ GỬI LỜI MỜI</Text>
                 {outgoingRequests.map((req) => (
                   <View key={req.id} style={[styles.friendRow, { backgroundColor: tokens.surface }]}>
-                    <View>
+                    <View style={{ flex: 1 }}>
                       <Text style={[styles.friendName, { color: tokens.ink }]}>{req.otherProfile.display_name}</Text>
                       <Text style={[styles.friendHandle, { color: tokens.inkSecondary }]}>@{req.otherProfile.username}</Text>
                     </View>
@@ -483,7 +510,7 @@ export function FriendsScreen({ now }: { now: Date }) {
               ) : (
                 friends.map((f) => (
                   <View key={f.id} style={[styles.friendRow, { backgroundColor: tokens.surface }]}>
-                    <View>
+                    <View style={{ flex: 1 }}>
                       <Text style={[styles.friendName, { color: tokens.ink }]}>{f.otherProfile.display_name}</Text>
                       <Text style={[styles.friendHandle, { color: tokens.inkSecondary }]}>@{f.otherProfile.username}</Text>
                     </View>
@@ -512,34 +539,33 @@ export function FriendsScreen({ now }: { now: Date }) {
   );
 }
 
-function MomentCard({
+function ZoomedMomentPage({
   item,
+  active,
   currentUserId,
-  tokens,
   onReact,
 }: {
   item: MomentItem;
+  active: boolean;
   currentUserId: string;
-  tokens: ReturnType<typeof skyTokens>;
   onReact: (emoji: string) => void;
 }) {
   const created = new Date(item.created_at);
   const myReaction = item.reactions.find((r) => r.user_id === currentUserId)?.emoji;
+  const senderLabel = item.sender_id === currentUserId ? 'Bạn' : item.sender?.display_name ?? 'Bạn bè';
 
   return (
-    <View style={[styles.momentCard, { backgroundColor: tokens.glassCard, borderColor: tokens.glassBorder }]}>
-      <View style={styles.momentMedia}>
+    <View style={styles.viewerPage}>
+      <View style={styles.viewerCard}>
         {item.media_type === 'video' ? (
-          <MomentVideo uri={item.media_url} />
+          <MomentVideo uri={item.media_url} active={active} />
         ) : (
           <Image source={{ uri: item.media_url }} style={StyleSheet.absoluteFill} resizeMode="cover" />
         )}
-        <LinearGradient colors={['rgba(0,0,0,0.45)', 'transparent', 'rgba(0,0,0,0.65)']} style={StyleSheet.absoluteFill}>
-          <View style={styles.momentTop}>
+        <LinearGradient colors={['rgba(0,0,0,0.45)', 'transparent', 'rgba(0,0,0,0.72)']} style={StyleSheet.absoluteFill}>
+          <View style={styles.viewerCardTop}>
             <View style={styles.senderPill}>
-              <Text style={styles.senderText}>
-                {item.sender_id === currentUserId ? 'Bạn' : item.sender?.display_name ?? 'Bạn bè'}
-              </Text>
+              <Text style={styles.senderText}>{senderLabel}</Text>
             </View>
             <Text style={styles.timeText}>{DayText.clockFromDate(created)}</Text>
           </View>
@@ -551,10 +577,10 @@ function MomentCard({
         </LinearGradient>
       </View>
 
-      <View style={styles.reactionRow}>
+      <View style={styles.viewerReactionRow}>
         {REACTIONS.map((emoji) => {
           const count = item.reactions.filter((r) => r.emoji === emoji).length;
-          const active = myReaction === emoji;
+          const isMine = myReaction === emoji;
           return (
             <Pressable
               key={emoji}
@@ -562,14 +588,10 @@ function MomentCard({
                 void Haptics.selectionAsync();
                 onReact(emoji);
               }}
-              style={[
-                styles.reactionBtn,
-                { backgroundColor: active ? tokens.accentRingFill : tokens.surface },
-                active && { borderColor: tokens.accent, borderWidth: 1 },
-              ]}
+              style={[styles.viewerReactionBtn, isMine && styles.viewerReactionBtnActive]}
             >
               <Text style={styles.reactionEmoji}>{emoji}</Text>
-              {count > 0 ? <Text style={[styles.reactionCount, { color: tokens.ink }]}>{count}</Text> : null}
+              {count > 0 ? <Text style={styles.viewerReactionCount}>{count}</Text> : null}
             </Pressable>
           );
         })}
@@ -591,16 +613,19 @@ const styles = StyleSheet.create({
   primaryBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
   switchBtn: { alignItems: 'center', paddingVertical: 8 },
   switchBtnText: { fontSize: 13, fontWeight: '600' },
+
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
     marginBottom: 10,
+    gap: 10,
   },
-  title: { fontSize: 30, fontWeight: '700' },
+  headerLeft: { flex: 1, minWidth: 0 },
+  title: { fontSize: 28, fontWeight: '700' },
   subHandle: { fontSize: 13, fontWeight: '500' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
   iconPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -612,83 +637,108 @@ const styles = StyleSheet.create({
   },
   iconPillText: { fontSize: 13, fontWeight: '600' },
   iconBtn: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  filterRow: { paddingHorizontal: 20, gap: 8, paddingBottom: 10 },
-  filterChip: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 18, borderWidth: 1 },
-  filterText: { fontSize: 13, fontWeight: '600' },
-  feedScroll: { flex: 1 },
-  feedContent: { paddingHorizontal: 20, paddingBottom: 24, gap: 14 },
-  captureBanner: {
+
+  dropdownSection: { paddingHorizontal: 20, marginBottom: 10, zIndex: 10 },
+  dropdownTrigger: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    padding: 16,
-    borderRadius: 24,
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 16,
     borderWidth: 1,
   },
-  captureCircle: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  captureInfo: { flex: 1 },
-  captureTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
-  captureSub: { color: 'rgba(255,255,255,0.75)', fontSize: 12, marginTop: 2 },
-  emptyCard: { borderRadius: 24, padding: 28, borderWidth: 1, alignItems: 'center' },
-  emptyText: { fontSize: 14, textAlign: 'center' },
-  momentCard: { borderRadius: 28, borderWidth: 1, overflow: 'hidden', padding: 10, gap: 10 },
-  momentMedia: { width: '100%', aspectRatio: 0.85, borderRadius: 22, overflow: 'hidden', backgroundColor: '#1C1A2E' },
-  momentTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: 14,
+  dropdownTriggerLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 },
+  dropdownTriggerText: { fontSize: 14, fontWeight: '600' },
+  dropdownPanel: {
+    marginTop: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    overflow: 'hidden',
   },
-  senderPill: { backgroundColor: 'rgba(0,0,0,0.45)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12 },
-  senderText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
-  timeText: { color: 'rgba(255,255,255,0.85)', fontSize: 12, fontWeight: '600' },
+  dropdownItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 10,
+  },
+  dropdownItemText: { fontSize: 14, fontWeight: '600' },
+  dropdownItemSub: { fontSize: 12 },
+
+  gridList: { flex: 1 },
+  gridContent: { paddingHorizontal: 17, paddingBottom: 24, flexGrow: 1 },
+  gridCellSlot: { width: '33.3333%', padding: 3, aspectRatio: 0.78 },
+  gridCard: { flex: 1, borderRadius: 14, overflow: 'hidden' },
+  videoGridPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252038' },
+  videoBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  gridScrim: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 7, paddingTop: 24 },
+  gridSender: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+  gridTime: { color: 'rgba(255,255,255,0.8)', fontSize: 10, fontWeight: '500' },
+
+  emptyCard: { borderRadius: 24, padding: 28, borderWidth: 1, alignItems: 'center', gap: 10, marginTop: 12 },
+  emptyText: { fontSize: 14, textAlign: 'center', lineHeight: 20 },
+
+  viewerRoot: { flex: 1, backgroundColor: '#000000' },
+  viewerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+  },
+  viewerCounter: { color: 'rgba(255,255,255,0.8)', fontSize: 14, fontWeight: '600' },
+  viewerCloseBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewerPage: { width: SCREEN_W, flex: 1, justifyContent: 'center', paddingHorizontal: 18, paddingBottom: 20, gap: 16 },
+  viewerCard: { flex: 1, maxHeight: SCREEN_H * 0.68, borderRadius: 32, overflow: 'hidden', backgroundColor: '#1C1A2E' },
+  viewerCardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16 },
+  senderPill: { backgroundColor: 'rgba(0,0,0,0.48)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
+  senderText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  timeText: { color: 'rgba(255,255,255,0.88)', fontSize: 13, fontWeight: '600' },
   captionWrap: {
     marginTop: 'auto',
     alignSelf: 'center',
-    marginBottom: 14,
-    marginHorizontal: 14,
-    backgroundColor: 'rgba(0,0,0,0.55)',
+    marginBottom: 16,
+    marginHorizontal: 16,
+    backgroundColor: 'rgba(0,0,0,0.58)',
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderRadius: 16,
   },
   captionText: { color: '#FFFFFF', fontSize: 14, fontWeight: '600', textAlign: 'center' },
-  reactionRow: { flexDirection: 'row', justifyContent: 'space-around', gap: 6 },
-  reactionBtn: {
+  viewerReactionRow: { flexDirection: 'row', justifyContent: 'space-around', gap: 8 },
+  viewerReactionBtn: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    paddingVertical: 8,
-    borderRadius: 16,
-  },
-  reactionEmoji: { fontSize: 16 },
-  reactionCount: { fontSize: 12, fontWeight: '700' },
-  composeRoot: { flex: 1, backgroundColor: '#000000', padding: 16, gap: 14 },
-  composeTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  iconBtnDark: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  composeHeaderTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '700' },
-  composePreview: { flex: 1, borderRadius: 28, overflow: 'hidden', backgroundColor: '#1C1A2E' },
-  composeInput: {
-    backgroundColor: 'rgba(255,255,255,0.12)',
-    color: '#FFFFFF',
-    borderRadius: 16,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    fontSize: 15,
-  },
-  recipientRow: { gap: 8, maxHeight: 40, alignItems: 'center' },
-  recipientChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 10,
     borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(255,255,255,0.12)',
   },
-  recipientChipActive: { backgroundColor: '#F26B33' },
-  recipientText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
-  sendBtn: { borderRadius: 20, paddingVertical: 15, alignItems: 'center' },
-  sendBtnText: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  viewerReactionBtnActive: { backgroundColor: 'rgba(242,107,51,0.35)', borderColor: '#F26B33', borderWidth: 1 },
+  reactionEmoji: { fontSize: 18 },
+  viewerReactionCount: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
+
   modalRoot: { flex: 1 },
   modalHeader: {
     flexDirection: 'row',

@@ -23,6 +23,7 @@ import { minutesFromStart, weekWorkedMinutes, workedMinutes } from '../core/stre
 import { buildTodayState, todayActionTitle, todayFooterLine } from '../core/todayState.ts';
 import { dayKeyForDate, type DayKey } from '../core/types.ts';
 import { useAttendance } from '../services/attendanceStore.tsx';
+import { useSocial } from '../services/socialService.tsx';
 
 const HOLD_DURATION_MS = 1000;
 const TODAY_CARD_W = 216;
@@ -46,6 +47,7 @@ export function TodayScreen({ now }: { now: Date }) {
     toggleOff,
     toggleOvertime,
   } = useAttendance();
+  const { session, publishMoment } = useSocial();
 
   const sky = currentSky(skyMode, now);
   const tokens = skyTokens(sky);
@@ -143,6 +145,17 @@ export function TodayScreen({ now }: { now: Date }) {
         }
       }
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+      // Tự động chia sẻ ảnh/video vừa chụp ở tab Hôm nay tới tất cả bạn bè.
+      if (session) {
+        const autoCaption = todayState.canHoldToCheckOut ? 'Ra về rồi' : 'Có mặt';
+        void publishMoment({
+          uri: result.uri,
+          mediaType: result.type,
+          caption: autoCaption,
+          recipientIds: null,
+        }).catch(() => {});
+      }
     } catch (err) {
       Alert.alert('Không lưu được', err instanceof Error ? err.message : 'Vui lòng thử lại.');
     }
