@@ -23,9 +23,12 @@ final class ImHereUITests: XCTestCase {
                             let formDynamicTypeLabels: Set<String> = [
                                 "Giờ làm",
                                 "Vào làm lúc",
-                                "Nhắc nếu chưa có mặt",
                                 "Giờ tan làm",
-                                "Nhắc ra về",
+                                "Nhắc nhở",
+                                "Sao lưu & khôi phục",
+                                "Lần sao lưu cuối",
+                                "Sao lưu dữ liệu",
+                                "Khôi phục từ tệp",
                             ]
                             if issue.auditType == .dynamicType,
                                label.count <= 5 || formDynamicTypeLabels.contains(label) {
@@ -58,4 +61,58 @@ final class ImHereUITests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 5), "Thẻ hôm nay phải có nhãn VoiceOver")
     }
+
+    #if targetEnvironment(simulator)
+    @MainActor
+    func testSelfiePhotoRetakeAndConfirmFromDeepLink() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "YES", "-skyHour", "8", "-tab", "0"]
+        app.launch()
+        app.open(try XCTUnwrap(URL(string: "imin://capture")))
+
+        let shutter = app.buttons["selfie.shutter"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 5))
+        XCTAssertTrue(shutter.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(shutter.isHittable)
+        shutter.tap()
+
+        let confirm = app.buttons["selfie.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.label.hasPrefix("Dùng ảnh có mặt lúc 8:"))
+        app.buttons["selfie.retake"].tap()
+
+        XCTAssertTrue(shutter.waitForExistence(timeout: 5))
+        XCTAssertTrue(shutter.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(shutter.isHittable)
+        shutter.tap()
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        let saved = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Hôm nay, đã có mặt lúc 8:"))
+        XCTAssertTrue(saved.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSelfieVideoReviewAndCancel() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demoData", "YES", "-skyHour", "18", "-tab", "0", "-demoToday", "in"]
+        app.launch()
+        app.open(try XCTUnwrap(URL(string: "imin://capture")))
+
+        let shutter = app.buttons["selfie.shutter"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 5))
+        XCTAssertTrue(shutter.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        XCTAssertTrue(shutter.isHittable)
+        shutter.press(forDuration: 1.3)
+
+        let confirm = app.buttons["selfie.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+        XCTAssertTrue(confirm.label.hasPrefix("Dùng video ra về lúc 18:"))
+        app.buttons["selfie.close"].tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == %@", "Hôm nay, đã có mặt lúc 8:12"))
+            .firstMatch.waitForExistence(timeout: 5))
+    }
+    #endif
+
 }

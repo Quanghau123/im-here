@@ -54,6 +54,17 @@ struct TodayStateTests {
         #expect(state.action == .markOff)
     }
 
+    @Test func rhythmCopyChangesAtTheScheduledEnd() {
+        var data = dataWithPriorCheckIn()
+        data.workEndMinute = 30
+        let before = date(2026, 12, 9, 18, 29)
+        let end = date(2026, 12, 9, 18, 30)
+        let beforeState = TodayState.make(data: data, now: before, calendar: calendar)
+        let endState = TodayState.make(data: data, now: end, calendar: calendar)
+        #expect(beforeState.rhythmStatus(data: data, now: before, calendar: calendar) == beforeState.status)
+        #expect(endState.rhythmStatus(data: data, now: end, calendar: calendar) == "Đã qua giờ làm, vẫn kịp trước nửa đêm")
+    }
+
     @Test func lateAfterStart() {
         let state = TodayState.make(data: dataWithPriorCheckIn(), now: date(2026, 12, 9, 9, 12), calendar: calendar)
         #expect(state.kind == .late)

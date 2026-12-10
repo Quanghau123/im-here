@@ -148,7 +148,9 @@ struct FilmStrip: View {
                 )
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(todayAccessibilityLabel)
-                .accessibilityHint("Giữ 1 giây để chụp ảnh có mặt")
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Mở camera để chụp ảnh có mặt")
+                .accessibilityAction(.default, onComplete)
                 .accessibilityAction(named: "Có mặt", onComplete)
                 .accessibilityInputLabels(["Có mặt", "Chấm công"])
 

@@ -33,21 +33,20 @@ enum DemoData {
         (17, 46),
     ]
 
-    /// 2 ngày quên ra về (trong tháng hiện tại và tháng trước).
+    /// Vị trí của 2 ngày quên ra về, tính từ ngày làm gần nhất.
     private static let forgotCheckOutIndices: Set<Int> = [2, 10]
-    /// Vài ngày chỉ ghi giờ ra, không có ảnh ra.
-    private static let timeOnlyCheckOutIndices: Set<Int> = [3, 8, 14, 20]
 
-    /// Tạo `AttendanceStore` chứa 26 ngày làm có mặt (8:25–9:10), đa số có ảnh ra (17:10–18:40),
-    /// vài ngày chỉ có giờ ra, 2 ngày quên ra; 1 ngày nghỉ, 1 ngày vắng, kỷ lục 21.
+    /// Trước hôm nay có 26 ngày check-in: 24 ngày đủ ảnh vào và ra, 2 ngày quên ra về.
+    /// Có thêm 1 ngày nghỉ, 1 ngày vắng. Kỷ lục là 21 ngày, chuỗi hiện tại là 5 ngày.
     static func makeStore(
         now: Date,
         todayMode: TodayMode = .none,
-        calendar: Calendar = .current
+        calendar: Calendar = .current,
+        backupDefaults: UserDefaults? = nil
     ) -> AttendanceStore {
         let directory = FileManager.default.temporaryDirectory
             .appending(path: "ImHereDemo-\(UUID().uuidString)", directoryHint: .isDirectory)
-        let store = AttendanceStore(rootDirectory: directory, calendar: calendar)
+        let store = AttendanceStore(rootDirectory: directory, calendar: calendar, backupDefaults: backupDefaults)
         let todayStart = calendar.startOfDay(for: now)
 
         // Thu thập 28 ngày làm việc gần nhất trước hôm nay (mới → cũ).
@@ -99,12 +98,8 @@ enum DemoData {
                 of: day
             ) ?? checkInTime.addingTimeInterval(9 * 3600)
 
-            if timeOnlyCheckOutIndices.contains(index) {
-                try? store.setCheckOutTime(checkOutTime, for: calendar.dayKey(for: day))
-            } else {
-                let outPhoto = SimulatorSelfie.make(at: checkOutTime, isCheckOut: true)
-                try? store.checkOut(photo: outPhoto, at: checkOutTime)
-            }
+            let outPhoto = SimulatorSelfie.make(at: checkOutTime, isCheckOut: true)
+            try? store.checkOut(photo: outPhoto, at: checkOutTime)
         }
 
         switch todayMode {
@@ -127,7 +122,7 @@ enum DemoData {
         return store
     }
 
-    /// Sinh clip 3 giây bằng `AVAssetWriter` cho ngày làm gần nhất (hôm qua) và vài ngày gần đây
+    /// Sinh clip 5 giây bằng `AVAssetWriter` cho ngày làm gần nhất (hôm qua) và vài ngày gần đây
     /// khi chạy cờ `-demoVideo YES` trên simulator.
     static func populateDemoVideos(in store: AttendanceStore, now: Date) async {
         let calendar = store.calendar
@@ -157,9 +152,9 @@ enum DemoData {
         let eveningClip = tempDir.appending(path: "evening.mp4", directoryHint: .notDirectory)
 
         do {
-            try await SimulatorVideo.makeClip(to: morningClip, durationSeconds: 3.0, palette: SimulatorVideo.warmMorning)
-            try await SimulatorVideo.makeClip(to: goldenClip, durationSeconds: 3.0, palette: SimulatorVideo.goldenDay)
-            try await SimulatorVideo.makeClip(to: eveningClip, durationSeconds: 3.0, palette: SimulatorVideo.eveningIndigo)
+            try await SimulatorVideo.makeClip(to: morningClip, palette: SimulatorVideo.warmMorning)
+            try await SimulatorVideo.makeClip(to: goldenClip, palette: SimulatorVideo.goldenDay)
+            try await SimulatorVideo.makeClip(to: eveningClip, palette: SimulatorVideo.eveningIndigo)
         } catch {
             return
         }

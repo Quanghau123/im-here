@@ -1,5 +1,7 @@
 import Foundation
 import UserNotifications
+import AlarmKit
+import SwiftUI
 import os
 
 /// Một lời nhắc đã lên kế hoạch (chưa gửi cho hệ thống).
@@ -7,11 +9,13 @@ public struct PlannedReminder: Equatable, Sendable {
     public let id: String
     public let fireDate: Date
     public let body: String
+    public let usesAlarm: Bool
 
-    public init(id: String, fireDate: Date, body: String) {
+    public init(id: String, fireDate: Date, body: String, usesAlarm: Bool = false) {
         self.id = id
         self.fireDate = fireDate
         self.body = body
+        self.usesAlarm = usesAlarm
     }
 }
 
@@ -21,9 +25,13 @@ public enum ReminderPlanner {
     public static let idPrefix = "imhere.reminder."
 
     /// Các lời nhắc cho `days` ngày tính từ hôm nay:
-    /// - Nhắc vào (nếu `remindersOn`): ngày phải có mặt, chưa check-in, giờ vào làm còn ở phía sau `now`.
-    /// - Nhắc ra về (nếu `checkoutRemindersOn`): chỉ hôm nay, khi đã check-in mà chưa ra về và giờ tan làm còn ở phía sau `now`.
+    /// - Nhắc vào (nếu `remindersOn`): ngày phải có mặt, chưa check-in.
+    /// - Nhắc ra về (nếu `checkoutRemindersOn`): chỉ hôm nay, khi đã check-in mà chưa ra về.
+    /// Mỗi mốc gồm lời nhắc đúng giờ và các lần nhắc lại còn ở sau `now`.
     /// Kết quả sắp xếp theo thời gian.
+    /// Tối đa 14 ngày × (1 + 3) = 56 lời nhắc. Hôm nay chỉ có thể nhắc một trong hai mốc.
+    public static let maxRepeats = 3
+
     public static func plan(
         _ data: AttendanceData,
         now: Date,
@@ -34,6 +42,24 @@ public enum ReminderPlanner {
 
         let todayStart = calendar.startOfDay(for: now)
         var reminders: [PlannedReminder] = []
+        let repeats = min(max(data.reminderRepeats, 0), maxRepeats)
+        let interval = TimeInterval(max(1, data.reminderRepeatMinutes)) * 60
+
+        func appendReminders(id: String, at time: Date, body: String) {
+            for index in 0...repeats {
+                let fireDate = time.addingTimeInterval(TimeInterval(index) * interval)
+                guard fireDate > now else { continue }
+                let suffix = index == 0 ? "" : ".\(index)"
+                reminders.append(
+                    PlannedReminder(
+                        id: idPrefix + id + suffix,
+                        fireDate: fireDate,
+                        body: body,
+                        usesAlarm: index > 0 && data.alarmRemindersOn
+                    )
+                )
+            }
+        }
 
         if data.remindersOn {
             let streak = StreakRules.streak(data, today: now, calendar: calendar)
@@ -46,15 +72,14 @@ public enum ReminderPlanner {
                 let key = calendar.dayKey(for: day)
                 guard StreakRules.isDue(data, day: day, calendar: calendar),
                       data.checkins[key] == nil,
-                      let fireDate = calendar.date(
+                      let start = calendar.date(
                         bySettingHour: data.workStartHour,
                         minute: data.workStartMinute,
                         second: 0,
                         of: day
-                      ),
-                      fireDate > now
+                      )
                 else { continue }
-                reminders.append(PlannedReminder(id: idPrefix + key, fireDate: fireDate, body: body))
+                appendReminders(id: key, at: start, body: body)
             }
         }
 
@@ -62,20 +87,17 @@ public enum ReminderPlanner {
             let todayKey = calendar.dayKey(for: now)
             if let todayCheckIn = data.checkins[todayKey],
                todayCheckIn.checkOut == nil,
-               let fireDate = calendar.date(
+               let end = calendar.date(
                 bySettingHour: data.workEndHour,
                 minute: data.workEndMinute,
                 second: 0,
                 of: todayStart
-               ),
-               fireDate > now
+               )
             {
-                reminders.append(
-                    PlannedReminder(
-                        id: idPrefix + "out." + todayKey,
-                        fireDate: fireDate,
-                        body: "Tới giờ về rồi, giữ thẻ để ra về nhé."
-                    )
+                appendReminders(
+                    id: "out." + todayKey,
+                    at: end,
+                    body: "Tới giờ về rồi, giữ thẻ để ra về nhé."
                 )
             }
         }
@@ -90,6 +112,8 @@ public final class ReminderService {
     private static let logger = Logger(subsystem: "io.github.duong6003.imhere", category: "ReminderService")
 
     private let center: UNUserNotificationCenter
+    private var pendingSchedule: (reminders: [PlannedReminder], calendar: Calendar)?
+    private var isRescheduling = false
 
     public init(center: UNUserNotificationCenter = .current()) {
         self.center = center
@@ -112,13 +136,34 @@ public final class ReminderService {
         now: Date = .now,
         calendar: Calendar = .current
     ) async {
+        self.pendingSchedule = (ReminderPlanner.plan(data, now: now, calendar: calendar), calendar)
+        guard !self.isRescheduling else { return }
+        self.isRescheduling = true
+        defer { self.isRescheduling = false }
+
+        // Chỉ một lượt được thay lịch hệ thống tại một thời điểm để ảnh vừa chụp luôn được tính sau cùng.
+        while let schedule = self.pendingSchedule {
+            self.pendingSchedule = nil
+            await self.replaceSchedule(with: schedule.reminders, calendar: schedule.calendar)
+        }
+    }
+
+    private func replaceSchedule(with reminders: [PlannedReminder], calendar: Calendar) async {
         let pending = await center.pendingNotificationRequests()
         let stale = pending.map(\.identifier).filter { $0.hasPrefix(ReminderPlanner.idPrefix) }
         if !stale.isEmpty {
             center.removePendingNotificationRequests(withIdentifiers: stale)
         }
 
-        for reminder in ReminderPlanner.plan(data, now: now, calendar: calendar) {
+        let alarmIDs: Set<String>
+        if #available(iOS 26.1, *) {
+            alarmIDs = await ReminderAlarms.reschedule(reminders.filter(\.usesAlarm))
+        } else {
+            alarmIDs = []
+        }
+
+        for reminder in reminders where !alarmIDs.contains(reminder.id) {
+            guard self.pendingSchedule == nil else { break }
             let content = UNMutableNotificationContent()
             content.title = "imin"
             content.body = reminder.body
@@ -133,5 +178,58 @@ public final class ReminderService {
                 Self.logger.error("Không đặt được nhắc \(reminder.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
             }
         }
+    }
+}
+
+extension PlannedReminder {
+    /// Nhắc có mặt (kể cả nhắc lại); nhắc ra về có id dạng `…out.<ngày>`.
+    var isCheckIn: Bool { !id.hasPrefix(ReminderPlanner.idPrefix + "out.") }
+}
+
+/// Nhắc lại bằng báo thức hệ thống, kể cả khi máy để im lặng.
+@available(iOS 26.1, *)
+@MainActor
+public enum ReminderAlarms {
+    private struct Metadata: AlarmMetadata {}
+    private static let logger = Logger(subsystem: "io.github.duong6003.imhere", category: "ReminderAlarms")
+
+    /// Hỏi quyền báo thức. `true` nếu được phép.
+    public static func requestAuthorization() async -> Bool {
+        do {
+            let state = try await AlarmManager.shared.requestAuthorization()
+            logger.info("Quyền báo thức: \(String(describing: state), privacy: .public)")
+            return state == .authorized
+        } catch {
+            logger.error("Không xin được quyền báo thức: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
+    /// Huỷ báo thức cũ và trả về ID của những lời nhắc đã đặt được bằng báo thức.
+    static func reschedule(_ reminders: [PlannedReminder]) async -> Set<String> {
+        let manager = AlarmManager.shared
+        for alarm in (try? manager.alarms) ?? [] {
+            try? manager.cancel(id: alarm.id)
+        }
+        guard !reminders.isEmpty, manager.authorizationState == .authorized else { return [] }
+
+        var scheduled: Set<String> = []
+        for reminder in reminders {
+            let title: LocalizedStringResource = reminder.isCheckIn ? "Tới giờ có mặt rồi" : "Tới giờ ra về rồi"
+            let attributes = AlarmAttributes<Metadata>(
+                presentation: AlarmPresentation(alert: .init(title: title)),
+                tintColor: .orange
+            )
+            do {
+                _ = try await manager.schedule(
+                    id: UUID(),
+                    configuration: .alarm(schedule: .fixed(reminder.fireDate), attributes: attributes)
+                )
+                scheduled.insert(reminder.id)
+            } catch {
+                logger.error("Không đặt được báo thức \(reminder.id, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            }
+        }
+        return scheduled
     }
 }

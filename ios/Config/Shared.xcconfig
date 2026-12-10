@@ -24,6 +24,7 @@ TARGETED_DEVICE_FAMILY = 1
 // Info PLIST
 // ==========================================
 GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_FILE = Config/ImHere-Info.plist
 INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait
 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationLandscapeRight UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown
 
@@ -34,5 +35,5 @@ INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationLand
 CODE_SIGN_ENTITLEMENTS = Config/ImHere.entitlements
 
 INFOPLIST_KEY_NSCameraUsageDescription = imin cần camera để chụp selfie chấm công.
-INFOPLIST_KEY_NSMicrophoneUsageDescription = imin dùng micro khi bạn quay video có mặt. Âm thanh không được lưu.
+INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = imin lưu ảnh và video có mặt vào thư viện Ảnh khi bạn chọn Lưu.
 INFOPLIST_KEY_CFBundleDisplayName = imin

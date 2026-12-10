@@ -1339,7 +1339,7 @@
         "checkins": {},
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": false, "checkoutRemindersOn": false, "compactPhotos": false
+        "remindersOn": false, "reminderRepeats": 0, "checkoutRemindersOn": false, "compactPhotos": false
       },
       "expect": {"reminders": []}
     },
@@ -1352,7 +1352,7 @@
         "checkins": {},
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": false, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1378,7 +1378,7 @@
         "checkins": {},
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": false, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1405,7 +1405,7 @@
         },
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": false, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1430,7 +1430,7 @@
         "checkins": {},
         "workDays": [2,3,4,5,6], "offDays": ["2026-12-10"], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": false, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1455,7 +1455,7 @@
         "checkins": {},
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": ["2026-12-12"],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": false, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1482,7 +1482,7 @@
         "checkins": {},
         "workDays": [1,2,3,4,5,6,7], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": false, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1513,7 +1513,7 @@
         "checkins": {},
         "workDays": [1,2,3,4,5,6,7], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": false, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1535,7 +1535,7 @@
         },
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": false, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1563,7 +1563,7 @@
         },
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": true, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": true, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1591,7 +1591,7 @@
         },
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": false, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": false, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1616,7 +1616,7 @@
         "checkins": {},
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": true, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": true, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1643,7 +1643,7 @@
         },
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": true, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": true, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1670,7 +1670,7 @@
         },
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": true, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": true, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1697,7 +1697,7 @@
         },
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": true, "checkoutRemindersOn": true, "compactPhotos": false
+        "remindersOn": true, "reminderRepeats": 0, "checkoutRemindersOn": true, "compactPhotos": false
       },
       "expect": {
         "reminders": [
@@ -1724,11 +1724,93 @@
         },
         "workDays": [2,3,4,5,6], "offDays": [], "overtimeDays": [],
         "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
-        "remindersOn": false, "checkoutRemindersOn": true, "compactPhotos": false
+        "remindersOn": false, "reminderRepeats": 0, "checkoutRemindersOn": true, "compactPhotos": false
       },
       "expect": {
         "reminders": [
           {"id":"imhere.reminder.out.2026-12-09","fireDate":"2026-12-09T18:00","body":"Tới giờ về rồi, giữ thẻ để ra về nhé."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-check-out-keeps-only-future-repeats",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T18:07",
+      "days": 1,
+      "data": {
+        "checkins": {"2026-12-09": {"time": "2026-12-09T08:50", "photoFile": "2026-12-09.jpg"}},
+        "remindersOn": false, "checkoutRemindersOn": true,
+        "workEndHour": 18, "workEndMinute": 0, "reminderRepeats": 3, "reminderRepeatMinutes": 5
+      },
+      "expect": {
+        "reminders": [
+          {"id": "imhere.reminder.out.2026-12-09.2", "fireDate": "2026-12-09T18:10", "body": "Tới giờ về rồi, giữ thẻ để ra về nhé."},
+          {"id": "imhere.reminder.out.2026-12-09.3", "fireDate": "2026-12-09T18:15", "body": "Tới giờ về rồi, giữ thẻ để ra về nhé."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-alarm-only-for-repeats-of-both-milestones",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T17:55",
+      "days": 2,
+      "data": {
+        "checkins": {"2026-12-09": {"time": "2026-12-09T08:50", "photoFile": "2026-12-09.jpg"}},
+        "workDays": [2, 3, 4, 5, 6], "offDays": [], "overtimeDays": [],
+        "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0,
+        "remindersOn": true, "checkoutRemindersOn": true, "alarmRemindersOn": true,
+        "reminderRepeats": 1, "reminderRepeatMinutes": 10
+      },
+      "expect": {
+        "reminders": [
+          {"id": "imhere.reminder.out.2026-12-09", "fireDate": "2026-12-09T18:00", "body": "Tới giờ về rồi, giữ thẻ để ra về nhé."},
+          {"id": "imhere.reminder.out.2026-12-09.1", "fireDate": "2026-12-09T18:10", "body": "Tới giờ về rồi, giữ thẻ để ra về nhé.", "usesAlarm": true},
+          {"id": "imhere.reminder.2026-12-10", "fireDate": "2026-12-10T09:00", "body": "Streak 1 ngày đang chờ bạn đó."},
+          {"id": "imhere.reminder.2026-12-10.1", "fireDate": "2026-12-10T09:10", "body": "Streak 1 ngày đang chờ bạn đó.", "usesAlarm": true}
+        ]
+      }
+    },
+    {
+      "id": "reminders-repeat-twice-every-ten-minutes",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:00",
+      "days": 1,
+      "data": {"checkins": {}, "workDays": [2, 3, 4, 5, 6], "offDays": [], "overtimeDays": [], "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0, "remindersOn": true, "checkoutRemindersOn": false, "reminderRepeats": 2, "reminderRepeatMinutes": 10},
+      "expect": {
+        "reminders": [
+          {"id": "imhere.reminder.2026-12-09", "fireDate": "2026-12-09T09:00", "body": "Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id": "imhere.reminder.2026-12-09.1", "fireDate": "2026-12-09T09:10", "body": "Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id": "imhere.reminder.2026-12-09.2", "fireDate": "2026-12-09T09:20", "body": "Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-repeat-after-start-keeps-later-repeats",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T09:05",
+      "days": 1,
+      "data": {"checkins": {}, "workDays": [2, 3, 4, 5, 6], "offDays": [], "overtimeDays": [], "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0, "remindersOn": true, "checkoutRemindersOn": false, "reminderRepeats": 1, "reminderRepeatMinutes": 15},
+      "expect": {
+        "reminders": [
+          {"id": "imhere.reminder.2026-12-09.1", "fireDate": "2026-12-09T09:15", "body": "Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."}
+        ]
+      }
+    },
+    {
+      "id": "reminders-default-repeat-once-after-ten-minutes",
+      "area": "reminders",
+      "timeZone": "Asia/Ho_Chi_Minh",
+      "now": "2026-12-09T08:00",
+      "days": 1,
+      "data": {"checkins": {}, "workDays": [2, 3, 4, 5, 6], "offDays": [], "overtimeDays": [], "workStartHour": 9, "workStartMinute": 0, "workEndHour": 18, "workEndMinute": 0, "remindersOn": true, "checkoutRemindersOn": false},
+      "expect": {
+        "reminders": [
+          {"id": "imhere.reminder.2026-12-09", "fireDate": "2026-12-09T09:00", "body": "Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."},
+          {"id": "imhere.reminder.2026-12-09.1", "fireDate": "2026-12-09T09:10", "body": "Chưa thấy bạn đâu, giữ thẻ để có mặt nhé."}
         ]
       }
     }

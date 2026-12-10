@@ -1,13 +1,15 @@
 import SwiftUI
 
-/// Ba ô chọn linh vật (Không có / Đốm / Mây), cùng kiểu viền chọn với `SkyPicker`.
+/// Ô chọn linh vật, cùng kiểu viền chọn với `SkyPicker`.
 struct CompanionPicker: View {
     @Binding var selection: Companion
     @Environment(\.sky) private var sky
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: typeSize.isAccessibilitySize ? 2 : 3)
+        LazyVGrid(columns: columns, spacing: 12) {
             ForEach(Companion.allCases) { option in
                 let isSelected = selection == option
                 Button {

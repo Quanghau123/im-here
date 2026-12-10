@@ -67,7 +67,17 @@ struct MonthSummaryCard: View {
 
     private var infoBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
-            headerRow
+            VStack(alignment: .leading, spacing: 2) {
+                headerRow
+                if summary.presentDays > 0 {
+                    Text("\(summary.completeDays) ngày trọn vẹn")
+                        .font(.caption.weight(.medium).monospacedDigit())
+                        .foregroundStyle(sky.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(summary.completeDays)))
+                        .animation(Motion.numericSmooth, value: summary.completeDays)
+                }
+            }
             statsPair
         }
     }
@@ -137,6 +147,9 @@ struct MonthSummaryCard: View {
             "Nhịp tháng \(summary.month)",
             "có mặt \(summary.presentDays) trên \(summary.requiredDays) ngày",
         ]
+        if summary.presentDays > 0 {
+            parts.append("\(summary.completeDays) ngày trọn vẹn")
+        }
         if let early = summary.earlyAverageMinutes, early > 0 {
             parts.append("sớm trung bình \(DayText.duration(minutes: early))")
         }

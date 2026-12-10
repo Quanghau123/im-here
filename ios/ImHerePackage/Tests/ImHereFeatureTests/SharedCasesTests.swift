@@ -42,7 +42,7 @@ struct SharedCasesTests {
                 ReminderPlanner.plan(data, now: now, calendar: calendar)
             }
             #expect(reminders == expected.reminders.map {
-                PlannedReminder(id: $0.id, fireDate: $0.fireDate, body: $0.body)
+                PlannedReminder(id: $0.id, fireDate: $0.fireDate, body: $0.body, usesAlarm: $0.usesAlarm ?? false)
             })
         }
     }
@@ -230,6 +230,7 @@ private struct ReminderExpectation: Decodable, Sendable {
         let id: String
         let fireDate: Date
         let body: String
+        let usesAlarm: Bool?
     }
 
     let reminders: [Reminder]

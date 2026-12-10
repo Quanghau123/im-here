@@ -329,7 +329,7 @@ enum Sky: Hashable, Sendable {
         )
     }
 
-    private static func rgb(_ hex: UInt32) -> Color {
+    static func rgb(_ hex: UInt32) -> Color {
         let c = rgbComponents(hex)
         return Color(red: c.red, green: c.green, blue: c.blue)
     }

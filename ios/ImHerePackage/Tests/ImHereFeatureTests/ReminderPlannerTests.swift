@@ -30,6 +30,7 @@ private func makeData(
     data.overtimeDays = overtime
     data.workStartHour = 9
     data.workStartMinute = 0
+    data.reminderRepeats = 0
     return data
 }
 
@@ -143,6 +144,8 @@ struct ReminderPlannerTests {
     @Test func checkoutReminderOffGivesNoCheckoutReminder() {
         var data = makeData(checkins: ["2026-12-09"])
         data.checkoutRemindersOn = false
+        data.reminderRepeats = 3
+        data.alarmRemindersOn = true
 
         let result = plan(data, now: date(2026, 12, 9, 10, 0))
         #expect(!result.contains { $0.id.hasPrefix("imhere.reminder.out.") })
@@ -156,13 +159,19 @@ struct ReminderPlannerTests {
         #expect(!result.contains { $0.id.hasPrefix("imhere.reminder.out.") })
     }
 
-    @Test func checkoutReminderSkippedWhenAlreadyCheckedOutToday() {
+    @Test func checkOutCancelsRemainingRepeats() {
         var data = makeData(checkins: ["2026-12-09"])
-        data.checkins["2026-12-09"]?.checkOut = CheckOut(time: date(2026, 12, 9, 16, 30))
+        data.remindersOn = false
         data.checkoutRemindersOn = true
+        data.reminderRepeats = 3
+        data.alarmRemindersOn = true
+        let now = date(2026, 12, 9, 18, 15)
+        let remaining = plan(data, now: now)
+        #expect(remaining.map(\.id) == ["imhere.reminder.out.2026-12-09.2", "imhere.reminder.out.2026-12-09.3"])
+        #expect(remaining.map(\.usesAlarm) == [true, true])
 
-        let result = plan(data, now: date(2026, 12, 9, 17, 0))
-        #expect(!result.contains { $0.id.hasPrefix("imhere.reminder.out.") })
+        data.checkins["2026-12-09"]?.checkOut = CheckOut(time: now)
+        #expect(plan(data, now: now).isEmpty)
     }
 
     @Test func checkoutReminderSkippedAfterWorkEnd() {
@@ -185,6 +194,36 @@ struct ReminderPlannerTests {
         #expect(result.first?.id == "imhere.reminder.out.2026-12-09")
         #expect(result.first?.fireDate == date(2026, 12, 9, 18, 0))
     }
+
+    @Test func repeatsFollowTheFirstReminderUntilCheckIn() {
+        var data = makeData()
+        data.reminderRepeats = 2
+        data.reminderRepeatMinutes = 10
+        let reminders = plan(data, now: date(2026, 12, 9, 8), days: 1)
+        #expect(reminders.map(\.id) == ["imhere.reminder.2026-12-09", "imhere.reminder.2026-12-09.1", "imhere.reminder.2026-12-09.2"])
+        #expect(reminders.map(\.fireDate) == [date(2026, 12, 9, 9), date(2026, 12, 9, 9, 10), date(2026, 12, 9, 9, 20)])
+    }
+
+    @Test func openingAfterStartStillKeepsLaterRepeats() {
+        var data = makeData()
+        data.reminderRepeats = 2
+        let reminders = plan(data, now: date(2026, 12, 9, 9, 5), days: 1)
+        #expect(reminders.map(\.fireDate) == [date(2026, 12, 9, 9, 10), date(2026, 12, 9, 9, 20)])
+    }
+
+    @Test func checkInCancelsRepeats() {
+        var data = makeData(checkins: ["2026-12-09"])
+        data.reminderRepeats = 3
+        #expect(plan(data, now: date(2026, 12, 9, 8), days: 1).isEmpty)
+    }
+
+    @Test func fullFortnightStaysUnderTheNotificationLimit() {
+        var data = makeData()
+        data.reminderRepeats = 99
+        data.workDays = Set(1...7)
+        data.checkoutRemindersOn = true
+        #expect(plan(data, now: date(2026, 12, 9, 0)).count <= 63)
+    }
 }
 
 @Suite("SimulatorSelfie")
@@ -204,5 +243,24 @@ struct SimulatorSelfieTests {
         #expect(inData != nil)
         #expect(outData != nil)
         #expect(inData != outData)
+    }
+
+    @Test(arguments: [1, 2, 3, 4, 5], [false, true])
+    func gradientCoversEveryCorner(day: Int, isCheckOut: Bool) throws {
+        let date = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: day)))
+        let image = try #require(SimulatorSelfie.make(at: date, isCheckOut: isCheckOut).cgImage)
+        let pixel = try #require(CGContext(
+            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        let channels = try #require(pixel.data).assumingMemoryBound(to: UInt8.self)
+
+        for x in [0, image.width - 1] {
+            for y in [0, image.height - 1] {
+                let corner = try #require(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
+                pixel.draw(corner, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+                #expect(max(channels[0], channels[1], channels[2]) > 16, "Black corner at (\(x), \(y))")
+            }
+        }
     }
 }

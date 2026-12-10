@@ -50,6 +50,7 @@ struct HistorySummary: Equatable, Sendable {
     let month: Int
     let presentDays: Int
     let requiredDays: Int
+    let completeDays: Int
     let averageArrivalHour: Int?
     let averageArrivalMinute: Int?
     let averageWorkedMinutes: Int?
@@ -95,6 +96,11 @@ enum HistoryPlan {
         let attendance = StreakRules.monthAttendance(data, monthOf: todayStart, today: todayStart, calendar: calendar)
         let averageArrival = StreakRules.averageArrival(data, inMonthOf: todayStart, calendar: calendar)
         let averageWorked = StreakRules.averageWorkedMinutes(data, inMonthOf: todayStart, calendar: calendar)
+        let monthStart = calendar.dateInterval(of: .month, for: todayStart)?.start ?? todayStart
+        let completeDays = data.checkins.count { key, checkIn in
+            guard checkIn.checkOut?.photoFile != nil, let day = calendar.date(for: key) else { return false }
+            return monthStart <= day && day <= todayStart && StreakRules.isDue(data, day: day, calendar: calendar)
+        }
 
         let earlyAverageMinutes: Int? = {
             guard let averageArrival else { return nil }
@@ -108,6 +114,7 @@ enum HistoryPlan {
             month: month,
             presentDays: attendance.present,
             requiredDays: attendance.required,
+            completeDays: completeDays,
             averageArrivalHour: averageArrival?.hour,
             averageArrivalMinute: averageArrival?.minute,
             averageWorkedMinutes: averageWorked,

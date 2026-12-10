@@ -1,0 +1,189 @@
+package io.github.duong6003.imhere
+
+import android.graphics.Bitmap
+import android.graphics.Matrix
+import android.util.Log
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.core.UseCaseGroup
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Observer
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.time.Instant
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.delay
+
+internal data class Selfie(val bitmap: Bitmap, val time: Instant)
+
+internal enum class CameraStatus { loading, ready, noCamera, restricted, unavailable }
+
+@Composable
+internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    val report by rememberUpdatedState(onStatus)
+    val view = remember(context) {
+        PreviewView(context).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            scaleType = PreviewView.ScaleType.FILL_CENTER
+        }
+    }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    var camera by remember { mutableStateOf<Camera?>(null) }
+    var focus by remember { mutableStateOf<Offset?>(null) }
+
+    Box(Modifier.fillMaxSize()) {
+        AndroidView({ view }, Modifier.fillMaxSize().onSizeChanged { size = it })
+        Canvas(
+            Modifier.fillMaxSize()
+                .semantics { contentDescription = "Khung ngắm camera trước" }
+                .pointerInput(view, camera) {
+                    detectTapGestures { position ->
+                        camera?.let {
+                            val point = view.meteringPointFactory.createPoint(position.x, position.y)
+                            it.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
+                            focus = position
+                        }
+                    }
+                },
+        ) {
+            focus?.let { drawCircle(Color.White, 28.dp.toPx(), it, style = Stroke(2.dp.toPx())) }
+        }
+    }
+
+    LaunchedEffect(focus) {
+        if (focus != null) {
+            delay(900)
+            focus = null
+        }
+    }
+
+    if (size.width > 0 && size.height > 0) {
+        DisposableEffect(view, owner, size) {
+            val executor = ContextCompat.getMainExecutor(context)
+            val future = ProcessCameraProvider.getInstance(context)
+            val preview = Preview.Builder().build()
+            val capture = ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build()
+            var provider: ProcessCameraProvider? = null
+            var boundCamera: Camera? = null
+            var disposed = false
+            fun updateStatus() {
+                val error = boundCamera?.cameraInfo?.cameraState?.value?.error
+                when {
+                    error?.code == CameraState.ERROR_CAMERA_DISABLED -> report(CameraStatus.restricted, null)
+                    error != null -> report(CameraStatus.unavailable, null)
+                    view.previewStreamState.value == PreviewView.StreamState.STREAMING -> report(CameraStatus.ready, capture)
+                    else -> report(CameraStatus.loading, null)
+                }
+            }
+            val streamObserver = Observer<PreviewView.StreamState> { updateStatus() }
+            val stateObserver = Observer<CameraState> { updateStatus() }
+
+            future.addListener({
+                if (disposed) return@addListener
+                try {
+                    val current = future.get()
+                    provider = current
+                    val selector = CameraSelector.DEFAULT_FRONT_CAMERA
+                    if (!current.hasCamera(selector)) {
+                        report(CameraStatus.noCamera, null)
+                        return@addListener
+                    }
+                    val viewport = checkNotNull(view.viewPort)
+                    capture.targetRotation = view.display.rotation
+                    preview.surfaceProvider = view.surfaceProvider
+                    val group = UseCaseGroup.Builder().setViewPort(viewport)
+                        .addUseCase(preview).addUseCase(capture).build()
+                    val bound = current.bindToLifecycle(owner, selector, group)
+                    boundCamera = bound
+                    camera = bound
+                    bound.cameraInfo.cameraState.observe(owner, stateObserver)
+                    view.previewStreamState.observe(owner, streamObserver)
+                } catch (error: Exception) {
+                    Log.w("SelfieCamera", "Could not start front camera", error)
+                    report(CameraStatus.unavailable, null)
+                }
+            }, executor)
+
+            onDispose {
+                disposed = true
+                view.previewStreamState.removeObserver(streamObserver)
+                boundCamera?.cameraInfo?.cameraState?.removeObserver(stateObserver)
+                provider?.unbind(preview, capture)
+                camera = null
+            }
+        }
+    }
+}
+
+internal fun ImageCapture.takeSelfie(onResult: (Result<Selfie>) -> Unit) {
+    val time = Instant.now()
+    takePicture(Dispatchers.IO.asExecutor(), object : ImageCapture.OnImageCapturedCallback() {
+        override fun onCaptureSuccess(image: ImageProxy) {
+            val result = runCatching { image.use { Selfie(it.toPortrait(), time) } }
+            onResult(result)
+        }
+
+        override fun onError(exception: ImageCaptureException) {
+            onResult(Result.failure(exception))
+        }
+    })
+}
+
+private fun ImageProxy.toPortrait(): Bitmap {
+    val rotation = imageInfo.rotationDegrees
+    val sideways = rotation == 90 || rotation == 270
+    val crop = cropRect
+    val widthUnit = if (sideways) 10 else 7
+    val heightUnit = if (sideways) 7 else 10
+    val units = minOf(crop.width() / widthUnit, crop.height() / heightUnit)
+    check(units > 0)
+    val width = units * widthUnit
+    val height = units * heightUnit
+    val scale = minOf(1f, 160f / units)
+    val transform = Matrix().apply {
+        postRotate(rotation.toFloat())
+        postScale(-scale, scale)
+    }
+    val source = toBitmap()
+    return try {
+        val left = crop.left + (crop.width() - width) / 2
+        val top = crop.top + (crop.height() - height) / 2
+        Bitmap.createBitmap(source, left, top, width, height, transform, true)
+    } finally {
+        source.recycle()
+    }
+}

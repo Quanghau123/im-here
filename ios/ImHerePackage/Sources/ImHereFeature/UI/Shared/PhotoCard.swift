@@ -156,13 +156,13 @@ struct PhotoCard: View {
     }
 
     private var accessibilityLabel: String {
+        let date = store.calendar.date(for: dayKey).map { DayText.long($0, calendar: store.calendar) } ?? label
         let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
         let videoSuffix = hasVideo ? ", video" : ""
-        if let checkOut = checkIn.checkOut {
+        if let checkOut = checkIn.checkOut, hasCheckOutPhoto {
             let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
-            let photoSuffix = checkOut.photoFile != nil ? ", 2 ảnh" : ""
-            return "\(label), vào \(inClock), ra \(outClock)\(photoSuffix)\(videoSuffix)"
+            return "\(date), vào \(inClock), ra \(outClock), 2 ảnh\(videoSuffix)"
         }
-        return "\(label), vào \(inClock), chưa có giờ ra\(videoSuffix)"
+        return "\(date), vào \(inClock), chưa chụp ra về\(videoSuffix)"
     }
 }

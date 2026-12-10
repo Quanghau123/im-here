@@ -1,9 +1,9 @@
 import AVFoundation
 import UIKit
 
-/// Xuất video ngắn không tiếng (.mp4 H.264, tối đa 3 giây) và cắt khung ảnh đại diện ở ~0.5 giây.
+/// Xuất video ngắn không tiếng (.mp4 H.264, tối đa 5 giây) và cắt khung ảnh đại diện ở ~0.5 giây.
 enum VideoProcessor {
-    static let maxDurationSeconds: Double = 3.0
+    static let maxDurationSeconds: Double = 5.0
     static let thumbnailTargetSeconds: Double = 0.5
 
     static let standardPreset = AVAssetExportPreset1280x720
@@ -14,10 +14,10 @@ enum VideoProcessor {
         let thumbnail: UIImage
     }
 
-    /// Xuất lại video thành `.mp4` H.264 không có track âm thanh, cắt tối đa 3 giây,
+    /// Xuất lại video thành `.mp4` H.264 không có track âm thanh, cắt tối đa 5 giây,
     /// đồng thời trích ảnh đại diện ở ~0.5s (tự xoay theo `preferredTransform`).
     /// Chạy ngoài main thread; lỗi thì tự dọn file tạm và ném `AttendanceStoreError.videoExportFailed`.
-    static func export(sourceURL: URL, compact: Bool) async throws -> ExportedVideo {
+    static func export(sourceURL: URL, compact: Bool, cropToSelfie: Bool = false) async throws -> ExportedVideo {
         let tempURL = FileManager.default.temporaryDirectory
             .appending(path: "imhere-export-\(UUID().uuidString).mp4", directoryHint: .notDirectory)
 
@@ -51,9 +51,28 @@ enum VideoProcessor {
             try compositionTrack.insertTimeRange(timeRange, of: sourceVideoTrack, at: .zero)
             compositionTrack.preferredTransform = preferredTransform
 
-            let preset = compact ? compactPreset : standardPreset
+            let preset = cropToSelfie ? AVAssetExportPresetHighestQuality : (compact ? compactPreset : standardPreset)
             guard let session = AVAssetExportSession(asset: composition, presetName: preset) else {
                 throw AttendanceStoreError.videoExportFailed
+            }
+            if cropToSelfie {
+                let sourceSize = try await sourceVideoTrack.load(.naturalSize)
+                let bounds = CGRect(origin: .zero, size: sourceSize).applying(preferredTransform)
+                let outputSize = SelfieFraming.outputSize(fitting: bounds.size, maxHeight: compact ? 640 : 1020)
+                guard outputSize.width > 0, outputSize.height > 0 else {
+                    throw AttendanceStoreError.videoExportFailed
+                }
+                let transform = preferredTransform.concatenating(SelfieFraming.aspectFill(from: bounds, to: outputSize))
+                let frameRate = try await sourceVideoTrack.load(.nominalFrameRate)
+                let framesPerSecond = frameRate.isFinite && frameRate > 0 ? min(120, max(1, frameRate.rounded())) : 30
+                let frameDuration = CMTime(value: 1, timescale: Int32(framesPerSecond))
+                session.videoComposition = selfieComposition(
+                    track: compositionTrack,
+                    transform: transform,
+                    size: outputSize,
+                    timeRange: timeRange,
+                    frameDuration: frameDuration
+                )
             }
             session.shouldOptimizeForNetworkUse = true
             try await session.export(to: tempURL, as: .mp4)
@@ -69,7 +88,50 @@ enum VideoProcessor {
         }
     }
 
-    private static func generateThumbnail(from videoURL: URL) async throws -> UIImage {
+    private static func selfieComposition(
+        track: AVCompositionTrack,
+        transform: CGAffineTransform,
+        size: CGSize,
+        timeRange: CMTimeRange,
+        frameDuration: CMTime
+    ) -> AVVideoComposition {
+        if #available(iOS 26.0, *) {
+            var layer = AVVideoCompositionLayerInstruction.Configuration(assetTrack: track)
+            layer.setTransform(transform, at: .zero)
+            let instruction = AVVideoCompositionInstruction(configuration: .init(
+                layerInstructions: [AVVideoCompositionLayerInstruction(configuration: layer)],
+                timeRange: timeRange
+            ))
+            return AVVideoComposition(configuration: .init(
+                frameDuration: frameDuration, instructions: [instruction], renderSize: size
+            ))
+        }
+        return legacySelfieComposition(
+            track: track, transform: transform, size: size, timeRange: timeRange, frameDuration: frameDuration
+        )
+    }
+
+    @available(iOS, deprecated: 26.0)
+    private static func legacySelfieComposition(
+        track: AVCompositionTrack,
+        transform: CGAffineTransform,
+        size: CGSize,
+        timeRange: CMTimeRange,
+        frameDuration: CMTime
+    ) -> AVVideoComposition {
+        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: track)
+        layer.setTransform(transform, at: .zero)
+        let instruction = AVMutableVideoCompositionInstruction()
+        instruction.timeRange = timeRange
+        instruction.layerInstructions = [layer]
+        let crop = AVMutableVideoComposition()
+        crop.instructions = [instruction]
+        crop.renderSize = size
+        crop.frameDuration = frameDuration
+        return crop
+    }
+
+    static func generateThumbnail(from videoURL: URL) async throws -> UIImage {
         let asset = AVURLAsset(url: videoURL)
         let duration = try await asset.load(.duration)
         let seconds = CMTimeGetSeconds(duration)

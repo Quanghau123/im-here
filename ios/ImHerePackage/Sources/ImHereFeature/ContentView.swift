@@ -9,12 +9,15 @@ public struct ContentView: View {
     /// Tăng mỗi lần mở app từ widget để màn Hôm nay mở camera.
     @State private var captureRequest = 0
     @AppStorage("skyMode") private var skyMode = Sky.Mode.auto
+    @AppStorage(Companion.storageKey) private var companion = Companion.dom
+    @AppStorage(SharedStorage.dismissedCareKey) private var dismissedCareDays = ""
     @Environment(\.scenePhase) private var scenePhase
 
     private let reminderService = ReminderService()
     private let clock: AppClock
     private let isDemo: Bool
     private let useDemoVideo: Bool
+    private let settingsDefaults: UserDefaults
 
     public init() {
         #if DEBUG
@@ -24,16 +27,18 @@ public struct ContentView: View {
             : nil
         let initialTab = defaults.integer(forKey: "tab")
         let useDemo = defaults.bool(forKey: "demoData")
+        let demoDefaults = useDemo ? UserDefaults(suiteName: "io.github.duong6003.imhere.demo") : nil
         let useDemoVideo = useDemo && defaults.bool(forKey: "demoVideo")
         let demoToday = DemoData.TodayMode(argument: defaults.string(forKey: "demoToday"))
         let appClock = AppClock(hourOverride: hourOverride)
         let initialNow = appClock.now(calendar: .current)
         let attendanceStore = useDemo
-            ? DemoData.makeStore(now: initialNow, todayMode: demoToday)
+            ? DemoData.makeStore(now: initialNow, todayMode: demoToday, backupDefaults: demoDefaults)
             : AttendanceStore()
         #else
         let initialTab = 0
         let useDemo = false
+        let demoDefaults: UserDefaults? = nil
         let useDemoVideo = false
         let appClock = AppClock(hourOverride: nil)
         let initialNow = appClock.now(calendar: .current)
@@ -44,6 +49,10 @@ public struct ContentView: View {
         self.clock = appClock
         self.isDemo = useDemo
         self.useDemoVideo = useDemoVideo
+        settingsDefaults = demoDefaults ?? .standard
+        _skyMode = AppStorage(wrappedValue: .auto, "skyMode", store: settingsDefaults)
+        _companion = AppStorage(wrappedValue: .dom, Companion.storageKey, store: settingsDefaults)
+        _dismissedCareDays = AppStorage(wrappedValue: "", SharedStorage.dismissedCareKey, store: settingsDefaults)
         _tab = State(initialValue: initialTab)
         _store = State(initialValue: attendanceStore)
         _autoSky = State(initialValue: Sky.forHour(calendar.component(.hour, from: initialNow)))
@@ -87,6 +96,7 @@ public struct ContentView: View {
                 SettingsView(onEnableReminders: requestNotificationsAndReschedule)
             }
         }
+        .defaultAppStorage(settingsDefaults)
         .environment(store)
         .environment(\.sky, sky)
         .environment(\.todayStart, todayStart)
@@ -116,9 +126,27 @@ public struct ContentView: View {
             }
         }
         .onOpenURL { url in
-            guard url == TodayWidget.captureURL else { return }
+            guard url == TodayWidget.captureURL || url == TodayWidget.todayURL else { return }
             tab = 0
-            captureRequest += 1
+            if url == TodayWidget.captureURL { captureRequest += 1 }
+        }
+        .onChange(of: todayStart, initial: true) {
+            let recent = CarePrompt.recentDismissedKeys(in: dismissedCareDays, today: todayStart, calendar: store.calendar)
+            let value = recent.joined(separator: ",")
+            if value != dismissedCareDays { dismissedCareDays = value }
+        }
+        .onChange(of: [companion.rawValue, skyMode.rawValue, dismissedCareDays], initial: true) {
+            guard !isDemo, let defaults = SharedStorage.defaults else { return }
+            let preferences = [
+                Companion.storageKey: companion.rawValue,
+                "skyMode": skyMode.rawValue,
+                SharedStorage.dismissedCareKey: dismissedCareDays,
+            ]
+            guard preferences.contains(where: { defaults.string(forKey: $0.key) != $0.value }) else { return }
+            for (key, value) in preferences {
+                defaults.set(value, forKey: key)
+            }
+            WidgetCenter.shared.reloadTimelines(ofKind: TodayWidget.kind)
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }

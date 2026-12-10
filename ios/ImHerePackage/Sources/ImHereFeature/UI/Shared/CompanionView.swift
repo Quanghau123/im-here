@@ -5,6 +5,9 @@ enum Companion: String, CaseIterable, Identifiable, Sendable {
     case off
     case dom
     case cloud
+    case sparrow
+    case cat
+    case panda
 
     static let storageKey = "companion"
 
@@ -15,6 +18,9 @@ enum Companion: String, CaseIterable, Identifiable, Sendable {
         case .off: "Không có"
         case .dom: "Đốm"
         case .cloud: "Mây"
+        case .sparrow: "Sẻ"
+        case .cat: "Miu"
+        case .panda: "Gấu Ú"
         }
     }
 
@@ -83,6 +89,7 @@ struct CompanionView: View {
     var hopTrigger: Int = 0
     /// Ép một linh vật cụ thể (ô xem trước trong Cài đặt); mặc định theo lựa chọn đã lưu.
     var kind: Companion?
+    var isStatic = false
 
     private var isCloud: Bool { (kind ?? storedKind) == .cloud }
     private var bodyShape: AnyShape { isCloud ? AnyShape(CloudBodyShape()) : AnyShape(CompanionBodyShape()) }
@@ -104,16 +111,29 @@ struct CompanionView: View {
     }
 
     private var shouldBlink: Bool {
-        !reduceMotion && (mood == .waiting || mood == .happy)
+        !isStatic && !reduceMotion && (mood == .waiting || mood == .happy)
     }
 
     var body: some View {
         let width = size
         let height = size * (60.0 / 64.0)
 
+        Group {
+            if isStatic || reduceMotion {
+                characterBody(width: width, height: height)
+            } else {
+                hoppingCharacter(width: width, height: height)
+            }
+        }
+        .frame(width: width, height: height)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func hoppingCharacter(width: CGFloat, height: CGFloat) -> some View {
         ZStack {
             characterBody(width: width, height: height)
-                .keyframeAnimator(initialValue: HopValues(), trigger: reduceMotion ? 0 : hopTrigger) { content, val in
+                .keyframeAnimator(initialValue: HopValues(), trigger: hopTrigger) { content, val in
                     content
                         .scaleEffect(x: val.scaleX, y: val.scaleY, anchor: .bottom)
                         .offset(y: val.offsetY)
@@ -135,23 +155,43 @@ struct CompanionView: View {
                     }
                 }
 
-            if !reduceMotion && hopTrigger > 0 {
+            if hopTrigger > 0 {
                 CompanionHopSparks(trigger: hopTrigger)
                     .frame(width: width * 1.4, height: height)
                     .offset(y: -height * 0.48)
             }
         }
-        .frame(width: width, height: height)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
     @ViewBuilder
     private func characterBody(width: CGFloat, height: CGFloat) -> some View {
+        let selected = kind ?? storedKind
+        switch selected {
+        case .off:
+            EmptyView()
+        case .dom, .cloud:
+            originalCharacter(width: width, height: height)
+        case .sparrow, .cat, .panda:
+            let artwork = CompanionArtwork(kind: selected, sky: sky, mood: mood, hasCrown: hasCrown, isPerched: isPerched)
+            ZStack {
+                Canvas { context, size in
+                    artwork.draw(in: context, size: size)
+                }
+                blinkingEyes(
+                    Canvas { context, size in artwork.drawEyes(in: context, size: size) },
+                    anchor: UnitPoint(x: 0.5, y: 31.5 / 60)
+                )
+            }
+            .frame(width: width, height: height)
+            .rotationEffect(.degrees(artwork.tilt), anchor: UnitPoint(x: 0.5, y: 35.0 / 60))
+        }
+    }
+
+    private func originalCharacter(width: CGFloat, height: CGFloat) -> some View {
         let sx = width / 64.0
         let sy = height / 60.0
 
-        ZStack {
+        return ZStack {
             // Điểm nhấn trên đỉnh đầu: vương miện (tháng trọn vẹn) / trăng nhỏ (đêm) / hạt nắng (ngày)
             if hasCrown {
                 CompanionCrownShape()
@@ -256,20 +296,24 @@ struct CompanionView: View {
                     .position(x: 40.9 * sx, y: 29.2 * sy)
             }
 
-            if shouldBlink {
-                openEyes
-                    .phaseAnimator(BlinkPhase.allCases) { content, phase in
-                        content.scaleEffect(x: 1, y: phase.eyeScaleY, anchor: .center)
-                    } animation: { phase in
-                        switch phase {
-                        case .openHold: .easeOut(duration: Motion.companionBlinkOpen)
-                        case .openPreBlink: .linear(duration: Motion.companionBlinkWait)
-                        case .closed: .easeIn(duration: Motion.companionBlinkClose)
-                        }
-                    }
-            } else {
-                openEyes
+            blinkingEyes(openEyes)
+        }
+    }
+
+    @ViewBuilder
+    private func blinkingEyes(_ eyes: some View, anchor: UnitPoint = .center) -> some View {
+        if shouldBlink {
+            eyes.phaseAnimator(BlinkPhase.allCases) { content, phase in
+                content.scaleEffect(x: 1, y: phase.eyeScaleY, anchor: anchor)
+            } animation: { phase in
+                switch phase {
+                case .openHold: .easeOut(duration: Motion.companionBlinkOpen)
+                case .openPreBlink: .linear(duration: Motion.companionBlinkWait)
+                case .closed: .easeIn(duration: Motion.companionBlinkClose)
+                }
             }
+        } else {
+            eyes
         }
     }
 
@@ -374,7 +418,7 @@ private struct CloudBodyShape: Shape {
     }
 }
 
-private struct CompanionCrownShape: Shape {
+struct CompanionCrownShape: Shape {
     func path(in rect: CGRect) -> Path {
         let sx = rect.width / 64.0
         let sy = rect.height / 60.0

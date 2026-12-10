@@ -136,7 +136,7 @@ Tiêu đề `"Cài đặt"` bên trái + pill kính trạng thái bầu trời b
 - Streak: đi lùi từ hôm nay; có mặt +1; ngày nghỉ / không phải ngày làm bỏ qua; hôm nay chưa có mặt chưa đứt; ngày phải làm mà vắng → dừng; tăng ca đã đánh dấu mà vắng → đứt; có mặt ngày không phải ngày làm tự tính.
 - Lưu: JSON `Codable` trong Application Support; ảnh JPEG (chất lượng 0.8, cạnh dài 1600) ở `Documents/checkins/yyyy-MM-dd.jpg`. Lưới lịch sử dùng ảnh thu nhỏ cache trong bộ nhớ.
 - Nhắc: `UNUserNotificationCenter`, đặt lại 14 ngày tới mỗi lần dữ liệu đổi; chỉ ngày phải làm, chưa có mặt, sau thời điểm hiện tại. Nội dung: "Streak 12 ngày đang chờ bạn đó."
-- Camera: `UIImagePickerController` camera trước. **Simulator không có camera** → `#if targetEnvironment(simulator)` dùng ảnh giả tạo bằng code.
+- Camera trước với màn chụp riêng dùng `AVFoundation`. **Simulator không có camera** → bản Debug dùng ảnh và video mô phỏng.
 - Test (Swift Testing): toàn bộ ca của `src/streak.test.ts` + sớm/muộn + chọn khung trời theo giờ.
 
 ## 6. Accessibility
@@ -191,7 +191,8 @@ Duyệt ngày 2026-12-10. Làm sau đợt audit UI/UX.
 - Lịch sử thêm số "giờ làm trung bình" tháng này.
 
 ## 11. Video ngắn khi có mặt / ra về
-- **Quay:** ngay trong camera hệ thống (`UIImagePickerController` camera trước) cho gạt Ảnh/Video, cắt tối đa **3 giây**, xuất lại `.mp4` H.264 **không tiếng** (từ chối micro vẫn quay được). Chế độ "Lưu ảnh nhẹ" dùng cỡ 640×480 thay vì 1280×720.
+- **Chụp và quay.** Màn chụp riêng dùng camera trước qua `AVFoundation`. Chạm nút chụp để chụp ảnh, giữ để quay video tối đa **5 giây**, thả để dừng sớm. Trong lúc quay, bộ đếm hiển thị thời gian đã quay trên `0:05`. Video xuất `.mp4` H.264 **không tiếng** với khung dọc 7:10. Chiều cao tối đa là 1020 px, hoặc 640 px khi bật "Lưu ảnh nhẹ".
+- **Xem lại.** Chọn "Chụp lại" để trở về màn chụp, hoặc "Dùng ảnh" / "Dùng video" để lưu cho lượt có mặt hoặc ra về.
 - **Ảnh đại diện & lưu trữ:** luôn trích khung hình ~0,5 giây (`AVAssetImageGenerator` với `appliesPreferredTrackTransform`) và lưu qua đúng đường ảnh hiện có (`<key>.jpg` / `<key>-out.jpg`), cạnh file `<key>.mp4` / `<key>-out.mp4` (`videoFile: String?`). Nhờ vậy lưới Lịch sử, cuộn phim, cache ảnh, streak giữ nguyên. Chụp lại bằng ảnh xoá video cũ; "Tự xoá ảnh cũ" xoá cả video.
 - **Hiển thị & phát:** ô Lịch sử và thẻ cuộn phim có icon `play.fill` nhỏ ở góc trên nền scrim (`accessibilityHidden`, nhãn VoiceOver thêm "video"). Ở Xem lớn (`DayDetail`), thẻ đang trên cùng tự phát **lặp, tắt tiếng** đè lên ảnh đại diện và dừng khi lật thẻ hoặc đóng màn. **Reduce Motion:** không tự phát, hiện nút phát ≥ 44pt để phát một lần.
 

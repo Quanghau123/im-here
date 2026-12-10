@@ -5,6 +5,7 @@ import SwiftUI
 /// Mọi state hoạt ảnh và power monitor nằm cục bộ trong `SkyBackground` để giữ P2-23 (TabView không vẽ lại theo nhịp).
 struct SkyBackground: View {
     var showsCelestialShowcase: Bool = false
+    var paused: Bool = false
 
     @Environment(AttendanceStore.self) private var store
     @Environment(\.clock) private var clock
@@ -16,7 +17,7 @@ struct SkyBackground: View {
     @State private var powerMonitor = AmbientPowerMonitor()
 
     private var isPaused: Bool {
-        SkyAtmosphere.isPaused(
+        paused || SkyAtmosphere.isPaused(
             reduceMotion: reduceMotion,
             isLowPower: powerMonitor.isLowPowerModeEnabled,
             isSceneActive: scenePhase == .active

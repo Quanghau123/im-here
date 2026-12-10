@@ -244,7 +244,7 @@ final class AttendanceStoreTests {
             try store.checkOut(photo: makeImage(width: 200, height: 100), at: date(2026, 12, 9, 8, 0))
         }
         #expect(throws: AttendanceStoreError.checkOutBeforeCheckIn) {
-            try store.checkOut(photo: nil, at: wed)
+            try store.checkOut(photo: makeImage(width: 100, height: 100), at: wed)
         }
         #expect(store.data.checkins["2026-12-09"]?.checkOut == nil)
     }
@@ -287,44 +287,16 @@ final class AttendanceStoreTests {
         #expect(checkIn.checkOut == CheckOut(time: outTime, photoFile: "2026-12-09-out.jpg"))
     }
 
-    @Test func setCheckOutTimeWithoutPhotoAndPreservingExistingPhoto() throws {
-        let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
-        try store.checkIn(photo: makeImage(width: 200, height: 100), at: wed)
-
-        // Thêm giờ ra không ảnh cho ngày quên.
-        let firstOut = date(2026, 12, 9, 17, 30)
-        try store.setCheckOutTime(firstOut, for: "2026-12-09")
-        #expect(store.data.checkins["2026-12-09"]?.checkOut == CheckOut(time: firstOut, photoFile: nil))
-        #expect(store.checkOutPhotoURL(for: "2026-12-09") == nil)
-
-        // Lỗi khi chưa vào hoặc giờ ra trước/bằng giờ vào.
-        #expect(throws: AttendanceStoreError.notCheckedIn) {
-            try store.setCheckOutTime(date(2026, 12, 8, 17, 0), for: "2026-12-08")
-        }
-        #expect(throws: AttendanceStoreError.checkOutBeforeCheckIn) {
-            try store.setCheckOutTime(date(2026, 12, 9, 8, 37), for: "2026-12-09")
-        }
-
-        // Đã có ảnh ra → sửa giờ vẫn giữ nguyên ảnh ra.
-        try store.checkOut(photo: makeImage(width: 300, height: 200), at: date(2026, 12, 9, 17, 45))
-        let editedOut = date(2026, 12, 9, 18, 20)
-        try store.setCheckOutTime(editedOut, for: "2026-12-09")
-        #expect(store.data.checkins["2026-12-09"]?.checkOut == CheckOut(time: editedOut, photoFile: "2026-12-09-out.jpg"))
-        #expect(store.checkOutPhotoURL(for: "2026-12-09")?.lastPathComponent == "2026-12-09-out.jpg")
-    }
-
     @Test func workEndAndCheckoutSettingsClampPersistAndSkipNoOp() throws {
         let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
-        try store.checkIn(photo: makeImage(width: 100, height: 100), at: wed)
+        let photo = makeImage(width: 100, height: 100)
+        try store.checkIn(photo: photo, at: wed)
         let outTime = date(2026, 12, 9, 17, 30)
-        try store.setCheckOutTime(outTime, for: "2026-12-09")
-
+        try store.checkOut(photo: photo, at: outTime)
         var changeCount = 0
         store.onChange = { _ in changeCount += 1 }
 
         // Không đổi → không gọi onChange.
-        try store.setCheckOutTime(outTime, for: "2026-12-09")
-        try store.checkOut(photo: nil, at: outTime)
         store.setWorkEnd(hour: 18, minute: 0)
         store.setCheckoutRemindersOn(false)
         #expect(changeCount == 0)
@@ -344,7 +316,7 @@ final class AttendanceStoreTests {
         #expect(reloaded.data.workEndHour == 0)
         #expect(reloaded.data.workEndMinute == 59)
         #expect(reloaded.data.checkoutRemindersOn == true)
-        #expect(reloaded.data.checkins["2026-12-09"]?.checkOut == CheckOut(time: outTime, photoFile: nil))
+        #expect(reloaded.data.checkins["2026-12-09"]?.checkOut == CheckOut(time: outTime, photoFile: "2026-12-09-out.jpg"))
     }
 
     // MARK: - Dọn ảnh cũ & ảnh nhẹ
@@ -393,14 +365,14 @@ final class AttendanceStoreTests {
         #expect(reloaded.data.photoRetentionDays == 90)
     }
 
-    // MARK: - Video ngắn (≤ 3s, không tiếng, ảnh đại diện, dọn cũ)
+    // MARK: - Video ngắn (≤ 5 giây, không tiếng, ảnh đại diện, dọn cũ)
 
-    @Test func checkInAndCheckOutVideoStripAudioTrimToThreeSecondsAndSavePoster() async throws {
-        // Clip nguồn dài 4.5s có cả track âm thanh để kiểm tra cắt ≤ 3.05s và bỏ hoàn toàn tiếng.
+    @Test func checkInAndCheckOutVideoStripAudioTrimToFiveSecondsAndSavePoster() async throws {
+        // Clip nguồn dài hơn 5 giây và có tiếng để kiểm tra cả hai bước xuất video.
         let sourceURL = rootURL.appending(path: "source-in.mov", directoryHint: .notDirectory)
         try await SimulatorVideo.makeClip(
             to: sourceURL,
-            durationSeconds: 4.5,
+            durationSeconds: 6.5,
             size: CGSize(width: 720, height: 960),
             fps: 24,
             palette: SimulatorVideo.warmMorning,
@@ -431,12 +403,11 @@ final class AttendanceStoreTests {
         let exportedAudioTracks = try await exportedAsset.loadTracks(withMediaType: .audio)
         #expect(!exportedVideoTracks.isEmpty)
         #expect(exportedAudioTracks.isEmpty)
-        #expect(exportedDuration > 0 && exportedDuration <= 3.05)
+        #expect(abs(exportedDuration - 5.0) <= 0.05)
 
         // Quay video ra về.
         let outTime = date(2026, 12, 9, 17, 45)
-        let outPoster = try await store.checkOut(video: sourceURL, at: outTime)
-        #expect(outPoster != nil)
+        try await store.checkOut(video: sourceURL, at: outTime)
         let outVideoURL = try #require(store.videoURL(for: "2026-12-09", kind: .checkOut))
         #expect(outVideoURL.lastPathComponent == "2026-12-09-out.mp4")
         #expect(store.data.checkins["2026-12-09"]?.checkOut == CheckOut(
@@ -444,11 +415,6 @@ final class AttendanceStoreTests {
             photoFile: "2026-12-09-out.jpg",
             videoFile: "2026-12-09-out.mp4"
         ))
-
-        // Sửa giờ ra giữ nguyên videoFile.
-        let editedOut = date(2026, 12, 9, 18, 10)
-        try store.setCheckOutTime(editedOut, for: "2026-12-09")
-        #expect(store.data.checkins["2026-12-09"]?.checkOut?.videoFile == "2026-12-09-out.mp4")
 
         // Đọc lại từ JSON giữ đầy đủ videoFile.
         let reloaded = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
@@ -461,7 +427,6 @@ final class AttendanceStoreTests {
         let sourceURL = rootURL.appending(path: "source-hd.mp4", directoryHint: .notDirectory)
         try await SimulatorVideo.makeClip(
             to: sourceURL,
-            durationSeconds: 3.0,
             size: CGSize(width: 1280, height: 720),
             fps: 24,
             palette: SimulatorVideo.goldenDay

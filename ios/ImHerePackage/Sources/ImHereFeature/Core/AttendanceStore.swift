@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Observation
 import UIKit
@@ -13,6 +14,7 @@ public enum AttendanceStoreError: Error, Equatable, Sendable {
 @MainActor @Observable
 public final class AttendanceStore {
     public private(set) var data: AttendanceData
+    public private(set) var lastBackupDate: Date?
 
     /// Gọi sau mỗi lần dữ liệu đổi (không gọi lúc khởi tạo).
     @ObservationIgnored
@@ -22,7 +24,11 @@ public final class AttendanceStore {
 
     @ObservationIgnored private let dataURL: URL
     @ObservationIgnored private let photosDirectory: URL
+    @ObservationIgnored private let backupDefaults: UserDefaults?
+    @ObservationIgnored private let backupArchive = AttendanceBackupArchive()
+    @ObservationIgnored private var mediaRevision = 0
 
+    private static let lastBackupDateKey = "lastBackupDate"
     private static let maxPhotoSide: CGFloat = 1600
     private static let jpegQuality: CGFloat = 0.8
     private static let compactPhotoSide: CGFloat = 800
@@ -31,8 +37,15 @@ public final class AttendanceStore {
 
     /// - Parameter rootDirectory: nếu có, JSON (`attendance.json`) và ảnh/video (`checkins/`) nằm dưới thư mục này
     ///   (dùng cho test). Mặc định: JSON ở `Application Support/ImHere/`, ảnh/video ở `Documents/checkins/`.
-    public init(rootDirectory: URL? = nil, calendar: Calendar = .current) {
+    public init(
+        rootDirectory: URL? = nil,
+        calendar: Calendar = .current,
+        backupDefaults: UserDefaults? = nil
+    ) {
         self.calendar = calendar
+        let defaults = backupDefaults ?? (rootDirectory == nil ? .standard : nil)
+        self.backupDefaults = defaults
+        lastBackupDate = defaults?.object(forKey: Self.lastBackupDateKey) as? Date
         let fileManager = FileManager.default
         if let rootDirectory {
             dataURL = rootDirectory.appending(path: "attendance.json", directoryHint: .notDirectory)
@@ -126,7 +139,7 @@ public final class AttendanceStore {
         onChange?(data)
     }
 
-    /// Xuất video ngắn không tiếng (tối đa 3 giây, `.mp4` H.264) và lưu ảnh đại diện `<key>.jpg` + video `<key>.mp4`.
+    /// Xuất video ngắn không tiếng (tối đa 5 giây, `.mp4` H.264) và lưu ảnh đại diện `<key>.jpg` + video `<key>.mp4`.
     /// Trả về ảnh đại diện để giao diện nạp sẵn cache sau khi lưu thành công.
     @discardableResult
     public func checkIn(video: URL, at time: Date = .now) async throws -> UIImage {
@@ -136,9 +149,9 @@ public final class AttendanceStore {
     }
 
     /// Ghi nhận ra về cho ngày của `time`. Cần đã có mặt ngày đó và `time` sau giờ vào.
-    /// Nếu có ảnh thì thu cạnh dài 1600px, JPEG 0.8, lưu `<key>-out.jpg`. Gọi lại thì thay ảnh/giờ cũ
+    /// Thu cạnh dài ảnh, lưu `<key>-out.jpg`. Gọi lại thì thay ảnh/giờ cũ
     /// và xoá video ra về cũ (nếu có).
-    public func checkOut(photo: UIImage?, at time: Date = .now) throws {
+    public func checkOut(photo: UIImage, at time: Date = .now) throws {
         let key = calendar.dayKey(for: time)
         guard var existing = data.checkins[key] else {
             throw AttendanceStoreError.notCheckedIn
@@ -148,17 +161,9 @@ public final class AttendanceStore {
         }
 
         let previousVideo = existing.checkOut?.videoFile
-        let fileName: String?
-        if let photo {
-            let outFile = Self.checkOutPhotoFileName(for: key)
-            try writePhoto(photo, fileName: outFile)
-            fileName = outFile
-        } else {
-            fileName = nil
-        }
-
-        let newCheckOut = CheckOut(time: time, photoFile: fileName, videoFile: nil)
-        if photo == nil, existing.checkOut == newCheckOut { return }
+        let fileName = Self.checkOutPhotoFileName(for: key)
+        try writePhoto(photo, fileName: fileName)
+        let newCheckOut = CheckOut(time: time, photoFile: fileName)
 
         var updated = data
         existing.checkOut = newCheckOut
@@ -169,20 +174,15 @@ public final class AttendanceStore {
         onChange?(data)
     }
 
-    /// Ghi nhận ra về bằng video ngắn (không tiếng, tối đa 3 giây). Nếu `video == nil` thì chỉ ghi giờ như `checkOut(photo: nil)`.
+    /// Ghi nhận ra về bằng video ngắn (không tiếng, tối đa 5 giây). Trả về ảnh đại diện.
     @discardableResult
-    public func checkOut(video: URL?, at time: Date = .now) async throws -> UIImage? {
+    public func checkOut(video: URL, at time: Date = .now) async throws -> UIImage {
         let key = calendar.dayKey(for: time)
         guard let existing = data.checkins[key] else {
             throw AttendanceStoreError.notCheckedIn
         }
         guard time > existing.time else {
             throw AttendanceStoreError.checkOutBeforeCheckIn
-        }
-
-        guard let video else {
-            try checkOut(photo: nil, at: time)
-            return nil
         }
 
         let prepared = try await prepareVideo(video)
@@ -271,30 +271,6 @@ public final class AttendanceStore {
         }
     }
 
-    /// Sửa hoặc bổ sung giờ ra về cho một ngày đã có mặt (giữ nguyên ảnh và video ra về nếu đã có).
-    public func setCheckOutTime(_ time: Date, for key: DayKey) throws {
-        guard var existing = data.checkins[key] else {
-            throw AttendanceStoreError.notCheckedIn
-        }
-        guard time > existing.time else {
-            throw AttendanceStoreError.checkOutBeforeCheckIn
-        }
-
-        let newCheckOut = CheckOut(
-            time: time,
-            photoFile: existing.checkOut?.photoFile,
-            videoFile: existing.checkOut?.videoFile
-        )
-        guard existing.checkOut != newCheckOut else { return }
-
-        var updated = data
-        existing.checkOut = newCheckOut
-        updated.checkins[key] = existing
-        try write(updated)
-        data = updated
-        onChange?(data)
-    }
-
     /// Bật/tắt ngày nghỉ. Bật nghỉ thì bỏ tăng ca của ngày đó.
     public func toggleOff(_ day: Date) {
         let key = calendar.dayKey(for: day)
@@ -349,6 +325,18 @@ public final class AttendanceStore {
         update { $0.checkoutRemindersOn = isOn }
     }
 
+    public func setReminderRepeats(_ count: Int) {
+        update { $0.reminderRepeats = min(max(count, 0), ReminderPlanner.maxRepeats) }
+    }
+
+    public func setReminderRepeatMinutes(_ minutes: Int) {
+        update { $0.reminderRepeatMinutes = min(max(minutes, 1), 120) }
+    }
+
+    public func setAlarmRemindersOn(_ isOn: Bool) {
+        update { $0.alarmRemindersOn = isOn }
+    }
+
     /// `nil` = giữ ảnh/video mãi. Chỉ lưu cài đặt; xoá thật bằng `pruneExpiredPhotos`.
     public func setPhotoRetentionDays(_ days: Int?) {
         update { $0.photoRetentionDays = days }
@@ -378,6 +366,7 @@ public final class AttendanceStore {
     public func pruneExpiredPhotos(today: Date = .now) -> [DayKey] {
         guard let retentionDays = data.photoRetentionDays else { return [] }
         let expired = daysWithExpiredPhotos(retentionDays: retentionDays, today: today)
+        if !expired.isEmpty { mediaRevision &+= 1 }
         var updated = data
         var metadataChanged = false
 
@@ -438,6 +427,7 @@ public final class AttendanceStore {
         for name in candidates {
             let url = photosDirectory.appending(path: name, directoryHint: .notDirectory)
             guard Self.fileExists(url) else { continue }
+            mediaRevision &+= 1
             do {
                 try FileManager.default.removeItem(at: url)
             } catch {
@@ -533,6 +523,7 @@ public final class AttendanceStore {
 
     private func writePhoto(_ photo: UIImage, fileName: String) throws {
         let jpeg = try Self.jpegData(from: photo, compact: data.compactPhotos)
+        mediaRevision &+= 1
         try FileManager.default.createDirectory(at: photosDirectory, withIntermediateDirectories: true)
         try jpeg.write(to: photosDirectory.appending(path: fileName, directoryHint: .notDirectory), options: .atomic)
     }
@@ -566,5 +557,93 @@ public final class AttendanceStore {
         }
         guard !jpeg.isEmpty else { throw AttendanceStoreError.imageEncodingFailed }
         return jpeg
+    }
+}
+
+extension AttendanceStore {
+    /// Tạo tệp tạm để chia sẻ. Bên gọi có thể xoá thư mục tạm chứa tệp sau khi chia sẻ xong.
+    public func createBackup() async throws -> URL {
+        try await createBackup(recordingCompletion: true)
+    }
+
+    /// Trình lưu tệp hoãn ghi mốc cho đến khi người dùng lưu thành công.
+    func createBackup(recordingCompletion: Bool) async throws -> URL {
+        let snapshot = data
+        let revision = mediaRevision
+        var namingCalendar = Calendar(identifier: .gregorian)
+        namingCalendar.timeZone = calendar.timeZone
+        let preferences = AttendanceBackupPreferences(defaults: backupDefaults)
+        let url = try await backupArchive.create(
+            data: snapshot, preferences: preferences, mediaDirectory: photosDirectory,
+            day: namingCalendar.dayKey(for: .now)
+        )
+        do {
+            try Task.checkCancellation()
+            guard data == snapshot, mediaRevision == revision else { throw AttendanceBackupError.dataChanged }
+        } catch {
+            await backupArchive.remove(url.deletingLastPathComponent())
+            throw error
+        }
+
+        if recordingCompletion { recordBackupCompletion() }
+        return url
+    }
+
+    func recordBackupCompletion() {
+        let now = Date()
+        backupDefaults?.set(now, forKey: Self.lastBackupDateKey)
+        lastBackupDate = now
+    }
+
+    public func inspectBackup(at url: URL) async throws -> AttendanceBackupSummary {
+        try await backupArchive.inspect(url)
+    }
+
+    public func restoreBackup(from url: URL, matching summary: AttendanceBackupSummary) async throws {
+        let snapshot = data
+        let revision = mediaRevision
+        let stagingName = ".imin-restore-\(UUID().uuidString)"
+        let stagedAttendance = dataURL.deletingLastPathComponent().appending(path: "\(stagingName).json")
+        let stagedMedia = photosDirectory.deletingLastPathComponent().appending(path: stagingName)
+        let restored = try await backupArchive.stage(
+            url, matching: summary, attendance: stagedAttendance, media: stagedMedia
+        )
+        do {
+            try Task.checkCancellation()
+            guard data == snapshot, mediaRevision == revision else { throw AttendanceBackupError.dataChanged }
+            try installBackup(attendance: stagedAttendance, media: stagedMedia)
+        } catch {
+            await backupArchive.remove(stagedAttendance)
+            if error as? AttendanceBackupError != .rollbackFailed {
+                await backupArchive.remove(stagedMedia)
+            }
+            throw error
+        }
+
+        mediaRevision &+= 1
+        restored.preferences.apply(to: backupDefaults)
+        data = restored.data
+        ThumbnailCache.shared.forget(Array(data.checkins.keys))
+        onChange?(data)
+        await backupArchive.remove(stagedMedia)
+    }
+
+    private func installBackup(attendance: URL, media: URL) throws {
+        let liveMedia = photosDirectory.path
+        let stagedMedia = media.path
+        let hasMedia = Self.fileExists(photosDirectory)
+
+        // The app and widget read JSON in the App Group, while media lives in Documents.
+        // Exchange media first so the old directory is available until JSON has been replaced.
+        let flags = UInt32(hasMedia ? RENAME_SWAP : RENAME_EXCL)
+        guard renamex_np(stagedMedia, liveMedia, flags) == 0 else {
+            throw AttendanceBackupError.cannotRestore
+        }
+        guard rename(attendance.path, dataURL.path) == 0 else {
+            guard renamex_np(liveMedia, stagedMedia, flags) == 0 else {
+                throw AttendanceBackupError.rollbackFailed
+            }
+            throw AttendanceBackupError.cannotRestore
+        }
     }
 }

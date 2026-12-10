@@ -78,6 +78,11 @@ public struct AttendanceData: Codable, Equatable, Sendable {
     public var workEndHour = 18
     public var workEndMinute = 0
     public var checkoutRemindersOn = false
+    /// Số lần nhắc lại cho mỗi mốc vào làm hoặc tan làm (0 = tắt).
+    public var reminderRepeats = 1
+    public var reminderRepeatMinutes = 10
+    /// Dùng báo thức hệ thống (AlarmKit) cho các lần nhắc lại.
+    public var alarmRemindersOn = false
     /// Tự xoá file ảnh/video của ngày cũ hơn số ngày này; `nil` = giữ mãi. Giờ vào/ra vẫn được giữ.
     public var photoRetentionDays: Int?
     /// Lưu ảnh và video mới ở cỡ nhỏ để tiết kiệm dung lượng.
@@ -92,6 +97,7 @@ extension AttendanceData {
     private enum CodingKeys: String, CodingKey {
         case checkins, workDays, offDays, overtimeDays, workStartHour, workStartMinute, remindersOn
         case workEndHour, workEndMinute, checkoutRemindersOn, photoRetentionDays, compactPhotos
+        case reminderRepeats, reminderRepeatMinutes, alarmRemindersOn
     }
 
     public init(from decoder: Decoder) throws {
@@ -109,6 +115,9 @@ extension AttendanceData {
         checkoutRemindersOn = try container.decodeIfPresent(Bool.self, forKey: .checkoutRemindersOn) ?? checkoutRemindersOn
         photoRetentionDays = try container.decodeIfPresent(Int.self, forKey: .photoRetentionDays)
         compactPhotos = try container.decodeIfPresent(Bool.self, forKey: .compactPhotos) ?? compactPhotos
+        reminderRepeats = try container.decodeIfPresent(Int.self, forKey: .reminderRepeats) ?? reminderRepeats
+        reminderRepeatMinutes = try container.decodeIfPresent(Int.self, forKey: .reminderRepeatMinutes) ?? reminderRepeatMinutes
+        alarmRemindersOn = try container.decodeIfPresent(Bool.self, forKey: .alarmRemindersOn) ?? alarmRemindersOn
     }
 }
 

@@ -47,7 +47,7 @@ enum SimulatorVideo {
     /// Có thể thêm track âm thanh AAC (`includeAudio: true`) để unit test kiểm tra bước bỏ tiếng.
     static func makeClip(
         to url: URL,
-        durationSeconds: Double = 3.0,
+        durationSeconds: Double = VideoProcessor.maxDurationSeconds,
         size: CGSize = CGSize(width: 540, height: 720),
         fps: Int32 = 24,
         palette: Palette = warmMorning,
@@ -192,7 +192,7 @@ enum SimulatorVideo {
         let wave = CGFloat(sin(phase * 2 * .pi))
         let cosWave = CGFloat(cos(phase * 2 * .pi))
 
-        // Gradient chuyển màu mượt theo vòng lặp 3 giây.
+        // Gradient chuyển màu mượt qua một vòng trong suốt clip.
         let topColor = shiftedColor(palette.top, shift: wave * 18)
         let midColor = shiftedColor(palette.mid, shift: cosWave * 16)
         let bottomColor = shiftedColor(palette.bottom, shift: -wave * 14)

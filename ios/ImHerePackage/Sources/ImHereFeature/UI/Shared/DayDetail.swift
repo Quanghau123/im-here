@@ -19,16 +19,14 @@ extension View {
     }
 }
 
-/// Xem lớn: xấp thẻ lật được (vào / ra), nút Chụp lại, Thêm/Sửa giờ ra, và tổng giờ làm.
+/// Xem lớn: xấp thẻ lật được (vào / ra), tổng giờ làm và nút Chụp lại cho hôm nay.
 struct DayDetail: View {
     let dayKey: DayKey
 
     @Environment(AttendanceStore.self) private var store
-    @Environment(\.clock) private var clock
     @Environment(\.todayStart) private var todayStart
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var topKind: PhotoKind = .checkIn
     @State private var checkInOffset: CGSize = .zero
@@ -36,9 +34,8 @@ struct DayDetail: View {
     @State private var isAnimatingFlip = false
     @State private var flipHapticCount = 0
 
+    @Namespace private var cameraNamespace
     @State private var showsRetakeCamera = false
-    @State private var showsCheckOutTimeSheet = false
-    @State private var pickedCheckOutTime: Date = .now
     @State private var errorMessage: String?
     @State private var isVisible = true
     @State private var playOnceToken = 0
@@ -62,8 +59,10 @@ struct DayDetail: View {
                     // Chữ và nút giữ đủ chỗ trước, thẻ ảnh co lại khi chữ lớn.
                     summarySection(checkIn: checkIn)
                         .layoutPriority(1)
-                    actionBar(checkIn: checkIn)
-                        .layoutPriority(1)
+                    if dayKey == todayKey {
+                        retakeButton
+                            .layoutPriority(1)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 12)
@@ -81,14 +80,10 @@ struct DayDetail: View {
         .selfieCapture(
             isPresented: $showsRetakeCamera,
             isCheckOut: topKind == .checkOut,
+            originalTime: topKind == .checkOut ? checkIn?.checkOut?.time : checkIn?.time,
+            zoomSource: CameraZoomSource(id: "retake", namespace: cameraNamespace),
             onCapture: handleRetake
         )
-        .sheet(isPresented: $showsCheckOutTimeSheet) {
-            checkOutTimeSheet
-                .presentationDetents([.height(300)])
-                .presentationBackground(Sky.detailBackground)
-                .presentationDragIndicator(.visible)
-        }
         .alert("Không lưu được", isPresented: errorAlertBinding) {
             Button("Đóng", role: .cancel) {}
         } message: {
@@ -112,6 +107,18 @@ struct DayDetail: View {
                 .font(.headline)
                 .foregroundStyle(Sky.onPhoto)
             Spacer()
+            if let shareURL {
+                // Ảnh hoặc video của thẻ đang ở trên; bảng chia sẻ có sẵn "Lưu vào Ảnh".
+                ShareLink(item: shareURL) {
+                    Label("Chia sẻ", systemImage: "square.and.arrow.up")
+                }
+                .labelStyle(.iconOnly)
+                .font(.headline)
+                .foregroundStyle(Sky.onPhoto)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(.circle)
+                .glassCard(cornerRadius: 22)
+            }
             Button("Đóng", systemImage: "xmark") { dismiss() }
                 .labelStyle(.iconOnly)
                 .font(.headline)
@@ -121,6 +128,12 @@ struct DayDetail: View {
                 .glassCard(cornerRadius: 22)
         }
         .padding(.horizontal, 4)
+    }
+
+    private var shareURL: URL? {
+        if let video = store.videoURL(for: dayKey, kind: topKind) { return video }
+        let photo = topKind == .checkIn ? store.photoURL(for: dayKey) : store.checkOutPhotoURL(for: dayKey)
+        return photo.flatMap { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) ? $0 : nil }
     }
 
     private var dateLabel: String {
@@ -174,6 +187,9 @@ struct DayDetail: View {
             }
         }
         .aspectRatio(7 / 10, contentMode: .fit)
+        .matchedTransitionSource(id: "retake", in: cameraNamespace) { source in
+            source.clipShape(.rect(cornerRadius: Metrics.cardCorner))
+        }
         .padding(.horizontal, canFlip ? 12 : 4)
         .onChange(of: topKind) { _, _ in
             isPlayingOnce = false
@@ -357,7 +373,8 @@ struct DayDetail: View {
                     .font(.system(.headline, design: .rounded, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Sky.onPhoto)
             }
-            Text("Có mặt \(arrivalNote)")
+            let note = dayKey < todayKey && checkIn.checkOut?.photoFile == nil ? " · Chưa chụp ra về" : ""
+            Text("Có mặt \(arrivalNote)\(note)")
                 .font(.footnote)
                 .foregroundStyle(Sky.onPhotoSecondary)
         }
@@ -367,147 +384,31 @@ struct DayDetail: View {
         .glassCard(cornerRadius: 22)
     }
 
-    // MARK: - Nút hành động (Chụp lại / Thêm giờ ra)
-
-    private func actionBar(checkIn: CheckIn) -> some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(spacing: 12))
-            : AnyLayout(HStackLayout(spacing: 12))
-        return layout {
-            Button {
-                showsRetakeCamera = true
-            } label: {
-                Label(topKind == .checkOut ? "Chụp lại ảnh ra" : "Chụp lại ảnh vào", systemImage: "camera")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Sky.onPhoto)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .glassCard(cornerRadius: 22)
-            }
-            .buttonStyle(PressScaleButtonStyle())
-
-            if checkIn.checkOut == nil {
-                Button {
-                    openCheckOutTimeSheet(for: checkIn)
-                } label: {
-                    Label("Thêm giờ ra", systemImage: "clock")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Sky.onPhoto)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .glassCard(cornerRadius: 22)
-                }
-                .buttonStyle(PressScaleButtonStyle())
-            } else {
-                Button {
-                    openCheckOutTimeSheet(for: checkIn)
-                } label: {
-                    Label("Sửa giờ ra", systemImage: "clock")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Sky.onPhoto)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .glassCard(cornerRadius: 22)
-                }
-                .buttonStyle(PressScaleButtonStyle())
-            }
+    private var retakeButton: some View {
+        Button {
+            showsRetakeCamera = true
+        } label: {
+            Label("Chụp lại", systemImage: "camera")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Sky.onPhoto)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(minHeight: 44)
+                .glassCard(cornerRadius: 22)
         }
+        .buttonStyle(PressScaleButtonStyle())
+        .accessibilityHint(topKind == .checkOut ? "Mở camera cho mốc ra về" : "Mở camera cho mốc có mặt")
     }
 
-    private func openCheckOutTimeSheet(for checkIn: CheckIn) {
-        if let existing = checkIn.checkOut?.time {
-            pickedCheckOutTime = existing
-        } else if let dayDate = store.calendar.date(for: dayKey) {
-            let workEnd = store.calendar.date(
-                bySettingHour: store.data.workEndHour,
-                minute: store.data.workEndMinute,
-                second: 0,
-                of: dayDate
-            ) ?? checkIn.time.addingTimeInterval(8 * 3600)
-            pickedCheckOutTime = workEnd > checkIn.time
-                ? workEnd
-                : checkIn.time.addingTimeInterval(60)
-        } else {
-            pickedCheckOutTime = checkIn.time.addingTimeInterval(8 * 3600)
-        }
-        showsCheckOutTimeSheet = true
-    }
-
-    private var checkOutTimeSheet: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Button("Huỷ") {
-                    showsCheckOutTimeSheet = false
-                }
-                Spacer()
-                Text("Giờ ra về")
-                    .font(.headline)
-                Spacer()
-                Button("Lưu") {
-                    savePickedCheckOutTime()
-                }
-                .fontWeight(.semibold)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-
-            DatePicker(
-                "Giờ ra về",
-                selection: $pickedCheckOutTime,
-                in: checkOutTimeRange,
-                displayedComponents: .hourAndMinute
-            )
-            .datePickerStyle(.wheel)
-            .labelsHidden()
-            .frame(maxHeight: 220)
-        }
-    }
-
-    /// Giờ ra chỉ chọn được từ sau giờ vào 1 phút tới hết ngày, nên không thể lưu giờ ra sai.
-    private var checkOutTimeRange: ClosedRange<Date> {
-        guard let checkIn, let dayDate = store.calendar.date(for: dayKey) else { return Date.distantPast...Date.distantFuture }
-        let endOfDay = store.calendar.date(bySettingHour: 23, minute: 59, second: 0, of: dayDate) ?? checkIn.time
-        let earliest = min(checkIn.time.addingTimeInterval(60), endOfDay)
-        return earliest...max(earliest, endOfDay)
-    }
-
-    private func savePickedCheckOutTime() {
-        guard let checkIn, let dayDate = store.calendar.date(for: dayKey) else {
-            showsCheckOutTimeSheet = false
-            return
-        }
-        let parts = store.calendar.dateComponents([.hour, .minute], from: pickedCheckOutTime)
-        guard let targetDate = store.calendar.date(
-            bySettingHour: parts.hour ?? store.data.workEndHour,
-            minute: parts.minute ?? store.data.workEndMinute,
-            second: 0,
-            of: dayDate
-        ) else {
-            errorMessage = "Giờ ra không hợp lệ."
-            return
-        }
-
-        do {
-            try store.setCheckOutTime(targetDate, for: dayKey)
-            showsCheckOutTimeSheet = false
-        } catch AttendanceStoreError.checkOutBeforeCheckIn {
-            showsCheckOutTimeSheet = false
-            let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
-            errorMessage = "Giờ ra phải sau giờ vào (\(inClock))."
-        } catch {
-            showsCheckOutTimeSheet = false
-            errorMessage = "Không lưu được giờ ra. Thử lại nhé."
-        }
-    }
-
-    private func handleRetake(_ media: CapturedMedia) {
-        guard let checkIn else {
+    private func handleRetake(_ result: ConfirmedSelfie) {
+        let media = result.media
+        guard dayKey == todayKey, let checkIn else {
             if case let .video(url) = media {
                 SelfieCaptureCleanup.removeIfTemporary(url)
             }
             return
         }
-        let kind = topKind
+        let kind: PhotoKind = result.stamp.isCheckOut ? .checkOut : .checkIn
         Task {
             defer {
                 if case let .video(url) = media {
@@ -524,8 +425,12 @@ struct DayDetail: View {
                     case let .photo(photo):
                         try store.checkIn(photo: photo, at: time)
                         poster = photo
-                    case let .video(url):
-                        poster = try await store.checkIn(video: url, at: time)
+                    case .video:
+                        guard let prepared = result.preparedVideo else {
+                            throw AttendanceStoreError.videoExportFailed
+                        }
+                        try store.commitCheckIn(prepared: prepared, at: time)
+                        poster = prepared.thumbnail
                     }
                     isPlayingOnce = false
                     ThumbnailCache.shared.bumpRevision(dayKey: dayKey, kind: .checkIn)
@@ -536,31 +441,26 @@ struct DayDetail: View {
 
                 case .checkOut:
                     // Chụp lại chỉ thay ảnh/video: giữ giờ ra đã có, như chụp lại ảnh vào.
-                    let time: Date = {
-                        if let existing = checkIn.checkOut?.time { return existing }
-                        if dayKey == todayKey {
-                            let now = clock.now(calendar: store.calendar)
-                            return now > checkIn.time ? now : checkIn.time.addingTimeInterval(1)
-                        }
-                        return checkIn.checkOut?.time ?? checkIn.time.addingTimeInterval(8 * 3600)
-                    }()
+                    guard let time = checkIn.checkOut?.time else { return }
                     // Lưu trước rồi mới nạp cache: lưu lỗi thì không hiện ảnh chưa được ghi.
-                    let poster: UIImage?
+                    let poster: UIImage
                     switch media {
                     case let .photo(photo):
                         try store.checkOut(photo: photo, at: time)
                         poster = photo
-                    case let .video(url):
-                        poster = try await store.checkOut(video: url, at: time)
+                    case .video:
+                        guard let prepared = result.preparedVideo else {
+                            throw AttendanceStoreError.videoExportFailed
+                        }
+                        try store.commitCheckOut(prepared: prepared, at: time)
+                        poster = prepared.thumbnail
                     }
                     isPlayingOnce = false
                     ThumbnailCache.shared.bumpRevision(dayKey: dayKey, kind: .checkOut)
-                    if let poster {
-                        let fullKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkOut, time: time, size: .full)
-                        let cardKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkOut, time: time, size: .card)
-                        await ThumbnailCache.shared.prime(poster, key: fullKey, size: .full)
-                        await ThumbnailCache.shared.prime(poster, key: cardKey, size: .card)
-                    }
+                    let fullKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkOut, time: time, size: .full)
+                    let cardKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkOut, time: time, size: .card)
+                    await ThumbnailCache.shared.prime(poster, key: fullKey, size: .full)
+                    await ThumbnailCache.shared.prime(poster, key: cardKey, size: .card)
                 }
             } catch AttendanceStoreError.checkOutBeforeCheckIn {
                 let inClock = DayText.clock(checkIn.time, calendar: store.calendar)

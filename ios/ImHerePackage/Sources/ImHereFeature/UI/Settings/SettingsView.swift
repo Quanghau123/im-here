@@ -23,6 +23,14 @@ struct SettingsView: View {
     var onEnableReminders: () -> Void = {}
 
     var body: some View {
+        NavigationStack {
+            settingsForm
+                .navigationTitle("Cài đặt")
+                .toolbarVisibility(.hidden, for: .navigationBar)
+        }
+    }
+
+    private var settingsForm: some View {
         ZStack {
             SkyBackground()
             VStack(alignment: .leading, spacing: 0) {
@@ -66,17 +74,14 @@ struct SettingsView: View {
                     Section {
                         DatePicker("Vào làm lúc", selection: workStartBinding, displayedComponents: .hourAndMinute)
                             .listRowBackground(sky.surface)
-                        Toggle("Nhắc nếu chưa có mặt", isOn: remindersBinding)
-                            .listRowBackground(sky.surface)
                         DatePicker("Giờ tan làm", selection: workEndBinding, displayedComponents: .hourAndMinute)
                             .listRowBackground(sky.surface)
-                        Toggle("Nhắc ra về", isOn: checkoutRemindersBinding)
+                        reminderLink
                             .listRowBackground(sky.surface)
                     } header: {
                         Text("Giờ làm")
                     } footer: {
-                        // P1-8: không gây áp lực mất streak.
-                        Text("Tới giờ này mà chưa có mặt, app sẽ nhắc nhẹ một lần.")
+                        Text("Giờ vào và giờ tan dùng cho nhịp ngày hôm nay và lịch nhắc nhở.")
                     }
 
                     Section {
@@ -93,6 +98,8 @@ struct SettingsView: View {
                     } footer: {
                         Text("Xoá ảnh cũ chỉ xoá ảnh, giờ vào, giờ ra và chuỗi ngày vẫn giữ. Ảnh nhẹ lưu nhỏ hơn (800px) để tiết kiệm dung lượng, áp dụng cho ảnh chụp từ giờ.")
                     }
+
+                    BackupSettingsSection()
                 }
                 .listSectionSpacing(.compact)
                 .contentMargins(.top, 4, for: .scrollContent)
@@ -114,6 +121,17 @@ struct SettingsView: View {
         } message: { _ in
             Text("Ảnh đã xoá không lấy lại được. Giờ vào, giờ ra và chuỗi ngày vẫn giữ nguyên.")
         }
+    }
+
+    private var reminderLink: some View {
+        let summary = SettingsText.reminderSummary(for: store.data)
+        return NavigationLink {
+            ReminderSettingsView(onEnableReminders: onEnableReminders)
+        } label: {
+            SettingsValueRow(title: "Nhắc nhở", value: summary.display)
+        }
+        .accessibilityLabel("Nhắc nhở")
+        .accessibilityValue(Text(summary.spoken))
     }
 
     private static func retentionTitle(_ days: Int?) -> String {
@@ -235,30 +253,6 @@ struct SettingsView: View {
             set: { newDate in
                 let parts = store.calendar.dateComponents([.hour, .minute], from: newDate)
                 store.setWorkEnd(hour: parts.hour ?? 18, minute: parts.minute ?? 0)
-            }
-        )
-    }
-
-    private var remindersBinding: Binding<Bool> {
-        Binding(
-            get: { store.data.remindersOn },
-            set: { isOn in
-                store.setRemindersOn(isOn)
-                if isOn {
-                    onEnableReminders()
-                }
-            }
-        )
-    }
-
-    private var checkoutRemindersBinding: Binding<Bool> {
-        Binding(
-            get: { store.data.checkoutRemindersOn },
-            set: { isOn in
-                store.setCheckoutRemindersOn(isOn)
-                if isOn {
-                    onEnableReminders()
-                }
             }
         )
     }

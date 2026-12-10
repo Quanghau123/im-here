@@ -72,11 +72,11 @@ struct SkyTests {
         #expect(store.bestStreak(today: now) == 21)
         #expect(store.streak(today: now) == 5)
 
-        let withOutPhoto = store.data.checkins.values.filter { $0.checkOut?.photoFile != nil }
+        let withCheckOutPhoto = store.data.checkins.values.filter { $0.checkOut?.photoFile != nil }
         let withTimeOnly = store.data.checkins.values.filter { $0.checkOut != nil && $0.checkOut?.photoFile == nil }
         let forgotOut = store.data.checkins.values.filter { $0.checkOut == nil }
-        #expect(withOutPhoto.count == 20)
-        #expect(withTimeOnly.count == 4)
+        #expect(withCheckOutPhoto.count == 24)
+        #expect(withTimeOnly.isEmpty)
         #expect(forgotOut.count == 2)
     }
 
@@ -202,9 +202,19 @@ private func contrastRGB(_ a: [Double], _ b: [Double]) -> Double {
 struct CompanionTests {
     /// Giá trị lưu trong UserDefaults phải ổn định: đổi rawValue sẽ làm mất lựa chọn cũ của người dùng.
     @Test func storedValuesAreStable() {
-        #expect(Companion.allCases.map(\.rawValue) == ["off", "dom", "cloud"])
+        #expect(Companion.allCases.map(\.rawValue) == ["off", "dom", "cloud", "sparrow", "cat", "panda"])
+        #expect(Companion(rawValue: "off") == .off)
+        #expect(Companion(rawValue: "dom") == .dom)
         #expect(Companion(rawValue: "cloud") == .cloud)
         #expect(!Companion.off.isVisible)
-        #expect(Companion.dom.isVisible && Companion.cloud.isVisible)
+        #expect(Companion.allCases.filter(\.isVisible).count == 5)
+    }
+
+    @Test func backupAcceptsLegacyAndNewCompanionValues() throws {
+        for companion in Companion.allCases {
+            let json = Data(#"{"skyMode":"auto","companion":"\#(companion.rawValue)"}"#.utf8)
+            let preferences = try JSONDecoder().decode(AttendanceBackupPreferences.self, from: json)
+            #expect(preferences.isValid)
+        }
     }
 }

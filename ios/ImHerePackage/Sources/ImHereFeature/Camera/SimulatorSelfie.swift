@@ -48,7 +48,7 @@ enum SimulatorSelfie {
                     gradient,
                     start: CGPoint(x: isCheckOut ? size.width : 0, y: 0),
                     end: CGPoint(x: size.width * tilt, y: size.height),
-                    options: []
+                    options: [.drawsBeforeStartLocation, .drawsAfterEndLocation]
                 )
             } else {
                 UIColor.systemOrange.setFill()

@@ -10,6 +10,7 @@ struct TodayView: View {
     @Environment(\.clock) private var clock
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(SharedStorage.dismissedCareKey) private var dismissedCareDays = ""
 
     /// Tăng khi app được mở từ widget: mở camera như khi giữ thẻ đủ 1 giây.
     var captureRequest = 0
@@ -45,6 +46,7 @@ struct TodayView: View {
     @State private var checkInSuccessCount = 0
     @State private var secondaryActionCount = 0
     @State private var offBounceTrigger = 0
+    @State private var careDismissCount = 0
 
     // Ra về: giữ ảnh mới trên đỉnh 0.8s rồi chia bài lùi ra sau
     @State private var checkOutPhotoOnTop = false
@@ -70,7 +72,7 @@ struct TodayView: View {
     var body: some View {
         TimelineView(.everyMinute) { context in
             let now = clock.adjust(context.date, calendar: store.calendar)
-            let state = TodayState.make(data: store.data, now: now, calendar: store.calendar)
+            let state = stateForPhotos(at: now)
             content(now: now, state: state)
         }
         .selfieCapture(
@@ -106,6 +108,11 @@ struct TodayView: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: holdCompletedCount)
         .sensoryFeedback(.success, trigger: checkInSuccessCount)
         .sensoryFeedback(.selection, trigger: secondaryActionCount)
+        .sensoryFeedback(.selection, trigger: careDismissCount)
+    }
+
+    private func stateForPhotos(at now: Date) -> TodayState {
+        TodayState.make(data: store.data, now: now, calendar: store.calendar, requiresCheckOutPhoto: true)
     }
 
     private func content(now: Date, state: TodayState) -> some View {
@@ -116,7 +123,11 @@ struct TodayView: View {
             now: now,
             calendar: store.calendar
         )
-        let statusText = displayedStatusOverride ?? state.status
+        let statusText = displayedStatusOverride ?? state.rhythmStatus(data: store.data, now: now, calendar: store.calendar)
+        let care = CarePrompt.make(
+            data: store.data, dismissedKeys: CarePrompt.dismissedKeys(in: dismissedCareDays),
+            today: now, calendar: store.calendar
+        )
 
         return ZStack {
             SkyBackground(showsCelestialShowcase: true)
@@ -135,13 +146,25 @@ struct TodayView: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 12)
 
+                        if let care {
+                            GentleCarePill(prompt: care) {
+                                dismissedCareDays = CarePrompt.dismiss(
+                                    care.dayKey, in: dismissedCareDays, today: now, calendar: store.calendar
+                                )
+                                careDismissCount += 1
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.top, 10)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+                        }
+
                         if state.kind == .firstDay {
                             firstDayScheduleHint
                                 .padding(.horizontal, 22)
                                 .padding(.top, 8)
                         }
 
-                        Spacer(minLength: 38)
+                        Spacer(minLength: care == nil ? 38 : 14)
 
                         FilmStrip(
                             items: items,
@@ -172,6 +195,7 @@ struct TodayView: View {
                             .padding(.bottom, 16)
                     }
                     .frame(minHeight: geo.size.height)
+                    .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.3), value: care != nil)
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
@@ -372,7 +396,7 @@ struct TodayView: View {
     /// Cùng luật với `completeHold` (ra sớm vẫn hỏi xác nhận), không rung và không hiệu ứng giữ.
     private func openCameraFromWidget() {
         let now = clock.now(calendar: store.calendar)
-        let state = TodayState.make(data: store.data, now: now, calendar: store.calendar)
+        let state = stateForPhotos(at: now)
         guard !showsCamera else { return }
         selectedDay = nil
         if state.canHoldToCheckIn {
@@ -413,40 +437,27 @@ struct TodayView: View {
 
     // MARK: - Lưu ảnh / video có mặt / ra về (P1-2, P1-3, M3, M4, chia bài)
 
-    private func handleCapture(_ media: CapturedMedia) {
-        switch captureMode {
-        case .checkIn:
-            handleCheckInCapture(media)
-        case .checkOut:
-            handleCheckOutCapture(media)
+    private func handleCapture(_ result: ConfirmedSelfie) {
+        if result.stamp.isCheckOut {
+            handleCheckOutCapture(result)
+        } else {
+            handleCheckInCapture(result)
         }
     }
 
-    private func handleCheckInCapture(_ media: CapturedMedia) {
-        let captureTime = clock.now(calendar: store.calendar)
+    private func handleCheckInCapture(_ result: ConfirmedSelfie) {
+        let media = result.media
+        let captureTime = result.stamp.time
         let dayKey = store.calendar.dayKey(for: captureTime)
         let wasFirstCheckIn = store.data.checkins.isEmpty
         let previousStreak = liveStreak
-        let previousStatus = TodayState.make(data: store.data, now: captureTime, calendar: store.calendar).status
+        let previousStatus = stateForPhotos(at: captureTime)
+            .rhythmStatus(data: store.data, now: captureTime, calendar: store.calendar)
 
         Task {
             defer {
                 if case let .video(url) = media {
                     SelfieCaptureCleanup.removeIfTemporary(url)
-                }
-            }
-
-            let preparedVideo: VideoProcessor.ExportedVideo?
-            switch media {
-            case .photo:
-                preparedVideo = nil
-            case let .video(url):
-                do {
-                    preparedVideo = try await store.prepareVideo(url)
-                } catch {
-                    resetHoldBorderAfterCancel()
-                    errorMessage = "Không xuất được video. Thử quay lại nhé."
-                    return
                 }
             }
 
@@ -463,7 +474,7 @@ struct TodayView: View {
                     }
                     poster = photo
                 case .video:
-                    guard let preparedVideo else {
+                    guard let preparedVideo = result.preparedVideo else {
                         throw AttendanceStoreError.videoExportFailed
                     }
                     try withAnimation(Motion.reveal(reduceMotion: reduceMotion)) {
@@ -514,8 +525,9 @@ struct TodayView: View {
         }
     }
 
-    private func handleCheckOutCapture(_ media: CapturedMedia) {
-        let now = clock.now(calendar: store.calendar)
+    private func handleCheckOutCapture(_ result: ConfirmedSelfie) {
+        let media = result.media
+        let now = result.stamp.time
         let dayKey = store.calendar.dayKey(for: now)
         // Tránh lỗi checkOutBeforeCheckIn nếu người dùng vừa có mặt chưa đầy 1 giây (nhất là trên simulator).
         let captureTime: Date = {
@@ -532,20 +544,6 @@ struct TodayView: View {
                 }
             }
 
-            let preparedVideo: VideoProcessor.ExportedVideo?
-            switch media {
-            case .photo:
-                preparedVideo = nil
-            case let .video(url):
-                do {
-                    preparedVideo = try await store.prepareVideo(url)
-                } catch {
-                    resetHoldBorderAfterCancel()
-                    errorMessage = "Không xuất được video ra về. Thử quay lại nhé."
-                    return
-                }
-            }
-
             checkOutPhotoOnTop = true
             checkOutInFrontZIndex = true
             do {
@@ -557,7 +555,7 @@ struct TodayView: View {
                     }
                     poster = photo
                 case .video:
-                    guard let preparedVideo else {
+                    guard let preparedVideo = result.preparedVideo else {
                         throw AttendanceStoreError.videoExportFailed
                     }
                     try withAnimation(Motion.reveal(reduceMotion: reduceMotion)) {

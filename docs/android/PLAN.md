@@ -34,18 +34,19 @@ Mỗi bước: Claude giao brief → người làm xong và báo → Claude revi
 | 0 | Cài Android Studio (SDK, emulator), bật USB debugging trên máy Android nếu có | Bạn | `adb devices` thấy máy |
 | 1 | Rút ca test từ `StreakRulesTests`, `TodayStateTests`, `ReminderPlannerTests` ra `shared/test-cases.json`; thêm test Swift đọc file đó | Codex | Test iOS vẫn xanh, có test mới đọc JSON |
 | 2 | Dựng `android/` (Gradle, app chạy được màn trống); port `core/`: AttendanceData, StreakRules, TodayState, Reminders, đọc ghi JSON | Codex | `./gradlew test` xanh, gồm toàn bộ ca chung |
-| 3 | Màn Hôm nay + camera selfie (CameraX), lưu ảnh, check-in/ra về | Codex | Chụp được trên emulator, dữ liệu ghi đúng |
-| 4 | Lịch sử (lưới tháng, xem ngày), Cài đặt | Codex | Chạy được, không crash khi dữ liệu rỗng |
-| 5 | Nhắc giờ: AlarmManager + thông báo, xin quyền exact alarm | Codex | Nhắc đúng giờ trên máy thật |
+| 3 | Màn Hôm nay và màn chụp selfie riêng (CameraX) cho check-in/ra về. Chạm để chụp, giữ để quay khi có video ở bước 7. Màn xem lại có "Chụp lại" và "Dùng ảnh" / "Dùng video". | Codex | Chụp, xem lại và lưu ảnh được trên emulator, dữ liệu ghi đúng |
+| 4 | Lịch sử (lưới tháng, xem ngày, nút chia sẻ ảnh/video), Cài đặt theo spec iOS mới nhất | Codex | Chạy được, không crash khi dữ liệu rỗng |
+| 5 | Nhắc giờ: AlarmManager + thông báo, nhắc lại (mặc định 1 lần sau 10 phút, luật đã nằm trong `core/` và ca chung), tuỳ chọn reo như báo thức; xin quyền exact alarm | Codex | Nhắc và nhắc lại đúng giờ trên máy thật |
 | 6 | Phần nhìn: bầu trời theo giờ, linh vật, icon adaptive, chỉnh từng màn cho khớp `DESIGN.md` | Antigravity | Bạn duyệt ảnh chụp từng màn |
-| 7 | Video ngắn (CameraX VideoCapture + Media3) | Codex | Quay và phát lại được |
+| 7 | Video ngắn tối đa **5 giây**, không tiếng (CameraX VideoCapture + Media3) | Codex | Quay và phát lại được video tối đa 5 giây, không tiếng |
+| 7b | Sao lưu / Khôi phục: đọc và ghi đúng định dạng `.iminbackup` của bản iOS (chữ ký `imin-backup`, phiên bản, manifest JSON, các tệp nối tiếp, SHA-256; xem `ios/.../Core/AttendanceBackup.swift`), để sao lưu từ iPhone khôi phục được trên Android và ngược lại | Codex | Test khôi phục file mẫu do iOS tạo ra đúng dữ liệu |
 | 8 | Widget màn hình chính (Glance), chạm mở camera | Codex làm, Antigravity chỉnh hình | Widget cập nhật sau check-in |
 
 Bước 6 có thể chạy song song với 3–5 sau khi bước 2 xong, vì chỉ đụng `ui/`.
 
 ## Công cụ hỗ trợ
 
-- Android skills chính thức (github.com/android/skills) đưa vào `android/` cho Codex: CameraX, Create Glance widget layouts, Manage Glance state, Make app edge-to-edge, Set up testing strategy, Use Android CLI.
+- Android skills chính thức (github.com/android/skills) đã nằm trong `android/.agents/skills/`, danh sách và khi nào dùng ở `android/AGENTS.md`: camerax, ios-to-android, hai skill Glance, edge-to-edge, testing-setup, android-permissions-security, jetpack-compose-performance, android-cli.
 - Material Theme Builder: Antigravity dùng để xuất theme Compose từ màu bầu trời, rồi chỉnh tay.
 - Migration Assistant của Android Studio (bản Canary, cần Gemini): chỉ thử làm bản nháp để so, không dùng làm đường chính.
 

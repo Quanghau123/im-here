@@ -4,6 +4,8 @@ import WidgetKit
 /// Chỗ lưu dùng chung giữa app và widget (App Group).
 public enum SharedStorage {
     public static let appGroupID = "group.io.github.duong6003.imhere"
+    static let dismissedCareKey = "dismissedCareDayKeys"
+    static var defaults: UserDefaults? { UserDefaults(suiteName: appGroupID) }
 
     /// `nil` khi bản build không có App Group (ví dụ chạy test).
     static var dataURL: URL? {
@@ -22,15 +24,12 @@ public enum SharedStorage {
     }
 }
 
-/// Nội dung widget cho một thời điểm — hàm thuần, dựa trên `TodayState` của màn Hôm nay.
+/// Nội dung widget màn hình khoá cho một thời điểm.
 struct WidgetSnapshot: Equatable, Sendable {
     let headline: String
-    let detail: String
     let streak: Int
     /// Hôm nay đã có mặt (đã vào hoặc đã ra về).
     let isDoneToday: Bool
-    /// Còn có thể chụp có mặt hôm nay: widget mời chạm để mở camera.
-    let needsCheckIn: Bool
     /// Giờ vào khi đang làm (chưa ra về): vòng tròn màn hình khoá chạy từ đây tới `workEnd`.
     var workingSince: Date? = nil
     var workEnd: Date? = nil
@@ -46,24 +45,24 @@ struct WidgetSnapshot: Equatable, Sendable {
             let arrival = checkIn.map { DayText.clock($0.time, calendar: calendar) } ?? ""
             let leave = checkIn?.checkOut.map { DayText.clock($0.time, calendar: calendar) } ?? ""
             let span = "\(arrival) → \(leave)"
-            return WidgetSnapshot(headline: "Đã ra về", detail: span, streak: streak, isDoneToday: true, needsCheckIn: false, lockDetail: span)
+            return WidgetSnapshot(headline: "Đã ra về", streak: streak, isDoneToday: true, lockDetail: span)
         case .checkedIn:
             let workEnd = calendar.date(bySettingHour: data.workEndHour, minute: data.workEndMinute, second: 0, of: now)
             return WidgetSnapshot(
-                headline: "Vào \(state.bigDisplay)", detail: state.status, streak: streak, isDoneToday: true, needsCheckIn: false,
+                headline: "Vào \(state.bigDisplay)", streak: streak, isDoneToday: true,
                 workingSince: checkIn?.time, workEnd: workEnd
             )
         case .off:
-            return WidgetSnapshot(headline: "Hôm nay nghỉ", detail: "Streak vẫn giữ", streak: streak, isDoneToday: false, needsCheckIn: false)
+            return WidgetSnapshot(headline: "Hôm nay nghỉ", streak: streak, isDoneToday: false)
         case .notWorkDay:
-            return WidgetSnapshot(headline: "Ngày nghỉ", detail: "Hôm nay được nghỉ", streak: streak, isDoneToday: false, needsCheckIn: false)
+            return WidgetSnapshot(headline: "Ngày nghỉ", streak: streak, isDoneToday: false)
         case .beforeStart, .late, .firstDay:
-            return WidgetSnapshot(headline: "Chưa có mặt", detail: "Chạm để chụp", streak: streak, isDoneToday: false, needsCheckIn: true)
+            return WidgetSnapshot(headline: "Chưa có mặt", streak: streak, isDoneToday: false)
         }
     }
 
     static let preview = WidgetSnapshot(
-        headline: "Vào 8:44", detail: "Sớm 16 phút", streak: 5, isDoneToday: true, needsCheckIn: false,
+        headline: "Vào 8:44", streak: 5, isDoneToday: true,
         workingSince: Calendar.current.date(bySettingHour: 8, minute: 44, second: 0, of: .now),
         workEnd: Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: .now)
     )
@@ -72,32 +71,52 @@ struct WidgetSnapshot: Equatable, Sendable {
 struct TodayWidgetEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot
+    let home: HomeWidgetContent
+    var companion: Companion = .dom
+    var skyMode: Sky.Mode = .auto
 }
 
 struct TodayTimelineProvider: TimelineProvider {
     func placeholder(in context: Context) -> TodayWidgetEntry {
-        TodayWidgetEntry(date: .now, snapshot: .preview)
+        TodayWidgetEntry(
+            date: .now, snapshot: .preview,
+            home: HomeWidgetContent(headline: "Vào 8:44", detail: "Tan làm lúc 18:00", mood: .happy)
+        )
     }
 
     func getSnapshot(in context: Context, completion: @escaping (TodayWidgetEntry) -> Void) {
-        let now = Date.now
-        let snapshot = context.isPreview
-            ? WidgetSnapshot.preview
-            : WidgetSnapshot.make(data: SharedStorage.loadData(), now: now, calendar: .current)
-        completion(TodayWidgetEntry(date: now, snapshot: snapshot))
+        if context.isPreview {
+            completion(placeholder(in: context))
+        } else {
+            let makeEntry = entryBuilder(data: SharedStorage.loadData(), calendar: .current)
+            completion(makeEntry(.now))
+        }
     }
 
-    /// Một mốc mỗi giờ trong 24 giờ: đủ để đổi khung trời và sang ngày mới; app gọi reload sau mỗi lần chụp.
     func getTimeline(in context: Context, completion: @escaping (Timeline<TodayWidgetEntry>) -> Void) {
         let calendar = Calendar.current
         let data = SharedStorage.loadData()
-        let now = Date.now
-        let nextHour = calendar.dateInterval(of: .hour, for: now)?.end ?? now.addingTimeInterval(3600)
-        let dates = [now] + (0..<24).compactMap { calendar.date(byAdding: .hour, value: $0, to: nextHour) }
-        let entries = dates.map {
-            TodayWidgetEntry(date: $0, snapshot: WidgetSnapshot.make(data: data, now: $0, calendar: calendar))
+        let dates = HomeWidgetContent.timelineDates(data: data, now: .now, calendar: calendar)
+        let makeEntry = entryBuilder(data: data, calendar: calendar)
+        completion(Timeline(entries: dates.map(makeEntry), policy: .atEnd))
+    }
+
+    private func entryBuilder(data: AttendanceData, calendar: Calendar) -> (Date) -> TodayWidgetEntry {
+        let defaults = SharedStorage.defaults
+        let companion = defaults?.string(forKey: Companion.storageKey).flatMap(Companion.init(rawValue:)) ?? .dom
+        let skyMode = defaults?.string(forKey: "skyMode").flatMap(Sky.Mode.init(rawValue:)) ?? .auto
+        let dismissed = CarePrompt.dismissedKeys(in: defaults?.string(forKey: SharedStorage.dismissedCareKey) ?? "")
+        return { date in
+            TodayWidgetEntry(
+                date: date,
+                snapshot: WidgetSnapshot.make(data: data, now: date, calendar: calendar),
+                home: HomeWidgetContent.make(
+                    data: data, now: date, calendar: calendar,
+                    sky: Sky.current(mode: skyMode, at: date, calendar: calendar), dismissedKeys: dismissed
+                ),
+                companion: companion, skyMode: skyMode
+            )
         }
-        completion(Timeline(entries: entries, policy: .atEnd))
     }
 }
 
@@ -110,7 +129,7 @@ struct TodayWidgetView: View {
 
     var body: some View {
         content
-            .widgetURL(TodayWidget.captureURL)
+            .widgetURL(family == .systemSmall && entry.home.destination == .today ? TodayWidget.todayURL : TodayWidget.captureURL)
     }
 
     @ViewBuilder
@@ -124,38 +143,42 @@ struct TodayWidgetView: View {
     }
 
     private var small: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
+        let sky = Sky.current(mode: entry.skyMode, at: entry.date)
+        let home = entry.home
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top, spacing: 4) {
                 Image(systemName: "flame.fill")
-                    .foregroundStyle(sky.accent)
+                    .foregroundStyle(sky.accent.opacity(snapshot.streak == 0 ? 0.45 : 1))
                 Text("\(snapshot.streak)")
-                    .font(.headline)
-                    .fontWeight(.bold)
-                    .fontDesign(.rounded)
+                    .font(.system(.headline, design: .rounded, weight: .bold).monospacedDigit())
                     .foregroundStyle(sky.ink)
                 Spacer(minLength: 0)
-                Image(systemName: sky.symbolName)
-                    .foregroundStyle(sky.inkSecondary)
-                    .accessibilityHidden(true)
+                if entry.companion.isVisible {
+                    CompanionView(sky: sky, mood: home.mood, size: 44, kind: entry.companion, isStatic: true)
+                } else {
+                    Image(systemName: home.isRestDay ? "moon.zzz.fill" : sky.symbolName)
+                        .font(.system(size: 22))
+                        .foregroundStyle(sky.inkSecondary)
+                        .accessibilityHidden(true)
+                }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Chuỗi \(snapshot.streak) ngày")
-            Spacer(minLength: 0)
-            Text(snapshot.headline)
+            Spacer(minLength: 4)
+            Text(home.headline)
                 .font(.title3)
                 .fontWeight(.bold)
                 .fontDesign(.rounded)
                 .foregroundStyle(sky.ink)
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            if snapshot.needsCheckIn {
-                Label(snapshot.detail, systemImage: "camera.fill")
+                .minimumScaleFactor(0.75)
+            if home.destination != .today {
+                Label(home.detail, systemImage: "camera.fill")
                     .font(.footnote)
                     .fontWeight(.semibold)
                     .fontDesign(.rounded)
                     .foregroundStyle(sky.accentText)
+                    .lineLimit(2)
             } else {
-                Text(snapshot.detail)
+                Text(home.detail)
                     .font(.footnote)
                     .fontWeight(.medium)
                     .fontDesign(.rounded)
@@ -163,8 +186,11 @@ struct TodayWidgetView: View {
                     .lineLimit(2)
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Chuỗi \(snapshot.streak) ngày. \(home.headline). \(home.detail)")
+        .accessibilityHint(home.accessibilityHint)
         .containerBackground(for: .widget) {
-            let colors = Sky.colors(at: entry.date)
+            let colors = Sky.colors(mode: entry.skyMode, at: entry.date)
             LinearGradient(colors: [colors[1], colors[4], colors[7]], startPoint: .top, endPoint: .bottom)
         }
     }
@@ -232,6 +258,7 @@ public struct TodayWidget: Widget {
     public static let kind = "TodayWidget"
     /// App nhận link này trong `onOpenURL` để mở camera có mặt / ra về.
     public static let captureURL = URL(string: "imin://capture")
+    public static let todayURL = URL(string: "imin://today")
 
     public init() {}
 

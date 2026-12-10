@@ -65,7 +65,9 @@ struct TodayState: Equatable, Sendable {
     /// Giữ tương thích với test cũ: có mặt được khi chưa nghỉ và chưa xong ngày.
     var canCheckIn: Bool { canHoldToCheckIn }
 
-    static func make(data: AttendanceData, now: Date, calendar: Calendar) -> TodayState {
+    static func make(
+        data: AttendanceData, now: Date, calendar: Calendar, requiresCheckOutPhoto: Bool = false
+    ) -> TodayState {
         let key = calendar.dayKey(for: now)
         let nowParts = calendar.dateComponents([.hour, .minute], from: now)
         let nowMinutes = (nowParts.hour ?? 0) * 60 + (nowParts.minute ?? 0)
@@ -73,7 +75,9 @@ struct TodayState: Equatable, Sendable {
         let isNearWorkEnd = nowMinutes >= (workEndMinutes - 60)
 
         if let checkIn = data.checkins[key] {
-            if let worked = StreakRules.workedMinutes(checkIn) {
+            // Widget khoá vẫn đọc bản ghi cũ chỉ có giờ ra theo cách cũ.
+            if (!requiresCheckOutPhoto || checkIn.checkOut?.photoFile != nil),
+               let worked = StreakRules.workedMinutes(checkIn) {
                 let workedClock = DayText.clock(hour: worked / 60, minute: worked % 60)
                 return TodayState(
                     kind: .checkedOut,
@@ -172,6 +176,15 @@ struct TodayState: Equatable, Sendable {
             action: action,
             isNearWorkEnd: isNearWorkEnd
         )
+    }
+
+    func rhythmStatus(data: AttendanceData, now: Date, calendar: Calendar) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: now)
+        let minutes = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        if kind == .late, minutes >= data.workEndHour * 60 + data.workEndMinute {
+            return "Đã qua giờ làm, vẫn kịp trước nửa đêm"
+        }
+        return status
     }
 
     /// Câu trạng thái giọng mềm sau khi đã có mặt (mục 9 / Hướng B): đi muộn vẫn được khen.

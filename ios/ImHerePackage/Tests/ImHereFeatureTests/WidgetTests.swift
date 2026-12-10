@@ -67,10 +67,9 @@ struct WidgetSnapshotTests {
         return data
     }
 
-    @Test func workdayWithoutCheckInInvitesCapture() {
+    @Test func lockScreenShowsMissingCheckIn() {
         let snapshot = WidgetSnapshot.make(data: data(checkIns: [(8, 8, 50, (17, 30))]), now: date(9, 8), calendar: calendar)
         #expect(snapshot.headline == "Chưa có mặt")
-        #expect(snapshot.needsCheckIn)
         #expect(!snapshot.isDoneToday)
         #expect(snapshot.streak == 1)
     }
@@ -79,7 +78,6 @@ struct WidgetSnapshotTests {
         let snapshot = WidgetSnapshot.make(data: data(checkIns: [(8, 8, 50, (17, 30)), (9, 8, 44, nil)]), now: date(9, 10), calendar: calendar)
         #expect(snapshot.headline == "Vào 8:44")
         #expect(snapshot.isDoneToday)
-        #expect(!snapshot.needsCheckIn)
         #expect(snapshot.streak == 2)
         #expect(snapshot.workingSince == date(9, 8, 44))
         #expect(snapshot.workEnd == date(9, 18))
@@ -88,7 +86,6 @@ struct WidgetSnapshotTests {
     @Test func checkedOutShowsBothTimes() {
         let snapshot = WidgetSnapshot.make(data: data(checkIns: [(9, 8, 44, (17, 46))]), now: date(9, 18), calendar: calendar)
         #expect(snapshot.headline == "Đã ra về")
-        #expect(snapshot.detail == "8:44 → 17:46")
         #expect(snapshot.workingSince == nil)
         #expect(snapshot.lockDetail == "8:44 → 17:46")
     }

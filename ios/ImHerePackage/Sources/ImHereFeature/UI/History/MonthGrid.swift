@@ -139,17 +139,13 @@ struct DayCell: View {
     @Environment(AttendanceStore.self) private var store
     @Environment(\.sky) private var sky
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.todayStart) private var todayStart
 
     let day: HistoryDay
     let detailNamespace: Namespace.ID
     let onSelect: (DaySelection) -> Void
 
-    private var isStackedPhoto: Bool {
-        if case let .photo(checkIn) = day.kind {
-            return checkIn.checkOut?.photoFile != nil
-        }
-        return false
-    }
+    private var todayKey: DayKey { store.calendar.dayKey(for: todayStart) }
 
     var body: some View {
         if case let .photo(checkIn) = day.kind {
@@ -250,6 +246,17 @@ struct DayCell: View {
                                     .padding(4)
                             }
                         }
+                        .overlay(alignment: .bottomLeading) {
+                            if day.key < todayKey {
+                                Image(systemName: "circle.lefthalf.filled")
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(Sky.onPhoto.opacity(0.92))
+                                    .frame(width: 16, height: 16)
+                                    .background(Sky.photoScrim.opacity(0.55), in: .circle)
+                                    .padding(4)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                         .clipShape(.rect(cornerRadius: Metrics.cellCorner))
                 }
             }
@@ -306,12 +313,12 @@ struct DayCell: View {
         case let .photo(checkIn):
             let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
             let videoSuffix = hasVideo ? ", video" : ""
-            if let checkOut = checkIn.checkOut {
+            if let checkOut = checkIn.checkOut, checkOut.photoFile != nil {
                 let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
-                let photoSuffix = checkOut.photoFile != nil ? ", 2 ảnh" : ""
-                return "\(dayName), vào \(inClock), ra \(outClock)\(photoSuffix)\(videoSuffix)"
+                return "\(dayName), vào \(inClock), ra \(outClock), 2 ảnh\(videoSuffix)"
             }
-            return "\(dayName), vào \(inClock)\(videoSuffix)"
+            let status = day.key < todayKey ? ", chưa chụp ra về" : day.key == todayKey ? ", đang làm" : ""
+            return "\(dayName), vào \(inClock)\(status)\(videoSuffix)"
         case .off:
             return "\(dayName), nghỉ"
         case .missed:
