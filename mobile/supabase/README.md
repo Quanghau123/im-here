@@ -12,7 +12,7 @@ Trên giao diện Supabase mới:
    - Copy **Publishable key (`default`)** có dạng `sb_publishable_...` (dùng trực tiếp thay cho `anon` key cũ; **không** dùng `Secret keys` `sb_secret_...` trong app).
    - *(Hoặc bấm **View legacy API keys** ở góc trên phải nếu muốn lấy key `eyJ...` kiểu cũ).*
 2. **Lấy Project URL (`EXPO_PUBLIC_SUPABASE_URL`):**
-   - Ở menu bên trái, vào **INTEGRATIONS → Data API** (hoặc bấm nút **Connect** màu xanh lá ở thanh trên cùng) và copy **Project URL** dạng `https://xxxx.supabase.co`.
+   - Ở menu bên trái, vào **INTEGRATIONS → Data API** (hoặc bấm nút **Connect** màu xanh lá ở thanh trên cùng) và copy **Project URL** dạng `https://xxxx.supabase.co` *(chỉ lấy phần gốc `https://xxxx.supabase.co`, **bỏ** đuôi `/rest/v1` nếu thấy).*
 3. Tạo file `mobile/.env` (từ `mobile/.env.example`):
    ```env
    EXPO_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
