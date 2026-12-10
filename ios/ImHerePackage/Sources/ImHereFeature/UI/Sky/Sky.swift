@@ -47,6 +47,52 @@ enum Sky: Hashable, Sendable {
 
     var isDark: Bool { self == .night }
 
+    /// Tên hiển thị của khung trời.
+    var title: String {
+        switch self {
+        case .dawn: "Sáng sớm"
+        case .day: "Ban ngày"
+        case .dusk: "Hoàng hôn"
+        case .night: "Đêm"
+        }
+    }
+
+    /// SF Symbol đại diện cho khung trời.
+    var symbolName: String {
+        switch self {
+        case .dawn: "sunrise.fill"
+        case .day: "sun.max.fill"
+        case .dusk: "sunset.fill"
+        case .night: "moon.stars.fill"
+        }
+    }
+
+    /// Lời chào dịu theo khung trời cho dải chân màn Hôm nay.
+    var greeting: String {
+        switch self {
+        case .dawn: "Sáng sớm dịu nhẹ"
+        case .day: "Nắng chiều dịu"
+        case .dusk: "Hoàng hôn êm ả"
+        case .night: "Đêm yên tĩnh"
+        }
+    }
+
+    /// Giờ đại diện dùng cho cung mặt trời/trăng khi người dùng ép cố định khung trời.
+    var representativeHour: Double {
+        switch self {
+        case .dawn: 7.5
+        case .day: 13.5
+        case .dusk: 17.5
+        case .night: 22.0
+        }
+    }
+
+    /// Chuỗi trạng thái bầu trời cho pill góc phải màn Cài đặt (vd "Ban ngày · Tự động" / "Đêm · Cố định").
+    static func settingsStatusText(sky: Sky, mode: Mode) -> String {
+        let suffix = mode == .auto ? "Tự động" : "Cố định"
+        return "\(sky.title) · \(suffix)"
+    }
+
     // MARK: - Trộn màu theo phút (M7)
 
     /// Các mốc chuyển khung trời trong ngày (phút từ 00:00) cùng khung trước → sau.
@@ -112,7 +158,29 @@ enum Sky: Hashable, Sendable {
     /// Chữ trên nền `ink` đặc (nút ngày làm việc đang bật).
     var inkInverse: Color { isDark ? Self.rgb(0x1C1A2E) : Self.rgb(0xF7F2FF) }
     var accent: Color { Self.rgb(0xF26B33) }
+    /// Đầu dải màu cam ấm trên thanh tiến độ ngày làm.
+    var accentLight: Color { Self.rgb(0xF5894E) }
+    /// Chữ/icon cam trên bề mặt kính — đạt WCAG AA ≥ 4.5:1 trên mọi khung trời (`SkyTests`).
+    var accentTextHex: UInt32 { isDark ? 0xFFAD85 : 0x8E2C06 }
+    var accentText: Color { Self.rgb(accentTextHex) }
+    /// Nền cam dịu bên trong vòng tiến độ đã hoàn thành.
+    var accentRingFill: Color { accent.opacity(isDark ? 0.22 : 0.14) }
+    /// Rãnh vòng tiến độ và thanh hành trình ngày làm.
+    var track: Color { ink.opacity(isDark ? 0.18 : 0.12) }
+    /// Vạch mốc giờ vào trên trục ngày làm.
+    var tick: Color { ink.opacity(isDark ? 0.42 : 0.34) }
+    /// Viền trắng/tối quanh chấm vị trí hiện tại trên trục ngày làm.
+    var dotBorder: Color { isDark ? Self.rgb(0x1C1A2E) : .white }
     var surface: Color { isDark ? .white.opacity(0.09) : .white.opacity(0.55) }
+    /// Lớp tăng độ đục nhẹ cho thẻ tóm tắt Lịch sử (tách lớp với thẻ tháng bên dưới).
+    var summaryCardTint: Color { isDark ? .white.opacity(0.05) : .white.opacity(0.24) }
+    /// Bề mặt kính nhẹ cho từng thẻ tháng trong Lịch sử.
+    var softCardSurface: Color { isDark ? .white.opacity(0.07) : .white.opacity(0.28) }
+    /// Viền mảnh cho thẻ tháng nhẹ.
+    var softCardBorder: Color { isDark ? .white.opacity(0.14) : .white.opacity(0.46) }
+    /// Hệ số kính tham chiếu dùng để kiểm tra tương phản `accentText` trong `SkyTests`.
+    static let glassLightAlpha = 0.44
+    static let glassDarkAlpha = 0.12
 
     /// Thẻ hôm nay: ban ngày là radial tối, ban đêm là kính sáng có viền.
     var viewfinderTop: Color { Self.rgb(0x3D3352) }
@@ -130,6 +198,115 @@ enum Sky: Hashable, Sendable {
     static let detailBackground: Color = .black
     /// Viền trong 1pt cho các ô xem trước bầu trời (P2-20, giúp ô Đêm tách khỏi nền đêm).
     static let previewInnerBorder: Color = .white.opacity(0.12)
+
+    // MARK: - Token khí quyển (Bầu trời sống)
+
+    /// Lõi mặt trời và hào quang ban ngày/sáng sớm/hoàng hôn.
+    var sunCore: Color {
+        switch self {
+        case .dawn: Self.rgb(0xFFFDF2)
+        case .day: Self.rgb(0xFFFDF4)
+        case .dusk: Self.rgb(0xFFE7BA)
+        case .night: Self.rgb(0xF4F1FF)
+        }
+    }
+
+    var sunGlow: Color {
+        switch self {
+        case .dawn: Self.rgb(0xFFD8A8)
+        case .day: Self.rgb(0xFFE8B9)
+        case .dusk: Self.rgb(0xF8A68E)
+        case .night: Self.rgb(0xA2A8F5)
+        }
+    }
+
+    /// Mây lụa và hạt nắng. Opacity phía sau vùng chữ luôn bị kẹp ≤ 14% tại `SkyAtmosphereLayer`.
+    var cloudTint: Color {
+        isDark ? Self.rgb(0xC6C2FF) : .white
+    }
+
+    var horizonGlow: Color {
+        switch self {
+        case .dawn: Self.rgb(0xFFCEA6)
+        case .day: Self.rgb(0xFFD6AE)
+        case .dusk: Self.rgb(0xFFB385)
+        case .night: Self.rgb(0x7260C4)
+        }
+    }
+
+    var moonColor: Color { Self.rgb(0xF4F1FF) }
+    var moonGlow: Color { Self.rgb(0xC8CCFF) }
+    var starColor: Color { Self.rgb(0xF5F2FF) }
+    var starWarmColor: Color { Self.rgb(0xFFE6C8) }
+    var shootingStarColor: Color { Self.rgb(0xFFF6E6) }
+
+    /// Hạt và vòng sáng cho phản hồi check-in Sunburst Ripple.
+    var sunburstCore: Color { Self.rgb(0xFFF8E6) }
+    var sunburstGlow: Color { accentLight }
+
+    /// Vầng sáng dịu bên trong vòng 68pt khi chưa vào.
+    var waitingHalo: Color { isDark ? Self.rgb(0xE2E0FF) : accent }
+
+    // MARK: - Token linh vật "Đốm" (bảng màu đổi theo khung trời)
+
+    var companionTop: Color {
+        switch self {
+        case .dawn: Self.rgb(0xFFF8EC)
+        case .day: Self.rgb(0xFFF8E8)
+        case .dusk: Self.rgb(0xFFF0E4)
+        case .night: Self.rgb(0xEAE6FF)
+        }
+    }
+
+    var companionBottom: Color {
+        switch self {
+        case .dawn: Self.rgb(0xFFD0A8)
+        case .day: Self.rgb(0xFFC896)
+        case .dusk: Self.rgb(0xF9B096)
+        case .night: Self.rgb(0xB0ABFA)
+        }
+    }
+
+    var companionStroke: Color {
+        isDark ? .white.opacity(0.45) : accent.opacity(0.28)
+    }
+
+    var companionFeature: Color { Self.rgb(0x1C1A2E) }
+    static let companionEyeHighlight: Color = .white
+
+    var companionBlush: Color {
+        isDark ? Self.rgb(0xFF9EB5).opacity(0.42) : accent.opacity(0.34)
+    }
+
+    var companionTopAccent: Color {
+        isDark ? Self.rgb(0xFFE09E) : accent.opacity(0.88)
+    }
+
+    /// Linh vật "Mây": trắng mây ngả xanh trời, đêm ngả tím nhạt.
+    var cloudBuddyTop: Color { isDark ? Self.rgb(0xF2F0FF) : Self.rgb(0xFFFFFF) }
+    var cloudBuddyBottom: Color {
+        switch self {
+        case .dawn: Self.rgb(0xF4DCEB)
+        case .day: Self.rgb(0xCFE6FF)
+        case .dusk: Self.rgb(0xF6D5D0)
+        case .night: Self.rgb(0xC4C0F2)
+        }
+    }
+
+    /// Lớp tối dưới chữ trắng ở đáy ảnh: đậm đủ từ 30% dải để cả dòng chữ trên cùng vẫn đọc được trên áo sáng.
+    static let bottomTextScrim = LinearGradient(
+        stops: [.init(color: .clear, location: 0), .init(color: photoScrim.opacity(0.6), location: 0.3)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
+    static let companionCrownFill: Color = rgb(0xFFB84D)
+    static let companionCrownStroke: Color = rgb(0xD97A18)
+    static let companionSpark: Color = rgb(0xFFB84D)
+
+    /// Nền tròn đồng hồ trên ô Tự động của `SkyPicker`.
+    static let autoBadgeFill: Color = .white.opacity(0.92)
+    static let autoBadgeInk: Color = rgb(0x1C1A2E)
 
     var colors: [Color] { hexes.map(Self.rgb) }
 

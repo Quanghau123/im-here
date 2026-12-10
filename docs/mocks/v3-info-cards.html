@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Mock v3 — khối thông tin Hôm nay / Lịch sử</title>
+<!-- Mock tĩnh để duyệt bố cục. Màu, cỡ chữ, kích thước thẻ lấy từ code (Sky.swift, Motion.swift Metrics, TodayView). -->
+<style>
+@font-face { font-family: R; src: url(file:///System/Library/Fonts/SFNSRounded.ttf); }
+@font-face { font-family: P; src: url(file:///System/Library/Fonts/SFNS.ttf); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #4a4a52; display: flex; gap: 18px; padding: 18px; font-family: P, -apple-system, sans-serif; color: #1C1A2E; }
+.col { display: flex; flex-direction: column; gap: 10px; }
+.cap { font: 600 20px P; color: #fff; }
+.cap small { font-weight: 400; opacity: .7; }
+.shot { width: 402px; height: 874px; border-radius: 44px; display: block; }
+.phone { width: 402px; height: 874px; border-radius: 44px; overflow: hidden; position: relative; }
+
+/* Bầu trời: xấp xỉ MeshGradient 3×3 bằng 3 dải ngang trộn dọc */
+.sky { position: absolute; inset: 0; }
+.sky i { position: absolute; inset: 0; }
+.day  i:nth-child(1) { background: linear-gradient(90deg,#7DB8F2,#93C6F5,#A9D2F7); }
+.day  i:nth-child(2) { background: linear-gradient(90deg,#C4E0F7,#D6E9F7,#CFE4F5); -webkit-mask: linear-gradient(transparent 10%, #000 40%, #000 52%, transparent 85%); }
+.day  i:nth-child(3) { background: linear-gradient(90deg,#F7EFE3,#F5F0E8,#FAF3EA); -webkit-mask: linear-gradient(transparent 45%, #000 95%); }
+.dawn i:nth-child(1) { background: linear-gradient(90deg,#9EB3ED,#BDB8F0,#DBBDE6); }
+.dawn i:nth-child(2) { background: linear-gradient(90deg,#FAC2B3,#FFCCA3,#FCBDB3); -webkit-mask: linear-gradient(transparent 10%, #000 40%, #000 52%, transparent 85%); }
+.dawn i:nth-child(3) { background: linear-gradient(90deg,#FFE6C7,#FFDBB3,#FFEBD6); -webkit-mask: linear-gradient(transparent 45%, #000 95%); }
+.dusk i:nth-child(1) { background: linear-gradient(90deg,#A796DB,#BE92CF,#D898C2); }
+.dusk i:nth-child(2) { background: linear-gradient(90deg,#F19AA6,#F8A68E,#F29AA0); -webkit-mask: linear-gradient(transparent 10%, #000 40%, #000 52%, transparent 85%); }
+.dusk i:nth-child(3) { background: linear-gradient(90deg,#FFC48A,#FFCF96,#FFBF8C); -webkit-mask: linear-gradient(transparent 45%, #000 95%); }
+
+.status { position: absolute; top: 0; left: 0; right: 0; height: 54px; display: flex; justify-content: space-between; align-items: center; padding: 6px 34px 0 50px; font: 600 17px P; }
+.status b { font-weight: 600; letter-spacing: 2px; }
+.content { position: absolute; top: 54px; left: 0; right: 0; bottom: 0; }
+
+.sec { color: rgba(28,26,46,.8); }
+.date { font: 600 13px P; letter-spacing: 1.2px; text-transform: uppercase; }
+.big { font: 600 88px/1 R; letter-spacing: -2.5px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.line { font: 500 20px P; margin-top: 4px; }
+.head { padding: 12px 24px 0; }
+
+/* Khối thông tin mới: kính, bo 24, viền sáng mảnh */
+.glass { background: rgba(255,255,255,.42); backdrop-filter: blur(24px) saturate(1.4); -webkit-backdrop-filter: blur(24px) saturate(1.4);
+         border: 1px solid rgba(255,255,255,.6); border-radius: 24px; box-shadow: 0 10px 30px rgba(60,40,90,.10); }
+.info { margin: 16px 16px 0; padding: 14px 16px 12px; }
+.cols { display: grid; grid-template-columns: 1fr 1px 1fr 1px 1fr; align-items: stretch; }
+.cols .v { width: 1px; background: rgba(28,26,46,.12); }
+.cell { padding: 0 4px; }
+.cell:first-child { padding-left: 0; }
+.lab { font: 600 11px P; letter-spacing: .6px; text-transform: uppercase; color: rgba(28,26,46,.8); }
+.val { font: 600 24px/1.15 R; font-variant-numeric: tabular-nums; margin-top: 4px; }
+.val.dim { color: rgba(28,26,46,.45); }
+.bar { margin-top: 14px; }
+.bar .track { height: 6px; border-radius: 3px; background: rgba(28,26,46,.12); position: relative; }
+.bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: #F26B33; }
+.bar .ends { display: flex; justify-content: space-between; font: 500 12px P; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.hr { height: 1px; background: rgba(28,26,46,.12); margin: 12px 0 10px; }
+.streak { display: flex; align-items: center; justify-content: space-between; }
+.streak .l { display: flex; align-items: center; gap: 8px; font: 600 17px P; }
+.streak .r { font: 500 15px P; }
+.flame { width: 16px; height: 20px; }
+
+/* Cuộn phim */
+.strip { position: relative; height: 320px; margin-top: 18px; }
+.card { position: absolute; width: 224px; height: 320px; border-radius: 32px; overflow: hidden; }
+.card.center { left: 89px; top: 0; box-shadow: 0 18px 40px rgba(60,30,60,.22); }
+.card.prev { left: -170px; top: 20px; transform: scale(.88) rotate(-3deg); opacity: .85; }
+.card.next { left: 357px; top: 20px; transform: scale(.88); border: 2px dashed rgba(242,107,51,.45); background: transparent; }
+.photo-in  { background: linear-gradient(170deg,#F26B33 0%,#E96B78 55%,#7A4F96 100%); }
+.photo-out { background: linear-gradient(170deg,#5B428F 0%,#463A85 60%,#2B2A5E 100%); }
+.person { position: absolute; inset: 0; }
+.person::before { content:""; position:absolute; left:50%; top:30%; width:38%; aspect-ratio:1; border-radius:50%; transform:translateX(-50%); background:#FDECD6; }
+.person::after  { content:""; position:absolute; left:50%; top:64%; width:72%; height:60%; border-radius:50% 50% 0 0; transform:translateX(-50%); background:#FDECD6; }
+.photo-out .person::before, .photo-out .person::after { background: #DCD5F5; }
+.scrim { position:absolute; left:0; right:0; bottom:0; height:38%; background:linear-gradient(transparent, rgba(0,0,0,.42)); }
+.plabel { position:absolute; left:18px; bottom:16px; color:#fff; font:600 13px P; }
+.backcard { position:absolute; overflow:hidden; width:224px; height:320px; border-radius:32px; left:99px; top:-6px; transform: rotate(7deg) scale(.94); }
+.viewfinder { background:#26223F; display:flex; align-items:center; justify-content:center; color:#fff; font:600 20px P; }
+.viewfinder::before { content:""; position:absolute; inset:20px; border:3px solid rgba(255,255,255,.85); border-radius:6px;
+  -webkit-mask: linear-gradient(#000 0 0) top left/32px 32px no-repeat, linear-gradient(#000 0 0) top right/32px 32px no-repeat,
+                linear-gradient(#000 0 0) bottom left/32px 32px no-repeat, linear-gradient(#000 0 0) bottom right/32px 32px no-repeat; }
+.action { text-align:center; font:600 15px P; margin-top: 16px; }
+
+/* Tab bar */
+.tabs { position:absolute; left:66px; right:66px; bottom:30px; height:62px; border-radius:31px; display:flex; align-items:center; justify-content:space-around;
+        background:rgba(255,250,240,.75); border:1px solid rgba(255,255,255,.7); box-shadow:0 8px 24px rgba(0,0,0,.08); font:500 11px P; }
+.tabs div { display:flex; flex-direction:column; align-items:center; gap:3px; padding:6px 18px; border-radius:24px; }
+.tabs .on { background:rgba(242,107,51,.14); color:#D9541C; }
+.tabs .ic { width:22px; height:22px; border-radius:6px; background:currentColor; opacity:.9; }
+.tabs .on .ic { border-radius:50%; }
+
+/* Lịch sử */
+.title { font: 700 34px R; padding: 10px 20px 0; }
+.stats { margin: 14px 16px 0; padding: 14px 6px; display:grid; grid-template-columns: 1fr 1px 1fr 1px 1fr 1px 1fr; }
+.stats .v { width:1px; background: rgba(28,26,46,.12); }
+.stat { text-align:center; }
+.stat .val { font-size: 22px; margin-top: 0; }
+.stat .lab { text-transform:none; letter-spacing:0; font: 500 12px P; margin-top: 3px; }
+.month { margin: 22px 16px 0; }
+.mhead { display:flex; align-items:baseline; justify-content:space-between; padding: 0 4px; }
+.mhead h3 { font: 700 20px R; }
+.mhead span { font: 500 13px P; }
+.wk, .grid { display:grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+.wk { margin-top: 10px; font: 600 12px P; text-align:center; }
+.grid { margin-top: 8px; }
+.d { aspect-ratio: 3/4; border-radius: 10px; position: relative; font: 600 11px P; padding: 4px 5px; color: rgba(28,26,46,.8); }
+.d.n { font-weight: 400; }
+.d.p { color:#fff; }
+.d.p .ph { position:absolute; inset:0; border-radius:10px; overflow:hidden; }
+.d.p .ph::after { content:""; position:absolute; inset:0; background:linear-gradient(rgba(0,0,0,.45), transparent 45%); }
+.d.p.two::before { content:""; position:absolute; inset:0; border-radius:10px; background:linear-gradient(170deg,#5B428F,#2B2A5E); transform: translate(2px,-2px) rotate(6deg) scale(.9); }
+.d.p.two .ph { inset: 3px; }
+.d.p span { position:relative; z-index:1; }
+.d.off { background: rgba(255,255,255,.55); }
+.d.off::after { content:"☾"; position:absolute; left:50%; top:52%; transform:translate(-50%,-50%); font-size:16px; color: rgba(28,26,46,.6); }
+.d.abs { border: 1px solid rgba(28,26,46,.2); }
+.d.today { border: 2px dashed rgba(242,107,51,.8); }
+.d .ph .person::before { width: 44%; top: 26%; }
+.d .ph .person::after { width: 80%; top: 62%; }
+.note { font: 400 15px/1.45 P; color: #eee; width: 402px; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="flame" viewBox="0 0 16 20"><path d="M8 0c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-7 0 2 1 3 2 3 0-3-1-5 1-8z" fill="#F26B33"/></symbol>
+</svg>
+
+<!-- 1. Hiện tại: đã vào -->
+<div class="col">
+  <div class="cap">Hiện tại · đã vào</div>
+  <img class="shot" src="../screens/v2-h8-t0-in.png">
+</div>
+
+<!-- 2. Mock: chưa vào -->
+<div class="col">
+  <div class="cap">Mock · chưa vào <small>8:38</small></div>
+  <div class="phone">
+    <div class="sky dawn"><i></i><i></i><i></i></div>
+    <div class="status"><b>8:38</b><span>●●● ▮</span></div>
+    <div class="content">
+      <div class="head">
+        <div class="date sec">Thứ Năm, 10 tháng 12</div>
+        <div class="big">8:38</div>
+        <div class="line sec">Còn 22 phút tới giờ làm</div>
+      </div>
+      <div class="glass info">
+        <div class="cols">
+          <div class="cell"><div class="lab">Giờ vào</div><div class="val">9:00</div></div><div class="v"></div>
+          <div class="cell" style="padding-left:12px"><div class="lab">Giờ về</div><div class="val">18:00</div></div><div class="v"></div>
+          <div class="cell" style="padding-left:12px"><div class="lab">Tuần này</div><div class="val">35:40</div></div>
+        </div>
+        <div class="hr"></div>
+        <div class="streak"><div class="l"><svg class="flame"><use href="#flame"/></svg>5 ngày liên tiếp</div><div class="r sec">Kỷ lục 21</div></div>
+      </div>
+      <div class="strip">
+        <div class="card prev photo-in"><div class="person"></div></div>
+        <div class="card center viewfinder">Giữ để có mặt</div>
+        <div class="card next"></div>
+      </div>
+      <div class="action sec">Hôm nay nghỉ</div>
+    </div>
+    <div class="tabs"><div class="on"><span class="ic"></span>Hôm nay</div><div><span class="ic"></span>Lịch sử</div><div><span class="ic"></span>Cài đặt</div></div>
+  </div>
+</div>
+
+<!-- 3. Mock: đã vào, đang làm -->
+<div class="col">
+  <div class="cap">Mock · đã vào <small>14:05</small></div>
+  <div class="phone">
+    <div class="sky day"><i></i><i></i><i></i></div>
+    <div class="status"><b>14:05</b><span>●●● ▮</span></div>
+    <div class="content">
+      <div class="head">
+        <div class="date sec">Thứ Năm, 10 tháng 12</div>
+        <div class="big">8:12</div>
+        <div class="line sec">Có mặt lúc 8:12 · sớm 48 phút</div>
+      </div>
+      <div class="glass info">
+        <div class="cols">
+          <div class="cell"><div class="lab">Đã làm</div><div class="val">5:53</div></div><div class="v"></div>
+          <div class="cell" style="padding-left:12px"><div class="lab">Còn lại</div><div class="val">3:55</div></div><div class="v"></div>
+          <div class="cell" style="padding-left:12px"><div class="lab">Tuần này</div><div class="val">41:33</div></div>
+        </div>
+        <div class="bar">
+          <div class="track"><div class="fill" style="width:56%"></div></div>
+          <div class="ends sec"><span>9:00</span><span>18:00</span></div>
+        </div>
+        <div class="hr"></div>
+        <div class="streak"><div class="l"><svg class="flame"><use href="#flame"/></svg>6 ngày liên tiếp</div><div class="r sec">Kỷ lục 21</div></div>
+      </div>
+      <div class="strip">
+        <div class="card prev photo-in"><div class="person"></div></div>
+        <div class="card center photo-in"><div class="person"></div><div class="scrim"></div><div class="plabel">Hôm nay</div></div>
+        <div class="card next"></div>
+      </div>
+    </div>
+    <div class="tabs"><div class="on"><span class="ic"></span>Hôm nay</div><div><span class="ic"></span>Lịch sử</div><div><span class="ic"></span>Cài đặt</div></div>
+  </div>
+</div>
+
+<!-- 4. Mock: đã ra -->
+<div class="col">
+  <div class="cap">Mock · đã ra <small>18:20</small></div>
+  <div class="phone">
+    <div class="sky dusk"><i></i><i></i><i></i></div>
+    <div class="status"><b>18:20</b><span>●●● ▮</span></div>
+    <div class="content">
+      <div class="head">
+        <div class="date sec">Thứ Năm, 10 tháng 12</div>
+        <div class="big">9:33</div>
+        <div class="line sec">Hôm nay làm 9 giờ 33 phút</div>
+      </div>
+      <div class="glass info">
+        <div class="cols">
+          <div class="cell"><div class="lab">Vào</div><div class="val">8:12</div></div><div class="v"></div>
+          <div class="cell" style="padding-left:12px"><div class="lab">Ra</div><div class="val">17:45</div></div><div class="v"></div>
+          <div class="cell" style="padding-left:12px"><div class="lab">Tuần này</div><div class="val">45:13</div></div>
+        </div>
+        <div class="hr"></div>
+        <div class="streak"><div class="l"><svg class="flame"><use href="#flame"/></svg>6 ngày liên tiếp</div><div class="r sec">Kỷ lục 21</div></div>
+      </div>
+      <div class="strip">
+        <div class="card prev photo-in"><div class="person"></div></div>
+        <div class="backcard photo-out"><div class="person"></div></div>
+        <div class="card center photo-in"><div class="person"></div><div class="scrim"></div><div class="plabel">Hôm nay</div></div>
+        <div class="card next"></div>
+      </div>
+    </div>
+    <div class="tabs"><div class="on"><span class="ic"></span>Hôm nay</div><div><span class="ic"></span>Lịch sử</div><div><span class="ic"></span>Cài đặt</div></div>
+  </div>
+</div>
+
+<!-- 5. Hiện tại: Lịch sử -->
+<div class="col">
+  <div class="cap">Hiện tại · Lịch sử</div>
+  <img class="shot" src="../screens/v2-h8-t1.png">
+</div>
+
+<!-- 6. Mock: Lịch sử -->
+<div class="col">
+  <div class="cap">Mock · Lịch sử</div>
+  <div class="phone">
+    <div class="sky dawn"><i></i><i></i><i></i></div>
+    <div class="status"><b>8:38</b><span>●●● ▮</span></div>
+    <div class="content">
+      <div class="title">Lịch sử</div>
+      <div class="glass stats">
+        <div class="stat"><div class="val">5</div><div class="lab sec">ngày liên tiếp</div></div><div class="v"></div>
+        <div class="stat"><div class="val">8:44</div><div class="lab sec">giờ đến TB</div></div><div class="v"></div>
+        <div class="stat"><div class="val">9:11</div><div class="lab sec">giờ làm TB</div></div><div class="v"></div>
+        <div class="stat"><div class="val">21</div><div class="lab sec">kỷ lục</div></div>
+      </div>
+
+      <div class="glass month" style="padding:14px 12px 12px">
+        <div class="mhead"><h3>Tháng 12</h3><span class="sec">5/6 ngày · đến TB 8:44</span></div>
+        <div class="wk sec"><div>T2</div><div>T3</div><div>T4</div><div>T5</div><div>T6</div><div>T7</div><div>CN</div></div>
+        <div class="grid">
+          <div></div>
+          <div class="d abs">1</div>
+          <div class="d p two"><div class="ph photo-in"><div class="person"></div></div><span>2</span></div>
+          <div class="d p two"><div class="ph photo-in"><div class="person"></div></div><span>3</span></div>
+          <div class="d p"><div class="ph photo-in"><div class="person"></div></div><span>4</span></div>
+          <div class="d n">5</div><div class="d n">6</div>
+          <div class="d p two"><div class="ph photo-in"><div class="person"></div></div><span>7</span></div>
+          <div class="d off">8</div>
+          <div class="d p two"><div class="ph photo-in"><div class="person"></div></div><span>9</span></div>
+          <div class="d today">10</div>
+          <div class="d n">11</div><div class="d n">12</div><div class="d n">13</div>
+        </div>
+      </div>
+
+      <div class="glass month" style="padding:14px 12px 12px">
+        <div class="mhead"><h3>Tháng 11</h3><span class="sec">19/20 ngày · đến TB 8:39</span></div>
+        <div class="wk sec"><div>T2</div><div>T3</div><div>T4</div><div>T5</div><div>T6</div><div>T7</div><div>CN</div></div>
+        <div class="grid">
+          <div></div><div></div><div></div><div></div><div></div><div></div><div class="d n">1</div>
+          <div class="d p two"><div class="ph photo-in"><div class="person"></div></div><span>2</span></div>
+          <div class="d p two"><div class="ph photo-in"><div class="person"></div></div><span>3</span></div>
+          <div class="d p"><div class="ph photo-in"><div class="person"></div></div><span>4</span></div>
+          <div class="d p two"><div class="ph photo-in"><div class="person"></div></div><span>5</span></div>
+          <div class="d p two"><div class="ph photo-in"><div class="person"></div></div><span>6</span></div>
+          <div class="d n">7</div><div class="d n">8</div>
+        </div>
+      </div>
+    </div>
+    <div class="tabs"><div><span class="ic"></span>Hôm nay</div><div class="on"><span class="ic"></span>Lịch sử</div><div><span class="ic"></span>Cài đặt</div></div>
+  </div>
+</div>
+
+</body>
+</html>

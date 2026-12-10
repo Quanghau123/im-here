@@ -107,4 +107,76 @@ public enum StreakRules {
         guard count > 0 else { return nil }
         return Int((Double(total) / Double(count)).rounded())
     }
+
+    /// Tổng số phút làm việc trong tuần (bắt đầu Thứ Hai) chứa `weekOf`.
+    /// Ngày đã ra lấy theo `workedMinutes`; ngày hôm nay đang làm chưa ra tính tới `now`;
+    /// ngày cũ quên ra hoặc ngày tương lai không cộng.
+    public static func weekWorkedMinutes(
+        _ data: AttendanceData,
+        weekOf reference: Date,
+        now: Date,
+        calendar: Calendar
+    ) -> Int {
+        let referenceStart = calendar.startOfDay(for: reference)
+        let todayStart = calendar.startOfDay(for: now)
+        let mondayOffset = (calendar.component(.weekday, from: referenceStart) + 5) % 7
+        guard let weekStart = calendar.date(byAdding: .day, value: -mondayOffset, to: referenceStart) else {
+            return 0
+        }
+
+        var total = 0
+        for offset in 0..<7 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: weekStart) else { continue }
+            if day > todayStart { break }
+            let key = calendar.dayKey(for: day)
+            guard let checkIn = data.checkins[key] else { continue }
+            if let worked = workedMinutes(checkIn) {
+                total += worked
+            } else if day == todayStart {
+                total += max(0, Int(now.timeIntervalSince(checkIn.time) / 60))
+            }
+        }
+        return total
+    }
+
+    /// Tỉ lệ đi làm trong tháng chứa `monthOf` tính tới `today`:
+    /// - `present`: số ngày phải làm mà đã có mặt (tính tới hôm nay); có mặt ngày không phải làm không tính.
+    /// - `required`: số ngày phải làm (`isDue`) từ lần có mặt đầu tiên tới hôm nay;
+    ///   không tính hôm nay nếu hôm nay chưa có mặt.
+    public static func monthAttendance(
+        _ data: AttendanceData,
+        monthOf reference: Date,
+        today: Date,
+        calendar: Calendar
+    ) -> (present: Int, required: Int) {
+        let todayStart = calendar.startOfDay(for: today)
+        let earliest = data.checkins.keys
+            .compactMap { calendar.date(for: $0) }
+            .filter { $0 <= todayStart }
+            .min()
+        guard let earliest else { return (present: 0, required: 0) }
+
+        let parts = calendar.dateComponents([.year, .month], from: reference)
+        guard let year = parts.year,
+              let month = parts.month,
+              let firstOfMonth = calendar.date(from: DateComponents(year: year, month: month, day: 1)),
+              let dayRange = calendar.range(of: .day, in: .month, for: firstOfMonth)
+        else { return (present: 0, required: 0) }
+
+        var present = 0
+        var required = 0
+        for day in dayRange {
+            guard let date = calendar.date(from: DateComponents(year: year, month: month, day: day)) else {
+                continue
+            }
+            if date > todayStart { break }
+            guard date >= earliest, isDue(data, day: date, calendar: calendar) else { continue }
+            // Chỉ đếm ngày phải làm, để "có mặt" không bao giờ vượt "phải làm" (vd có mặt thứ Bảy chưa đánh dấu tăng ca).
+            let isPresent = data.checkins[calendar.dayKey(for: date)] != nil
+            if date == todayStart, !isPresent { continue }
+            required += 1
+            if isPresent { present += 1 }
+        }
+        return (present: present, required: required)
+    }
 }

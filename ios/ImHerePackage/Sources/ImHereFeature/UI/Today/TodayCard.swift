@@ -109,6 +109,14 @@ struct TodayCard: View {
     let checkOutPhotoOnTop: Bool
     let checkOutInFrontZIndex: Bool
     let checkOutDealTrigger: Int
+    var celebrationTrigger: Int = 0
+    var isCelebratingCheckIn: Bool = false
+
+    @AppStorage(Companion.storageKey) private var companion = Companion.dom
+
+    private var showsPerchedCompanion: Bool {
+        companion.isVisible && (state.kind == .checkedIn || state.kind == .checkedOut) && checkIn != nil
+    }
 
     var body: some View {
         ZStack {
@@ -129,6 +137,26 @@ struct TodayCard: View {
                 .trim(from: 0, to: progress)
                 .stroke(sky.accent, style: StrokeStyle(lineWidth: borderLineWidth, lineCap: .round))
                 .opacity(progress > 0 ? borderOpacity : 0)
+        }
+        .overlay {
+            if celebrationTrigger > 0 {
+                SunburstRingOverlay(trigger: celebrationTrigger)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if showsPerchedCompanion {
+                // Đốm đậu trên mép trên thẻ selfie (nằm ngoài vùng ảnh, không che mặt).
+                CompanionView(
+                    sky: sky,
+                    mood: isCelebratingCheckIn ? .joy : .happy,
+                    size: 52,
+                    isPerched: true,
+                    hopTrigger: celebrationTrigger
+                )
+                .shadow(color: Sky.shadow.opacity(0.16), radius: 6, y: 4)
+                .offset(x: -18, y: -35)
+                .transition(.opacity)
+            }
         }
         .scaleEffect(isHolding && !reduceMotion ? 0.96 : 1)
         .animation(isHolding ? Motion.press : Motion.holdPop, value: isHolding)
@@ -152,6 +180,12 @@ struct TodayCard: View {
                 SelfieImage(dayKey: dayKey, kind: .checkIn, checkIn: checkIn, size: .card) { MissingPhoto() }
             }
             .clipped()
+            .overlay(alignment: .topLeading) {
+                if store.hasVideo(for: dayKey) {
+                    VideoBadge(style: .card)
+                        .padding(14)
+                }
+            }
             .overlay(alignment: .bottom) {
                 todayCardLabel(checkIn: checkIn)
             }
@@ -231,7 +265,7 @@ struct TodayCard: View {
     @ViewBuilder
     private func todayCardLabel(checkIn: CheckIn) -> some View {
         if state.kind == .checkedIn {
-            // P2-13: bỏ giờ trên thẻ hôm nay; chỉ hiện kính mờ "Giữ để ra về" từ (giờ tan − 60′), trước đó chỉ "Hôm nay".
+            // Gần giờ tan (giờ tan − 60′): hiện kính mờ "Giữ để ra về"; trước đó hiện "Hôm nay" + "Giữ để ra về khi tan làm".
             if state.isNearWorkEnd {
                 Text("Giữ để ra về")
                     .font(.footnote.weight(.semibold))
@@ -247,34 +281,41 @@ struct TodayCard: View {
                     )
                     .transition(.opacity)
             } else {
-                Text("Hôm nay")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Sky.onPhoto)
-                    .opacity(0.9)
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        LinearGradient(colors: [.clear, Sky.photoScrim.opacity(0.45)], startPoint: .top, endPoint: .bottom)
-                    )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Hôm nay")
+                        .font(.system(.subheadline, design: .rounded, weight: .semibold))
+                    Text("Giữ để ra về khi tan làm")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Sky.onPhoto.opacity(0.88))
+                }
+                .foregroundStyle(Sky.onPhoto)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    Sky.bottomTextScrim
+                )
             }
         } else if let checkOut = checkIn.checkOut {
-            // Đã ra: giờ lớn hiện tổng giờ làm (9:33), trên thẻ hiện gọn "Hôm nay" + "8:12 → 17:45".
+            // Đã ra: giờ lớn hiện tổng giờ làm (9:33), trên thẻ hiện "8:12 → 17:45" + "Hôm nay · 2 ảnh".
             let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
             let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
+            let subtitle = checkOut.photoFile != nil ? "Hôm nay · 2 ảnh" : "Hôm nay"
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(inClock) → \(outClock)")
                     .font(.system(.subheadline, design: .rounded, weight: .semibold).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
-                Text("Hôm nay")
-                    .font(.footnote.weight(.semibold))
-                    .opacity(0.85)
+                Text(subtitle)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Sky.onPhoto.opacity(0.88))
             }
             .foregroundStyle(Sky.onPhoto)
-            .padding(16)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                LinearGradient(colors: [.clear, Sky.photoScrim.opacity(0.5)], startPoint: .top, endPoint: .bottom)
+                Sky.bottomTextScrim
             )
         }
     }

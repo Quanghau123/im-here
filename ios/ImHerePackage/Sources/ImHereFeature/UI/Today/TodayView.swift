@@ -14,8 +14,6 @@ struct TodayView: View {
     var onFirstCheckIn: () -> Void = {}
     var onOpenSettings: () -> Void = {}
 
-    @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 88
-
     @Namespace private var detailNamespace
     @Namespace private var cameraNamespace
 
@@ -50,6 +48,11 @@ struct TodayView: View {
     @State private var checkOutPhotoOnTop = false
     @State private var checkOutInFrontZIndex = false
     @State private var checkOutDealTrigger = 0
+
+    // Phản hồi check-in (Sunburst Ripple + Companion Hop, ≤ 1.1s)
+    @State private var celebrationTrigger = 0
+    @State private var isCelebratingCheckIn = false
+    @State private var celebrationJoyTask: Task<Void, Never>?
 
     // Xem lớn & lỗi
     @State private var selectedDay: DaySelection?
@@ -91,7 +94,7 @@ struct TodayView: View {
                 resetHoldBorderAfterCancel()
             }
         }
-        .alert("Không lưu được ảnh", isPresented: errorAlertBinding) {
+        .alert("Không lưu được", isPresented: errorAlertBinding) {
             Button("Đóng", role: .cancel) {}
         } message: {
             Text(errorMessage ?? "")
@@ -103,14 +106,40 @@ struct TodayView: View {
     }
 
     private func content(now: Date, state: TodayState) -> some View {
-        ZStack {
-            SkyBackground()
+        let rhythmMetrics = WorkdayRhythmMetrics.make(
+            data: store.data,
+            state: state,
+            todayCheckIn: todayCheckIn,
+            now: now,
+            calendar: store.calendar
+        )
+        let statusText = displayedStatusOverride ?? state.status
+
+        return ZStack {
+            SkyBackground(showsCelestialShowcase: true)
             GeometryReader { geo in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        header(now: now, state: state)
-                        // P2-15: phần dư tập trung giữa header và thẻ để streak bám sát thẻ (16pt) và nút phụ cách tab bar 8pt.
-                        Spacer(minLength: 16)
+                        topBar(now: now)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 10)
+
+                        WorkdayRhythmCard(
+                            state: state,
+                            statusText: statusText,
+                            metrics: rhythmMetrics
+                        )
+                        .padding(.horizontal, 16)
+                        .padding(.top, 12)
+
+                        if state.kind == .firstDay {
+                            firstDayScheduleHint
+                                .padding(.horizontal, 22)
+                                .padding(.top, 8)
+                        }
+
+                        Spacer(minLength: 38)
+
                         FilmStrip(
                             items: items,
                             todayKey: todayKey,
@@ -124,23 +153,27 @@ struct TodayView: View {
                             checkOutPhotoOnTop: checkOutPhotoOnTop,
                             checkOutInFrontZIndex: checkOutInFrontZIndex,
                             checkOutDealTrigger: checkOutDealTrigger,
+                            celebrationTrigger: celebrationTrigger,
+                            isCelebratingCheckIn: isCelebratingCheckIn,
                             detailNamespace: detailNamespace,
                             cameraNamespace: cameraNamespace,
                             onPressing: handlePressing,
                             onComplete: { completeHold(now: now, state: state) },
                             onSelectPhoto: { selectedDay = $0 }
                         )
-                        streakRow
+
+                        Spacer(minLength: 16)
+
+                        footerSection(state: state)
                             .padding(.horizontal, 24)
-                            .padding(.top, 16)
-                        Spacer(minLength: 12)
-                        secondaryAction(state.action)
+                            .padding(.bottom, 16)
                     }
                     .frame(minHeight: geo.size.height)
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
             }
+            SunburstMotesOverlay(trigger: celebrationTrigger)
         }
     }
 
@@ -163,35 +196,41 @@ struct TodayView: View {
         )
     }
 
-    private func header(now: Date, state: TodayState) -> some View {
-        let statusText = displayedStatusOverride ?? state.status
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(DayText.header(now, calendar: store.calendar))
-                .font(.footnote.weight(.semibold))
-                .tracking(1.2)
-                .foregroundStyle(sky.inkSecondary)
-            // Mục 9: giờ lớn đổi theo trạng thái; chỉ animate numericText khi displayMode đổi, không animate mỗi phút.
-            Text(state.bigDisplay)
-                .font(.system(size: min(clockSize, 124), weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .tracking(-2.5)
+    private func topBar(now: Date) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+
+        return layout {
+            Text(DayText.long(now, calendar: store.calendar))
+                .font(.system(.subheadline, design: .rounded, weight: .semibold))
                 .foregroundStyle(sky.ink)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .contentTransition(reduceMotion ? .opacity : .numericText())
-                .animation(reduceMotion ? Motion.reducedReveal : Motion.numericSmooth, value: state.displayMode)
-                .padding(.top, -4)
-            Text(statusText)
-                .font(.title3.weight(.medium))
-                .foregroundStyle(sky.inkSecondary)
-                .contentTransition(.opacity)
                 .fixedSize(horizontal: false, vertical: true)
-            if state.kind == .firstDay {
-                firstDayScheduleHint
+
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: 8)
             }
+
+            streakPill
         }
-        .padding(.horizontal, 24)
-        .padding(.top, 12)
+    }
+
+    private var streakPill: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "flame.fill")
+                .foregroundStyle(sky.accent.opacity(shownStreak > 0 ? 1 : 0.45))
+                .symbolEffect(.bounce.up, value: reduceMotion ? 0 : flameBounceCount)
+            Text(shownStreak > 0 ? "\(shownStreak) ngày" : "Chưa có streak")
+                .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(shownStreak)))
+                .monospacedDigit()
+                .foregroundStyle(sky.ink)
+        }
+        .font(.system(.footnote, design: .rounded, weight: .semibold))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .glassPill()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(shownStreak > 0 ? "Chuỗi \(shownStreak) ngày liên tiếp" : "Chưa có streak")
     }
 
     /// P1-10: ngày đầu hiện dòng nhỏ "Giờ vào 9:00 · Đổi" mở tab Cài đặt.
@@ -206,54 +245,75 @@ struct TodayView: View {
                     .underline()
             }
             .font(.footnote.weight(.medium))
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .padding(.top, 6)
         .accessibilityLabel("Giờ vào làm \(start), đổi trong Cài đặt")
     }
 
-    private var streakRow: some View {
-        let layout = typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-        return layout {
-            Label {
-                Text(shownStreak > 0 ? "\(shownStreak) ngày liên tiếp" : "Chưa có streak")
-                    .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(shownStreak)))
-            } icon: {
-                Image(systemName: "flame.fill")
-                    .foregroundStyle(sky.accent.opacity(shownStreak > 0 ? 1 : 0.45))
-                    .symbolEffect(.bounce.up, value: reduceMotion ? 0 : flameBounceCount)
-            }
-            .font(.headline)
-            .foregroundStyle(sky.ink)
-            if !typeSize.isAccessibilitySize { Spacer() }
-            if bestStreak > 0 {
-                Text("Kỷ lục \(bestStreak)")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(sky.inkSecondary)
-                    .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(bestStreak)))
+    private func footerSection(state: TodayState) -> some View {
+        let minutesFromStart = todayCheckIn.map {
+            StreakRules.minutesFromStart($0.time, data: store.data, calendar: store.calendar)
+        }
+        let praise = TodayFooterCopy.praise(state: state, minutesFromStart: minutesFromStart)
+        let leadText = praise ?? sky.greeting
+        let symbolName = praise != nil ? "sparkles" : sky.symbolName
+        let accessibilityText = TodayFooterCopy.footerLine(
+            state: state,
+            minutesFromStart: minutesFromStart,
+            sky: sky,
+            bestStreak: bestStreak
+        )
+
+        return Group {
+            if let action = state.action {
+                Button {
+                    perform(action)
+                } label: {
+                    Text(action.title)
+                        .contentTransition(.opacity)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(sky.ink)
+                        .padding(.horizontal, 20)
+                        .frame(minHeight: 44)
+                        .contentShape(.capsule)
+                        .glassPill(interactive: true)
+                }
+                .buttonStyle(PressScaleButtonStyle())
+            } else {
+                HStack(spacing: 7) {
+                    Image(systemName: symbolName)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(sky.isDark ? sky.accentText : sky.accent)
+                        .accessibilityHidden(true)
+
+                    footerPillText(lead: leadText, isPraise: praise != nil)
+                        .font(.footnote.weight(.medium))
+                        .monospacedDigit()
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .glassPill()
+                .frame(minHeight: 44)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(accessibilityText)
             }
         }
-        .accessibilityElement(children: .combine)
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
-    private func secondaryAction(_ action: TodayState.Action?) -> some View {
-        Button {
-            guard let action else { return }
-            perform(action)
-        } label: {
-            Text(action?.title ?? "Hôm nay nghỉ")
-                .contentTransition(.opacity)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(sky.inkSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
-        }
-        .opacity(action == nil ? 0 : 1)
-        .disabled(action == nil)
-        .accessibilityHidden(action == nil)
+    private func footerPillText(lead: String, isPraise: Bool) -> Text {
+        let leadPart = Text(lead)
+            .fontWeight(isPraise ? .semibold : .medium)
+            .foregroundStyle(isPraise ? sky.ink : sky.inkSecondary)
+        guard bestStreak > 0 else { return leadPart }
+        let recordPart = Text(" · Kỷ lục \(bestStreak) ngày")
+            .fontWeight(isPraise ? .medium : .semibold)
+            .foregroundStyle(isPraise ? sky.inkSecondary : sky.ink)
+        return Text("\(leadPart)\(recordPart)")
     }
 
     // MARK: - Giữ 1 giây (M1, P1-1)
@@ -329,18 +389,18 @@ struct TodayView: View {
         }
     }
 
-    // MARK: - Lưu ảnh có mặt / ra về (P1-2, P1-3, M3, M4, chia bài)
+    // MARK: - Lưu ảnh / video có mặt / ra về (P1-2, P1-3, M3, M4, chia bài)
 
-    private func handleCapture(_ photo: UIImage) {
+    private func handleCapture(_ media: CapturedMedia) {
         switch captureMode {
         case .checkIn:
-            handleCheckInCapture(photo)
+            handleCheckInCapture(media)
         case .checkOut:
-            handleCheckOutCapture(photo)
+            handleCheckOutCapture(media)
         }
     }
 
-    private func handleCheckInCapture(_ photo: UIImage) {
+    private func handleCheckInCapture(_ media: CapturedMedia) {
         let captureTime = clock.now(calendar: store.calendar)
         let dayKey = store.calendar.dayKey(for: captureTime)
         let wasFirstCheckIn = store.data.checkins.isEmpty
@@ -348,19 +408,56 @@ struct TodayView: View {
         let previousStatus = TodayState.make(data: store.data, now: captureTime, calendar: store.calendar).status
 
         Task {
-            ThumbnailCache.shared.bumpRevision(dayKey: dayKey, kind: .checkIn)
-            let cacheKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkIn, time: captureTime, size: .card)
-            await ThumbnailCache.shared.prime(photo, key: cacheKey, size: .card)
+            defer {
+                if case let .video(url) = media {
+                    SelfieCaptureCleanup.removeIfTemporary(url)
+                }
+            }
+
+            let preparedVideo: VideoProcessor.ExportedVideo?
+            switch media {
+            case .photo:
+                preparedVideo = nil
+            case let .video(url):
+                do {
+                    preparedVideo = try await store.prepareVideo(url)
+                } catch {
+                    resetHoldBorderAfterCancel()
+                    errorMessage = "Không xuất được video. Thử quay lại nhé."
+                    return
+                }
+            }
 
             // Giữ trạng thái và streak cũ để xếp nhịp M4: ảnh (0s) → dòng trạng thái (0.15s) → streak + .success (0.35s).
             displayedStreakOverride = previousStreak
             displayedStatusOverride = previousStatus
 
+            let poster: UIImage
             do {
-                try withAnimation(Motion.reveal(reduceMotion: reduceMotion)) {
-                    try store.checkIn(photo: photo, at: captureTime)
+                switch media {
+                case let .photo(photo):
+                    try withAnimation(Motion.reveal(reduceMotion: reduceMotion)) {
+                        try store.checkIn(photo: photo, at: captureTime)
+                    }
+                    poster = photo
+                case .video:
+                    guard let preparedVideo else {
+                        throw AttendanceStoreError.videoExportFailed
+                    }
+                    try withAnimation(Motion.reveal(reduceMotion: reduceMotion)) {
+                        try store.commitCheckIn(prepared: preparedVideo, at: captureTime)
+                    }
+                    poster = preparedVideo.thumbnail
                 }
+
+                // Lưu xong mới nạp cache để không hiện ảnh/khung hình chưa được ghi.
+                ThumbnailCache.shared.bumpRevision(dayKey: dayKey, kind: .checkIn)
+                let savedTime = store.data.checkins[dayKey]?.time ?? captureTime
+                let cacheKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkIn, time: savedTime, size: .card)
+                await ThumbnailCache.shared.prime(poster, key: cacheKey, size: .card)
+
                 fadeOutHoldBorderOnSuccess()
+                triggerCheckInCelebration()
             } catch {
                 displayedStreakOverride = nil
                 displayedStatusOverride = nil
@@ -395,7 +492,7 @@ struct TodayView: View {
         }
     }
 
-    private func handleCheckOutCapture(_ photo: UIImage) {
+    private func handleCheckOutCapture(_ media: CapturedMedia) {
         let now = clock.now(calendar: store.calendar)
         let dayKey = store.calendar.dayKey(for: now)
         // Tránh lỗi checkOutBeforeCheckIn nếu người dùng vừa có mặt chưa đầy 1 giây (nhất là trên simulator).
@@ -407,16 +504,51 @@ struct TodayView: View {
         }()
 
         Task {
-            ThumbnailCache.shared.bumpRevision(dayKey: dayKey, kind: .checkOut)
-            let cacheKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkOut, time: captureTime, size: .card)
-            await ThumbnailCache.shared.prime(photo, key: cacheKey, size: .card)
+            defer {
+                if case let .video(url) = media {
+                    SelfieCaptureCleanup.removeIfTemporary(url)
+                }
+            }
+
+            let preparedVideo: VideoProcessor.ExportedVideo?
+            switch media {
+            case .photo:
+                preparedVideo = nil
+            case let .video(url):
+                do {
+                    preparedVideo = try await store.prepareVideo(url)
+                } catch {
+                    resetHoldBorderAfterCancel()
+                    errorMessage = "Không xuất được video ra về. Thử quay lại nhé."
+                    return
+                }
+            }
 
             checkOutPhotoOnTop = true
             checkOutInFrontZIndex = true
             do {
-                try withAnimation(Motion.reveal(reduceMotion: reduceMotion)) {
-                    try store.checkOut(photo: photo, at: captureTime)
+                let poster: UIImage
+                switch media {
+                case let .photo(photo):
+                    try withAnimation(Motion.reveal(reduceMotion: reduceMotion)) {
+                        try store.checkOut(photo: photo, at: captureTime)
+                    }
+                    poster = photo
+                case .video:
+                    guard let preparedVideo else {
+                        throw AttendanceStoreError.videoExportFailed
+                    }
+                    try withAnimation(Motion.reveal(reduceMotion: reduceMotion)) {
+                        try store.commitCheckOut(prepared: preparedVideo, at: captureTime)
+                    }
+                    poster = preparedVideo.thumbnail
                 }
+
+                // Lưu xong mới nạp cache để không hiện ảnh/khung hình chưa được ghi.
+                ThumbnailCache.shared.bumpRevision(dayKey: dayKey, kind: .checkOut)
+                let cacheKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkOut, time: captureTime, size: .card)
+                await ThumbnailCache.shared.prime(poster, key: cacheKey, size: .card)
+
                 fadeOutHoldBorderOnSuccess()
                 checkInSuccessCount += 1
             } catch {
@@ -439,6 +571,19 @@ struct TodayView: View {
                 checkOutDealTrigger += 1
                 try? await Task.sleep(for: .seconds(Motion.checkOutDealOutDuration))
                 checkOutInFrontZIndex = false
+            }
+        }
+    }
+
+    private func triggerCheckInCelebration() {
+        celebrationTrigger += 1
+        isCelebratingCheckIn = true
+        celebrationJoyTask?.cancel()
+        celebrationJoyTask = Task {
+            try? await Task.sleep(for: Motion.companionJoyHold)
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.reducedReveal) {
+                isCelebratingCheckIn = false
             }
         }
     }

@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Hướng B — Nhịp ngày (Fitness + Lumy) · I'm here v3</title>
+<style>
+@font-face { font-family: R; src: url(file:///System/Library/Fonts/SFNSRounded.ttf); }
+@font-face { font-family: P; src: url(file:///System/Library/Fonts/SFNS.ttf); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --ink: #1C1A2E;
+  --ink-sec: rgba(28, 26, 46, 0.80);
+  --accent: #F26B33;
+  --accent-text: #8E2C06;
+  --glass-strong: rgba(255, 255, 255, 0.46);
+  --glass-soft: rgba(255, 255, 255, 0.28);
+  --glass-border: rgba(255, 255, 255, 0.64);
+  --glass-shadow: 0 12px 32px rgba(40, 30, 72, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.74);
+}
+html { -webkit-font-smoothing: antialiased; }
+body {
+  background: #1B1C22; color: #F4F3F8; font-family: P, -apple-system, sans-serif;
+  padding: 28px 32px 36px; width: 1760px;
+}
+
+.board-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  margin-bottom: 22px; padding-bottom: 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+}
+.board-head h1 { font: 700 26px/1.2 R; letter-spacing: -0.02em; }
+.board-head h1 span { color: #F59467; font-weight: 600; margin-right: 10px; }
+.board-head p { font: 400 14px/1.45 P; color: rgba(244, 243, 248, 0.74); max-width: 780px; }
+
+.row { display: flex; gap: 28px; align-items: stretch; }
+.col { width: 402px; display: flex; flex-direction: column; gap: 12px; }
+.col-cap { display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px; }
+.col-cap strong { font: 600 16px/1.2 P; color: #FFFFFF; }
+.col-cap span { font: 500 13px/1.2 P; color: rgba(244, 243, 248, 0.64); font-variant-numeric: tabular-nums; }
+
+.phone {
+  width: 402px; height: 874px; border-radius: 50px; overflow: hidden; position: relative;
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.sky { position: absolute; inset: 0; }
+.sky i { position: absolute; inset: 0; }
+.dawn i:nth-child(1) { background: linear-gradient(105deg, #9EB3ED 0%, #BDB8F0 52%, #DBBDE6 100%); }
+.dawn i:nth-child(2) { background: radial-gradient(ellipse 95% 60% at 62% 40%, #FFCCA3 0%, #FAC2B3 52%, transparent 90%), linear-gradient(90deg, #FAC2B3, #FFCCA3, #FCBDB3); -webkit-mask: linear-gradient(transparent 10%, #000 38%, #000 58%, transparent 88%); }
+.dawn i:nth-child(3) { background: linear-gradient(90deg, #FFE6C7 0%, #FFDBB3 52%, #FFEBD6 100%); -webkit-mask: linear-gradient(transparent 48%, #000 94%); }
+.day i:nth-child(1) { background: linear-gradient(105deg, #7DB8F2 0%, #93C6F5 52%, #A9D2F7 100%); }
+.day i:nth-child(2) { background: radial-gradient(ellipse 95% 60% at 62% 38%, #D6E9F7 0%, #C4E0F7 54%, transparent 92%), linear-gradient(90deg, #C4E0F7, #D6E9F7, #CFE4F5); -webkit-mask: linear-gradient(transparent 10%, #000 38%, #000 58%, transparent 88%); }
+.day i:nth-child(3) { background: linear-gradient(90deg, #F7EFE3 0%, #F5F0E8 52%, #FAF3EA 100%); -webkit-mask: linear-gradient(transparent 48%, #000 94%); }
+.dusk i:nth-child(1) { background: linear-gradient(105deg, #A796DB 0%, #BE92CF 52%, #D898C2 100%); }
+.dusk i:nth-child(2) { background: radial-gradient(ellipse 95% 60% at 62% 38%, #F8A68E 0%, #F19AA6 54%, transparent 92%), linear-gradient(90deg, #F19AA6, #F8A68E, #F29AA0); -webkit-mask: linear-gradient(transparent 10%, #000 38%, #000 58%, transparent 88%); }
+.dusk i:nth-child(3) { background: linear-gradient(90deg, #FFC48A 0%, #FFCF96 52%, #FFBF8C 100%); -webkit-mask: linear-gradient(transparent 48%, #000 94%); }
+
+.status {
+  position: absolute; top: 0; left: 0; right: 0; height: 54px; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between; padding: 6px 28px 0 32px;
+}
+.status .time { font: 600 16px/1 P; font-variant-numeric: tabular-nums; }
+.island { position: absolute; left: 50%; top: 11px; transform: translateX(-50%); width: 122px; height: 35px; border-radius: 20px; background: #0B0B0F; }
+.status-icons { display: flex; align-items: center; gap: 6px; }
+
+.screen { position: absolute; top: 54px; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; }
+
+/* ====== HƯỚNG B: TODAY ====== */
+.b-topbar { display: flex; align-items: center; justify-content: space-between; padding: 10px 20px 0; }
+.b-date { font: 600 15px/1.2 R; color: var(--ink); letter-spacing: -0.01em; }
+.b-streak-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 12px; border-radius: 999px;
+  background: var(--glass-strong); border: 1px solid var(--glass-border);
+  box-shadow: 0 4px 12px rgba(40, 30, 72, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+  font: 600 13px/1 R; font-variant-numeric: tabular-nums; color: var(--ink);
+}
+
+.b-card {
+  margin: 12px 16px 0; padding: 16px 18px 15px; border-radius: 26px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+}
+.b-card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.b-time-block { display: flex; flex-direction: column; gap: 2px; }
+.b-time-label { font: 500 13px/1.25 P; color: var(--ink-sec); }
+.b-big { font: 700 50px/1.02 R; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* Fixed: only direct child ring svg rotates! */
+.ring-wrap { position: relative; width: 68px; height: 68px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.ring-wrap > svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.ring-center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; z-index: 1; }
+.ring-center strong { display: block; font: 700 14px/1.05 R; font-variant-numeric: tabular-nums; color: var(--ink); }
+.ring-center span { display: block; font: 500 11px/1.1 P; color: var(--ink-sec); margin-top: 1px; }
+
+.b-journey { margin-top: 14px; }
+.b-track { position: relative; height: 7px; border-radius: 999px; background: rgba(28, 26, 46, 0.12); }
+.b-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: linear-gradient(90deg, #F5894E 0%, #F26B33 100%); }
+.b-tick { position: absolute; top: -2px; bottom: -2px; width: 2px; border-radius: 1px; background: rgba(28, 26, 46, 0.34); }
+.b-dot {
+  position: absolute; top: 50%; transform: translate(-50%, -50%);
+  width: 13px; height: 13px; border-radius: 50%;
+  background: #F26B33; border: 2.5px solid #FFFFFF;
+  box-shadow: 0 2px 6px rgba(28, 26, 46, 0.25);
+}
+.b-axis {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-top: 8px; font: 500 12px/1.1 P; font-variant-numeric: tabular-nums; color: var(--ink-sec);
+}
+.b-axis .mid { font-weight: 600; color: var(--ink); }
+
+.strip-wrap { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; }
+.strip { position: relative; width: 402px; height: 308px; }
+.card {
+  position: absolute; width: 216px; height: 308px; border-radius: 32px; overflow: hidden;
+  outline: 1px solid rgba(0, 0, 0, 0.10); outline-offset: -1px;
+}
+.card.center { left: 93px; top: 0; box-shadow: 0 20px 40px rgba(34, 24, 58, 0.24), 0 4px 10px rgba(34, 24, 58, 0.10); z-index: 3; }
+.card.prev { left: -148px; top: 14px; transform: scale(0.88) rotate(-3.5deg); opacity: 0.78; box-shadow: 0 12px 26px rgba(34, 24, 58, 0.16); z-index: 1; }
+.card.next { left: 342px; top: 14px; transform: scale(0.88); border: 2px dashed rgba(28, 26, 46, 0.22); background: rgba(255, 255, 255, 0.12); outline: none; z-index: 1; }
+.backcard {
+  position: absolute; width: 216px; height: 308px; border-radius: 32px;
+  left: 104px; top: -6px; transform: rotate(7deg) scale(0.94);
+  overflow: hidden; box-shadow: 0 14px 30px rgba(34, 24, 58, 0.20);
+  outline: 1px solid rgba(0, 0, 0, 0.10); outline-offset: -1px; z-index: 2;
+}
+
+/* Soft Portrait Bokeh (NO position override!) */
+.photo::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,0.09) 1px, transparent 0); background-size: 3px 3px; opacity: 0.26; mix-blend-mode: overlay; pointer-events: none; }
+.p-sunlit { background: radial-gradient(circle at 72% 20%, rgba(255,246,222,0.94) 0%, rgba(255,206,152,0.56) 26%, transparent 56%), radial-gradient(circle at 22% 76%, rgba(236,118,86,0.78) 0%, transparent 54%), linear-gradient(155deg, #D97A58 0%, #C46874 48%, #534172 100%); }
+.p-daylight { background: radial-gradient(circle at 30% 20%, rgba(255,252,244,0.92) 0%, rgba(210,232,252,0.55) 28%, transparent 58%), radial-gradient(circle at 78% 72%, rgba(242,168,122,0.68) 0%, transparent 55%), linear-gradient(160deg, #5C8BC4 0%, #8CA8C8 46%, #455276 100%); }
+.p-dusk { background: radial-gradient(circle at 72% 26%, rgba(255,212,164,0.86) 0%, rgba(235,134,126,0.48) 32%, transparent 62%), radial-gradient(circle at 25% 74%, rgba(126,98,184,0.74) 0%, transparent 56%), linear-gradient(165deg, #4B3B78 0%, #7C5286 52%, #262048 100%); }
+.p-sage { background: radial-gradient(circle at 64% 26%, rgba(252,245,224,0.88) 0%, transparent 52%), radial-gradient(circle at 28% 76%, rgba(128,174,152,0.68) 0%, transparent 56%), linear-gradient(155deg, #648E82 0%, #7A9A96 48%, #385157 100%); }
+.p-amber { background: radial-gradient(circle at 38% 24%, rgba(255,236,194,0.90) 0%, transparent 50%), radial-gradient(circle at 74% 80%, rgba(214,108,72,0.72) 0%, transparent 56%), linear-gradient(160deg, #C87E52 0%, #A9645A 50%, #463452 100%); }
+.p-rose { background: radial-gradient(circle at 60% 24%, rgba(255,232,236,0.88) 0%, transparent 52%), radial-gradient(circle at 28% 78%, rgba(188,102,134,0.70) 0%, transparent 56%), linear-gradient(160deg, #B56E8C 0%, #866398 52%, #39325C 100%); }
+.p-coast { background: radial-gradient(circle at 34% 28%, rgba(246,240,220,0.86) 0%, transparent 54%), radial-gradient(circle at 72% 76%, rgba(92,146,178,0.72) 0%, transparent 56%), linear-gradient(155deg, #5A82A6 0%, #7590A8 50%, #344460 100%); }
+.p-terracotta { background: radial-gradient(circle at 66% 30%, rgba(255,226,190,0.86) 0%, transparent 54%), radial-gradient(circle at 30% 78%, rgba(196,104,82,0.74) 0%, transparent 54%), linear-gradient(160deg, #B46A56 0%, #8B5768 52%, #392C4A 100%); }
+.bokeh { position: absolute; inset: 0; pointer-events: none; }
+.bokeh::before { content: ""; position: absolute; width: 150px; height: 150px; border-radius: 50%; right: -24px; top: 14px; background: radial-gradient(circle, rgba(255,252,240,0.40), rgba(255,255,255,0) 68%); }
+.bokeh::after { content: ""; position: absolute; width: 190px; height: 190px; border-radius: 50%; left: -42px; bottom: 48px; background: radial-gradient(circle, rgba(255,230,202,0.32), rgba(255,255,255,0) 70%); }
+.lens-orb { position: absolute; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, rgba(255,255,255,0.46) 0%, rgba(255,255,255,0.12) 48%, transparent 74%); filter: blur(2px); }
+.photo-scrim { position: absolute; left: 0; right: 0; bottom: 0; height: 42%; background: linear-gradient(transparent, rgba(16, 14, 28, 0.62)); }
+.photo-meta { position: absolute; left: 18px; right: 18px; bottom: 16px; color: #FFFFFF; display: flex; flex-direction: column; gap: 2px; }
+.photo-meta .sub { font: 600 15px/1.2 R; font-variant-numeric: tabular-nums; }
+.photo-meta .cap { font: 500 13px/1.2 P; color: rgba(255, 255, 255, 0.88); }
+
+.viewfinder {
+  background: radial-gradient(circle at 50% 34%, #3D3352 0%, #1C1A2E 100%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  color: #FFFFFF; outline: 1px solid rgba(255, 255, 255, 0.14); outline-offset: -1px;
+}
+.viewfinder::before {
+  content: ""; position: absolute; inset: 20px;
+  border: 2.5px solid rgba(255, 255, 255, 0.80); border-radius: 8px;
+  -webkit-mask: linear-gradient(#000 0 0) top left/28px 28px no-repeat, linear-gradient(#000 0 0) top right/28px 28px no-repeat,
+                linear-gradient(#000 0 0) bottom left/28px 28px no-repeat, linear-gradient(#000 0 0) bottom right/28px 28px no-repeat;
+}
+.viewfinder .vf-main { font: 600 19px/1.2 R; }
+.viewfinder .vf-sub { font: 400 13px/1.2 P; color: rgba(255, 255, 255, 0.74); }
+
+.b-foot {
+  height: 142px; padding: 0 24px 100px;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+}
+.btn-ghost {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 0 20px; border-radius: 22px;
+  background: rgba(255, 255, 255, 0.36); border: 1px solid rgba(255, 255, 255, 0.56);
+  box-shadow: 0 4px 14px rgba(42, 32, 72, 0.08);
+  font: 600 14px/1 P; color: var(--ink);
+}
+.b-foot-meta { font: 500 13px/1.3 P; color: var(--ink-sec); font-variant-numeric: tabular-nums; }
+
+/* ====== HƯỚNG B: HISTORY ====== */
+.h-scroll { padding: 10px 16px 110px; display: flex; flex-direction: column; gap: 16px; }
+.h-top { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
+.h-title { font: 700 34px/1.12 R; letter-spacing: -0.025em; }
+
+.b-sum {
+  padding: 16px 18px; border-radius: 24px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  display: flex; align-items: center; gap: 16px;
+}
+.b-sum-ring { position: relative; width: 72px; height: 72px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.b-sum-ring > svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.b-sum-ring .mid { text-align: center; z-index: 1; }
+.b-sum-ring .mid strong { display: block; font: 700 18px/1 R; font-variant-numeric: tabular-nums; }
+.b-sum-ring .mid span { display: block; font: 500 11px/1.1 P; color: var(--ink-sec); margin-top: 2px; }
+
+.b-sum-info { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.b-sum-head { display: flex; align-items: baseline; justify-content: space-between; }
+.b-sum-head strong { font: 600 16px/1.2 R; }
+.b-sum-head span { font: 500 12px/1.2 P; color: var(--ink-sec); }
+.b-sum-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.b-pair-item { display: flex; flex-direction: column; gap: 2px; }
+.b-pair-item .val { font: 700 22px/1.05 R; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.b-pair-item .lab { font: 500 12px/1.2 P; color: var(--ink-sec); }
+
+/* Concentric Month Cards: 22px = 10px cell + 12px padding */
+.b-month {
+  padding: 14px 12px 12px; border-radius: 22px;
+  background: var(--glass-soft);
+  backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  border: 1px solid rgba(255, 255, 255, 0.44);
+}
+.b-mhead { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 10px; }
+.b-mhead h3 { font: 700 19px/1.15 R; letter-spacing: -0.015em; }
+.b-mprog { display: flex; align-items: center; gap: 8px; font: 500 12px/1 P; color: var(--ink-sec); font-variant-numeric: tabular-nums; }
+.b-mbar { width: 42px; height: 5px; border-radius: 3px; background: rgba(28, 26, 46, 0.14); overflow: hidden; }
+.b-mbar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+
+.wk, .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.wk { font: 600 11px/1 P; text-align: center; color: var(--ink-sec); margin-bottom: 6px; }
+.d { aspect-ratio: 3 / 4; border-radius: 10px; position: relative; font: 600 11px/1 P; font-variant-numeric: tabular-nums; padding: 4px 5px; color: var(--ink-sec); }
+.d.n { font-weight: 400; }
+.d.abs { border: 1px solid rgba(28, 26, 46, 0.24); }
+.d.today { border: 2px dashed var(--accent); color: var(--ink); }
+.d.off { background: rgba(255, 255, 255, 0.56); display: flex; align-items: center; justify-content: center; }
+.d.off .dn { position: absolute; left: 5px; top: 4px; }
+.d.p { color: #FFFFFF; padding: 0; }
+.d.p .ph { position: absolute; inset: 0; border-radius: 10px; overflow: hidden; outline: 1px solid rgba(0, 0, 0, 0.10); outline-offset: -1px; }
+.d.p .ph::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(14, 12, 24, 0.58), transparent 48%); }
+.d.p.two::before { content: ""; position: absolute; inset: 0; border-radius: 9px; background: linear-gradient(160deg, #523F7D, #292554); transform: translate(2.5px, -2px) rotate(6deg) scale(0.90); }
+.d.p.two .ph { inset: 2.5px; border-radius: 8px; }
+.d.p span { position: relative; z-index: 2; display: block; padding: 5px 6px; font: 700 11px/1 P; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28); }
+.d.p.two span { padding: 6px 7px; }
+
+.tabbar {
+  position: absolute; left: 36px; right: 36px; bottom: 24px; height: 62px; z-index: 20;
+  border-radius: 31px; display: grid; grid-template-columns: repeat(3, 1fr); align-items: center; padding: 4px;
+  background: rgba(255, 252, 246, 0.66);
+  backdrop-filter: blur(28px) saturate(1.7); -webkit-backdrop-filter: blur(28px) saturate(1.7);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 12px 32px rgba(28, 22, 48, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+.tab { height: 54px; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--ink); font: 500 11px/1 P; }
+.tab.on { background: rgba(242, 107, 51, 0.15); color: var(--accent-text); font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55); }
+.home-ind { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); width: 136px; height: 5px; border-radius: 3px; background: rgba(28, 26, 46, 0.30); z-index: 20; }
+
+.spec {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 16px; padding: 12px 14px; font: 400 12px/1.5 P; color: rgba(244, 243, 248, 0.82);
+}
+.spec b { color: #FFFFFF; font-weight: 600; }
+.spec code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; background: rgba(255, 255, 255, 0.09); color: #FFD3BE; padding: 1px 5px; border-radius: 4px; }
+.spec ul { list-style: none; display: flex; flex-direction: column; gap: 5px; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="ic-flame" viewBox="0 0 16 20"><path d="M8.8 1.2c.4 3.4 4.7 5.2 4.7 10.2a5.5 5.5 0 0 1-11 0c0-2.6 1.4-4.7 2.8-6.4-.1 1.6.7 2.6 1.6 2.8-.2-2.7.5-4.7 1.9-6.6z" fill="#F26B33"/></symbol>
+  <symbol id="ic-moon" viewBox="0 0 20 20"><path d="M12.8 13.8a5.6 5.6 0 0 1-6.6-8.4 6.2 6.2 0 1 0 8.4 8.4c-.6.1-1.2.1-1.8 0z" fill="currentColor"/><path d="M12.5 4.2h3l-2.8 3h3M15.2 8.2h2.2l-2 2.2h2.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+  <symbol id="ic-check" viewBox="0 0 20 20"><path d="M4.2 10.4l3.8 3.8 7.8-8" stroke="#8E2C06" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+  <symbol id="ic-clock" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.2" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M10 6.2v4.1l2.8 1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+  <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.6" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="2.8" x2="12" y2="5.1"/><line x1="12" y1="18.9" x2="12" y2="21.2"/><line x1="2.8" y1="12" x2="5.1" y2="12"/><line x1="18.9" y1="12" x2="21.2" y2="12"/><line x1="5.5" y1="5.5" x2="7.1" y2="7.1"/><line x1="16.9" y1="16.9" x2="18.5" y2="18.5"/><line x1="18.5" y1="5.5" x2="16.9" y2="7.1"/><line x1="7.1" y1="16.9" x2="5.5" y2="18.5"/></g></symbol>
+  <symbol id="ic-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="9.75" y="3.5" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="16" y="3.5" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="3.5" y="9.75" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="9.75" y="9.75" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="16" y="9.75" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="3.5" y="16" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="9.75" y="16" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="16" y="16" width="4.5" height="4.5" rx="1.2" fill="currentColor"/></symbol>
+  <symbol id="ic-gear" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M10.4 2.8a1.6 1.6 0 0 1 3.2 0l.3 1.8a7.4 7.4 0 0 1 1.9.8l1.5-1a1.6 1.6 0 0 1 2.3 2.3l-1 1.5c.3.6.6 1.2.8 1.9l1.8.3a1.6 1.6 0 0 1 0 3.2l-1.8.3a7.4 7.4 0 0 1-.8 1.9l1 1.5a1.6 1.6 0 0 1-2.3 2.3l-1.5-1a7.4 7.4 0 0 1-1.9.8l-.3 1.8a1.6 1.6 0 0 1-3.2 0l-.3-1.8a7.4 7.4 0 0 1-1.9-.8l-1.5 1a1.6 1.6 0 0 1-2.3-2.3l1-1.5a7.4 7.4 0 0 1-.8-1.9l-1.8-.3a1.6 1.6 0 0 1 0-3.2l1.8-.3a7.4 7.4 0 0 1 .8-1.9l-1-1.5a1.6 1.6 0 0 1 2.3-2.3l1.5 1c.6-.3 1.2-.6 1.9-.8l.3-1.8zM12 8.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z"/></symbol>
+  <symbol id="ic-signal" viewBox="0 0 18 12"><rect x="0.5" y="8" width="3" height="3.5" rx="1" fill="currentColor"/><rect x="5" y="5.8" width="3" height="5.7" rx="1" fill="currentColor"/><rect x="9.5" y="3.2" width="3" height="8.3" rx="1" fill="currentColor"/><rect x="14" y="0.5" width="3" height="11" rx="1" fill="currentColor"/></symbol>
+  <symbol id="ic-wifi" viewBox="0 0 16 12"><path d="M1.2 4.3a9.8 9.8 0 0 1 13.6 0M3.8 7a6.2 6.2 0 0 1 8.4 0M6.4 9.7a2.6 2.6 0 0 1 3.2 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><circle cx="8" cy="11.1" r="1" fill="currentColor"/></symbol>
+  <symbol id="ic-battery" viewBox="0 0 27 13"><rect x="0.75" y="0.75" width="22.5" height="11.5" rx="3.4" stroke="currentColor" stroke-width="1.2" opacity="0.45" fill="none"/><rect x="2.5" y="2.5" width="17.5" height="8" rx="2" fill="currentColor"/><path d="M24.6 4.4v4.2a1.6 1.6 0 0 0 0-4.2z" fill="currentColor" opacity="0.5"/></symbol>
+</svg>
+
+<div class="board-head">
+  <h1><span>Hướng B</span>Nhịp ngày — Vòng &amp; Trục tiến độ làm việc</h1>
+  <p>Gộp giờ lớn, vòng tiến độ và trục hành trình 9:00 → 18:00 vào 1 mô-đun kính duy nhất (không tách giờ và hộp rời nhau). Lịch sử có vòng tỉ lệ đi làm tháng ở đầu và thẻ tháng bo đồng tâm 22pt tách lớp nhẹ hơn.</p>
+</div>
+
+<div class="row">
+
+  <!-- 1. Hôm nay chưa vào -->
+  <div class="col">
+    <div class="col-cap"><strong>1. Hôm nay · Chưa vào</strong><span>8:38 · dawn</span></div>
+    <div class="phone">
+      <div class="sky dawn"><i></i><i></i><i></i></div>
+      <div class="status">
+        <span class="time">8:38</span><div class="island"></div>
+        <div class="status-icons"><svg width="17" height="11"><use href="#ic-signal"/></svg><svg width="15" height="11"><use href="#ic-wifi"/></svg><svg width="26" height="12"><use href="#ic-battery"/></svg></div>
+      </div>
+
+      <div class="screen">
+        <div class="b-topbar">
+          <span class="b-date">Thứ Năm, 10 tháng 12</span>
+          <span class="b-streak-pill"><svg width="12" height="15"><use href="#ic-flame"/></svg>5 ngày</span>
+        </div>
+
+        <div class="b-card">
+          <div class="b-card-top">
+            <div class="b-time-block">
+              <span class="b-time-label">Còn 22 phút tới giờ làm</span>
+              <span class="b-big">8:38</span>
+            </div>
+            <div class="ring-wrap">
+              <svg width="68" height="68" viewBox="0 0 68 68">
+                <circle cx="34" cy="34" r="28" stroke="rgba(28,26,46,0.16)" stroke-width="5.5" fill="none" stroke-dasharray="4.5 4.5"/>
+              </svg>
+              <div class="ring-center"><svg width="22" height="22"><use href="#ic-clock"/></svg></div>
+            </div>
+          </div>
+          <div class="b-journey">
+            <div class="b-track">
+              <div class="b-dot" style="left:6px; background:#1C1A2E;"></div>
+            </div>
+            <div class="b-axis">
+              <span>Vào 9:00</span>
+              <span class="mid">Tuần 35g 40p</span>
+              <span>Tan 18:00</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="strip-wrap">
+          <div class="strip">
+            <div class="card prev photo p-sage"><div class="bokeh"></div></div>
+            <div class="card center viewfinder">
+              <div class="vf-main">Giữ để có mặt</div>
+              <div class="vf-sub">1 giây · mở camera trước</div>
+            </div>
+            <div class="card next"></div>
+          </div>
+        </div>
+
+        <div class="b-foot">
+          <div class="btn-ghost">Hôm nay nghỉ</div>
+        </div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab on"><svg width="22" height="22"><use href="#ic-sun"/></svg>Hôm nay</div>
+        <div class="tab"><svg width="20" height="20"><use href="#ic-grid"/></svg>Lịch sử</div>
+        <div class="tab"><svg width="21" height="21"><use href="#ic-gear"/></svg>Cài đặt</div>
+      </div>
+      <div class="home-ind"></div>
+    </div>
+
+    <div class="spec">
+      <ul>
+        <li><b>Hàng đầu cân 2 bên:</b> <code>HStack</code> (Ngày trái + Streak <code>.glassEffect(.regular, in: .capsule)</code> phải)</li>
+        <li><b>Thẻ nhịp ngày:</b> 1 khối <code>.glassEffect(.regular, in: .rect(cornerRadius: 26))</code> chứa giờ <code>50pt</code> + <code>Gauge</code> vòng + thanh hành trình <code>GeometryReader</code></li>
+        <li><b>Không đếm ngược:</b> chấm mốc đứng yên ở vị trí giờ hiện tại trên trục 9:00–18:00</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 2. Hôm nay đã vào -->
+  <div class="col">
+    <div class="col-cap"><strong>2. Hôm nay · Đã vào</strong><span>14:05 · day</span></div>
+    <div class="phone">
+      <div class="sky day"><i></i><i></i><i></i></div>
+      <div class="status">
+        <span class="time">14:05</span><div class="island"></div>
+        <div class="status-icons"><svg width="17" height="11"><use href="#ic-signal"/></svg><svg width="15" height="11"><use href="#ic-wifi"/></svg><svg width="26" height="12"><use href="#ic-battery"/></svg></div>
+      </div>
+
+      <div class="screen">
+        <div class="b-topbar">
+          <span class="b-date">Thứ Năm, 10 tháng 12</span>
+          <span class="b-streak-pill"><svg width="12" height="15"><use href="#ic-flame"/></svg>6 ngày</span>
+        </div>
+
+        <div class="b-card">
+          <div class="b-card-top">
+            <div class="b-time-block">
+              <span class="b-time-label">Có mặt sớm 48 phút</span>
+              <span class="b-big">8:12</span>
+            </div>
+            <div class="ring-wrap">
+              <svg width="68" height="68" viewBox="0 0 68 68">
+                <circle cx="34" cy="34" r="28" stroke="rgba(28,26,46,0.12)" stroke-width="6" fill="none"/>
+                <circle cx="34" cy="34" r="28" stroke="#F26B33" stroke-width="6" fill="none" stroke-linecap="round" stroke-dasharray="175.9" stroke-dashoffset="61.5"/>
+              </svg>
+              <div class="ring-center"><strong>5:53</strong><span>đã làm</span></div>
+            </div>
+          </div>
+          <div class="b-journey">
+            <div class="b-track">
+              <div class="b-fill" style="width:65%"></div>
+              <div class="b-tick" style="left:11%"></div>
+              <div class="b-dot" style="left:65%"></div>
+            </div>
+            <div class="b-axis">
+              <span>Vào 8:12</span>
+              <span class="mid">Tuần 41g 33p</span>
+              <span>Tan 18:00</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="strip-wrap">
+          <div class="strip">
+            <div class="card prev photo p-sage"><div class="bokeh"></div></div>
+            <div class="card center photo p-sunlit">
+              <div class="bokeh"></div>
+              <div class="lens-orb" style="width:54px;height:54px;left:28px;top:44px;opacity:0.55"></div>
+              <div class="lens-orb" style="width:28px;height:28px;right:40px;top:116px;opacity:0.42"></div>
+              <div class="photo-scrim"></div>
+              <div class="photo-meta">
+                <div class="sub">Hôm nay</div>
+                <div class="cap">Giữ để ra về khi tan làm</div>
+              </div>
+            </div>
+            <div class="card next"></div>
+          </div>
+        </div>
+
+        <div class="b-foot">
+          <div class="b-foot-meta">Kỷ lục 21 ngày · chạm ảnh để xem lớn</div>
+        </div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab on"><svg width="22" height="22"><use href="#ic-sun"/></svg>Hôm nay</div>
+        <div class="tab"><svg width="20" height="20"><use href="#ic-grid"/></svg>Lịch sử</div>
+        <div class="tab"><svg width="21" height="21"><use href="#ic-gear"/></svg>Cài đặt</div>
+      </div>
+      <div class="home-ind"></div>
+    </div>
+
+    <div class="spec">
+      <ul>
+        <li><b>Vòng tiến độ:</b> <code>Gauge(value: elapsed, in: 0...target)</code> kiểu <code>.accessoryCircularCapacity</code> tùy chỉnh, tôn trọng <code>reduceMotion</code></li>
+        <li><b>Trục hành trình:</b> <code>Canvas</code> / <code>Capsule</code> <code>.trim()</code> thể hiện nhịp <code>8:12 → 18:00</code> kèm vạch mốc <code>9:00</code></li>
+        <li><b>Số động:</b> <code>.contentTransition(.numericText())</code> chỉ khi đổi chế độ</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 3. Hôm nay đã ra -->
+  <div class="col">
+    <div class="col-cap"><strong>3. Hôm nay · Đã ra</strong><span>18:20 · dusk</span></div>
+    <div class="phone">
+      <div class="sky dusk"><i></i><i></i><i></i></div>
+      <div class="status">
+        <span class="time">18:20</span><div class="island"></div>
+        <div class="status-icons"><svg width="17" height="11"><use href="#ic-signal"/></svg><svg width="15" height="11"><use href="#ic-wifi"/></svg><svg width="26" height="12"><use href="#ic-battery"/></svg></div>
+      </div>
+
+      <div class="screen">
+        <div class="b-topbar">
+          <span class="b-date">Thứ Năm, 10 tháng 12</span>
+          <span class="b-streak-pill"><svg width="12" height="15"><use href="#ic-flame"/></svg>6 ngày</span>
+        </div>
+
+        <div class="b-card">
+          <div class="b-card-top">
+            <div class="b-time-block">
+              <span class="b-time-label">Hôm nay đã hoàn thành</span>
+              <span class="b-big">9:33</span>
+            </div>
+            <div class="ring-wrap">
+              <svg width="68" height="68" viewBox="0 0 68 68">
+                <circle cx="34" cy="34" r="28" stroke="#F26B33" stroke-width="6" fill="rgba(242,107,51,0.14)"/>
+              </svg>
+              <div class="ring-center"><svg width="24" height="24"><use href="#ic-check"/></svg></div>
+            </div>
+          </div>
+          <div class="b-journey">
+            <div class="b-track">
+              <div class="b-fill" style="width:100%"></div>
+            </div>
+            <div class="b-axis">
+              <span>Vào 8:12</span>
+              <span class="mid">Tuần 45g 13p</span>
+              <span>Ra 17:45</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="strip-wrap">
+          <div class="strip">
+            <div class="card prev photo p-sage"><div class="bokeh"></div></div>
+            <div class="backcard photo p-dusk"><div class="bokeh"></div></div>
+            <div class="card center photo p-sunlit">
+              <div class="bokeh"></div>
+              <div class="lens-orb" style="width:54px;height:54px;left:28px;top:44px;opacity:0.55"></div>
+              <div class="lens-orb" style="width:28px;height:28px;right:40px;top:116px;opacity:0.42"></div>
+              <div class="photo-scrim"></div>
+              <div class="photo-meta">
+                <div class="sub">8:12 → 17:45</div>
+                <div class="cap">Hôm nay · 2 ảnh</div>
+              </div>
+            </div>
+            <div class="card next"></div>
+          </div>
+        </div>
+
+        <div class="b-foot">
+          <div class="b-foot-meta">Kỷ lục 21 ngày · nghỉ ngơi thôi</div>
+        </div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab on"><svg width="22" height="22"><use href="#ic-sun"/></svg>Hôm nay</div>
+        <div class="tab"><svg width="20" height="20"><use href="#ic-grid"/></svg>Lịch sử</div>
+        <div class="tab"><svg width="21" height="21"><use href="#ic-gear"/></svg>Cài đặt</div>
+      </div>
+      <div class="home-ind"></div>
+    </div>
+
+    <div class="spec">
+      <ul>
+        <li><b>Khép vòng trọn vẹn:</b> vòng cam khép kín 100% + dấu tích SVG căn giữa, trục tiến độ đầy 100% từ <code>8:12</code> tới <code>17:45</code></li>
+        <li><b>Thẻ xếp chồng:</b> <code>ZStack</code> giữ tỉ lệ 7:10 (<code>216×308</code>) đủ thở giữa thẻ nhịp ngày và tab bar</li>
+        <li><b>Dynamic Type AX1+:</b> <code>ViewThatFits</code> xếp vòng xuống dưới giờ lớn</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 4. Lịch sử -->
+  <div class="col">
+    <div class="col-cap"><strong>4. Lịch sử · Vòng tháng + Thẻ đồng tâm</strong><span>8:38 · dawn</span></div>
+    <div class="phone">
+      <div class="sky dawn"><i></i><i></i><i></i></div>
+      <div class="status">
+        <span class="time">8:38</span><div class="island"></div>
+        <div class="status-icons"><svg width="17" height="11"><use href="#ic-signal"/></svg><svg width="15" height="11"><use href="#ic-wifi"/></svg><svg width="26" height="12"><use href="#ic-battery"/></svg></div>
+      </div>
+
+      <div class="screen">
+        <div class="h-scroll">
+          <div class="h-top">
+            <div class="h-title">Lịch sử</div>
+            <span class="b-streak-pill"><svg width="12" height="15"><use href="#ic-flame"/></svg>5 ngày · Kỷ lục 21</span>
+          </div>
+
+          <div class="b-sum">
+            <div class="b-sum-ring">
+              <svg width="72" height="72" viewBox="0 0 72 72">
+                <circle cx="36" cy="36" r="29" stroke="rgba(28,26,46,0.12)" stroke-width="6.5" fill="none"/>
+                <circle cx="36" cy="36" r="29" stroke="#F26B33" stroke-width="6.5" fill="none" stroke-linecap="round" stroke-dasharray="182.2" stroke-dashoffset="30"/>
+              </svg>
+              <div class="mid"><strong>5/6</strong><span>ngày</span></div>
+            </div>
+            <div class="b-sum-info">
+              <div class="b-sum-head">
+                <strong>Nhịp tháng 12</strong>
+                <span>Sớm TB 16p</span>
+              </div>
+              <div class="b-sum-pair">
+                <div class="b-pair-item"><span class="val">8:44</span><span class="lab">Giờ đến TB</span></div>
+                <div class="b-pair-item"><span class="val">9:11</span><span class="lab">Giờ làm TB</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="b-month">
+            <div class="b-mhead">
+              <h3>Tháng 12</h3>
+              <div class="b-mprog">
+                <span class="b-mbar"><i style="width:83%"></i></span>
+                <span>5/6 ngày</span>
+              </div>
+            </div>
+            <div class="wk"><div>T2</div><div>T3</div><div>T4</div><div>T5</div><div>T6</div><div>T7</div><div>CN</div></div>
+            <div class="cal">
+              <div></div>
+              <div class="d abs">1</div>
+              <div class="d p two"><div class="ph photo p-amber"></div><span>2</span></div>
+              <div class="d p two"><div class="ph photo p-daylight"></div><span>3</span></div>
+              <div class="d p"><div class="ph photo p-sage"></div><span>4</span></div>
+              <div class="d n">5</div>
+              <div class="d n">6</div>
+              <div class="d p two"><div class="ph photo p-rose"></div><span>7</span></div>
+              <div class="d off"><span class="dn">8</span><svg width="15" height="15"><use href="#ic-moon"/></svg></div>
+              <div class="d p two"><div class="ph photo p-sunlit"></div><span>9</span></div>
+              <div class="d today">10</div>
+              <div class="d n">11</div>
+              <div class="d n">12</div>
+              <div class="d n">13</div>
+            </div>
+          </div>
+
+          <div class="b-month">
+            <div class="b-mhead">
+              <h3>Tháng 11</h3>
+              <div class="b-mprog">
+                <span class="b-mbar"><i style="width:95%"></i></span>
+                <span>19/20 ngày</span>
+              </div>
+            </div>
+            <div class="wk"><div>T2</div><div>T3</div><div>T4</div><div>T5</div><div>T6</div><div>T7</div><div>CN</div></div>
+            <div class="cal">
+              <div></div><div></div><div></div><div></div><div></div><div></div><div class="d n">1</div>
+              <div class="d p two"><div class="ph photo p-coast"></div><span>2</span></div>
+              <div class="d p two"><div class="ph photo p-terracotta"></div><span>3</span></div>
+              <div class="d p"><div class="ph photo p-sage"></div><span>4</span></div>
+              <div class="d p two"><div class="ph photo p-sunlit"></div><span>5</span></div>
+              <div class="d p two"><div class="ph photo p-dusk"></div><span>6</span></div>
+              <div class="d n">7</div>
+              <div class="d n">8</div>
+              <div class="d p two"><div class="ph photo p-amber"></div><span>9</span></div>
+              <div class="d p two"><div class="ph photo p-daylight"></div><span>10</span></div>
+              <div class="d p two"><div class="ph photo p-rose"></div><span>11</span></div>
+              <div class="d p two"><div class="ph photo p-coast"></div><span>12</span></div>
+              <div class="d p two"><div class="ph photo p-terracotta"></div><span>13</span></div>
+              <div class="d n">14</div>
+              <div class="d n">15</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab"><svg width="22" height="22"><use href="#ic-sun"/></svg>Hôm nay</div>
+        <div class="tab on"><svg width="20" height="20"><use href="#ic-grid"/></svg>Lịch sử</div>
+        <div class="tab"><svg width="21" height="21"><use href="#ic-gear"/></svg>Cài đặt</div>
+      </div>
+      <div class="home-ind"></div>
+    </div>
+
+    <div class="spec">
+      <ul>
+        <li><b>Thẻ tóm tắt chính:</b> <code>HStack</code> gồm <code>Gauge</code> tỉ lệ tháng (<code>5/6</code>) + cặp <code>8:44</code> / <code>9:11</code> chia đều 2 cột không vạch kẻ</li>
+        <li><b>Phân lớp bề mặt:</b> tóm tắt dùng <code>.glassEffect(.regular)</code> đậm hơn; khung tháng dùng <code>.ultraThinMaterial</code> nhẹ hơn</li>
+        <li><b>Bo đồng tâm:</b> khung tháng <code>22pt</code> = ô ảnh <code>10pt</code> + padding <code>12pt</code> (hoặc <code>ConcentricRectangle</code> iOS 26)</li>
+      </ul>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -84,6 +84,10 @@ struct PhotoCard: View {
         checkIn.checkOut?.photoFile != nil
     }
 
+    private var hasVideo: Bool {
+        store.hasVideo(for: dayKey)
+    }
+
     private var timeRangeText: String {
         let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
         if let checkOut = checkIn.checkOut {
@@ -124,6 +128,12 @@ struct PhotoCard: View {
                 SelfieImage(dayKey: dayKey, kind: .checkIn, checkIn: checkIn, size: size) { MissingPhoto() }
             }
             .clipped()
+            .overlay(alignment: .topTrailing) {
+                if hasVideo {
+                    VideoBadge(style: .card)
+                        .padding(14)
+                }
+            }
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(timeRangeText)
@@ -138,7 +148,7 @@ struct PhotoCard: View {
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(
-                    LinearGradient(colors: [.clear, Sky.photoScrim.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                    Sky.bottomTextScrim
                 )
             }
             .clipShape(.rect(cornerRadius: Metrics.cardCorner))
@@ -147,11 +157,12 @@ struct PhotoCard: View {
 
     private var accessibilityLabel: String {
         let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
+        let videoSuffix = hasVideo ? ", video" : ""
         if let checkOut = checkIn.checkOut {
             let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
             let photoSuffix = checkOut.photoFile != nil ? ", 2 ảnh" : ""
-            return "\(label), vào \(inClock), ra \(outClock)\(photoSuffix)"
+            return "\(label), vào \(inClock), ra \(outClock)\(photoSuffix)\(videoSuffix)"
         }
-        return "\(label), vào \(inClock), chưa có giờ ra"
+        return "\(label), vào \(inClock), chưa có giờ ra\(videoSuffix)"
     }
 }

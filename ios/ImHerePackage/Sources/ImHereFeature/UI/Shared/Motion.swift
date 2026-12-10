@@ -51,6 +51,19 @@ enum Motion {
     static let flipCancel = Animation.snappy
     static let reducedFlip = Animation.easeInOut(duration: 0.25)
 
+    // Phản hồi có mặt (Sunburst Ripple + Companion Hop, ≤ 1.1s)
+    static let sunburstDuration: TimeInterval = 1.05
+    static let sunburstRingDuration: TimeInterval = 0.72
+    static let companionHopDuration: TimeInterval = 0.72
+    static let companionJoyHold: Duration = .milliseconds(1050)
+    static let reducedCelebrationDuration: TimeInterval = 0.35
+
+    // Nhịp thở vòng chờ & chớp mắt hiếm của Đốm
+    static let waitingHaloPulse = Animation.easeInOut(duration: 3.4).repeatForever(autoreverses: true)
+    static let companionBlinkWait: TimeInterval = 4.8
+    static let companionBlinkClose: TimeInterval = 0.07
+    static let companionBlinkOpen: TimeInterval = 0.12
+
     static func reveal(reduceMotion: Bool) -> Animation {
         reduceMotion ? reducedReveal : reveal
     }
@@ -100,10 +113,15 @@ struct PressScaleButtonStyle: ButtonStyle {
 
 /// Kích thước hình khối và thông số thẻ xếp chồng dùng chung.
 enum Metrics {
-    static let cardSize = CGSize(width: 224, height: 320)
+    static let cardSize = CGSize(width: 216, height: 308)
     static let cardSpacing: CGFloat = 14
     static let cardCorner: CGFloat = 32
     static let cellCorner: CGFloat = 10
+    static let rhythmCardCorner: CGFloat = 26
+    static let summaryCardCorner: CGFloat = 26
+    static let monthCardPadding: CGFloat = 12
+    /// Bo góc đồng tâm: 10pt (ô lưới) + 12pt (padding) = 22pt.
+    static let monthCardCorner: CGFloat = cellCorner + monthCardPadding
 
     // Thẻ xếp chồng — thẻ hôm nay & cuộn phim
     static let stackCardOffset = CGSize(width: 10, height: -6)

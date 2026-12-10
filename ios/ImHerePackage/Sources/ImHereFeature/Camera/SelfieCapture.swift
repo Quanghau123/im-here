@@ -1,6 +1,23 @@
 import SwiftUI
 import UIKit
 import AVFoundation
+import UniformTypeIdentifiers
+
+/// Kết quả trả về từ camera: ảnh tĩnh hoặc đường dẫn file video tạm vừa quay.
+enum CapturedMedia: Sendable {
+    case photo(UIImage)
+    case video(URL)
+}
+
+/// Dọn file tạm do camera picker tạo ra sau khi xuất video xong (không xoá file ngoài thư mục tạm).
+enum SelfieCaptureCleanup {
+    static func removeIfTemporary(_ url: URL) {
+        let tempDir = FileManager.default.temporaryDirectory.standardizedFileURL.path(percentEncoded: false)
+        let target = url.standardizedFileURL.path(percentEncoded: false)
+        guard target.hasPrefix(tempDir) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+}
 
 /// Nguồn zoom cho màn camera (M2).
 struct CameraZoomSource {
@@ -9,12 +26,13 @@ struct CameraZoomSource {
 }
 
 extension View {
-    /// Chụp selfie: máy thật mở camera trước và trả ảnh sau `onDismiss` (P1-2); simulator trả ngay ảnh giả.
+    /// Chụp ảnh hoặc quay video ngắn (tối đa 3 giây): máy thật mở camera trước và trả kết quả sau `onDismiss` (P1-2);
+    /// simulator trả ngay ảnh giả.
     func selfieCapture(
         isPresented: Binding<Bool>,
         isCheckOut: Bool = false,
         zoomSource: CameraZoomSource? = nil,
-        onCapture: @escaping (UIImage) -> Void,
+        onCapture: @escaping (CapturedMedia) -> Void,
         onCancel: @escaping () -> Void = {}
     ) -> some View {
         modifier(
@@ -35,14 +53,14 @@ private struct SelfieCaptureModifier: ViewModifier {
     @Binding var isPresented: Bool
     let isCheckOut: Bool
     let zoomSource: CameraZoomSource?
-    let onCapture: (UIImage) -> Void
+    let onCapture: (CapturedMedia) -> Void
     let onCancel: () -> Void
 
     func body(content: Content) -> some View {
         content
             .onChange(of: isPresented) { _, presented in
                 guard presented else { return }
-                onCapture(SimulatorSelfie.make(isCheckOut: isCheckOut))
+                onCapture(.photo(SimulatorSelfie.make(isCheckOut: isCheckOut)))
                 isPresented = false
             }
     }
@@ -54,15 +72,16 @@ private struct SelfieCaptureModifier: ViewModifier {
     @Binding var isPresented: Bool
     let isCheckOut: Bool
     let zoomSource: CameraZoomSource?
-    let onCapture: (UIImage) -> Void
+    let onCapture: (CapturedMedia) -> Void
     let onCancel: () -> Void
 
     @State private var showsDeniedAlert = false
-    /// Giữ ảnh tạm để chỉ chèn vào store khi `fullScreenCover` đã đóng xong (P1-2).
-    @State private var pendingImage: UIImage?
+    /// Giữ kết quả tạm để chỉ chèn vào store khi `fullScreenCover` đã đóng xong (P1-2).
+    @State private var pendingMedia: CapturedMedia?
     @Environment(\.openURL) private var openURL
 
-    /// Chỉ hiện camera khi đã được bật và không bị chặn quyền.
+    /// Chỉ hiện camera khi đã được bật và không bị chặn quyền camera.
+    /// Quyền micro bị từ chối vẫn cho mở camera và quay video không tiếng.
     private var pickerBinding: Binding<Bool> {
         Binding(
             get: { isPresented && !showsDeniedAlert && !Self.cameraBlocked },
@@ -101,19 +120,22 @@ private struct SelfieCaptureModifier: ViewModifier {
                 }
                 Button("Để sau", role: .cancel) {}
             } message: {
-                Text("Bật camera cho I'm here trong Cài đặt để selfie có mặt.")
+                Text("Bật camera cho imin trong Cài đặt để chụp ảnh hoặc quay video có mặt.")
             }
     }
 
     @ViewBuilder
     private var cameraContent: some View {
         let picker = CameraPicker(
-            onCapture: { image in
-                pendingImage = image
+            onCapture: { media in
+                pendingMedia = media
                 isPresented = false
             },
             onCancel: {
-                pendingImage = nil
+                if case let .video(url) = pendingMedia {
+                    SelfieCaptureCleanup.removeIfTemporary(url)
+                }
+                pendingMedia = nil
                 isPresented = false
             }
         )
@@ -127,9 +149,9 @@ private struct SelfieCaptureModifier: ViewModifier {
     }
 
     private func handleDismiss() {
-        if let image = pendingImage {
-            pendingImage = nil
-            onCapture(image)
+        if let media = pendingMedia {
+            pendingMedia = nil
+            onCapture(media)
         } else {
             onCancel()
         }
@@ -137,14 +159,21 @@ private struct SelfieCaptureModifier: ViewModifier {
 }
 
 private struct CameraPicker: UIViewControllerRepresentable {
-    let onCapture: (UIImage) -> Void
+    let onCapture: (CapturedMedia) -> Void
     let onCancel: () -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
         picker.sourceType = .camera
+        let available = Set(UIImagePickerController.availableMediaTypes(for: .camera) ?? [])
+        let desired = [UTType.image.identifier, UTType.movie.identifier].filter { available.contains($0) }
+        if !desired.isEmpty {
+            picker.mediaTypes = desired
+        }
         picker.cameraDevice = .front
         picker.cameraCaptureMode = .photo
+        picker.videoMaximumDuration = VideoProcessor.maxDurationSeconds
+        picker.videoQuality = .typeHigh
         picker.allowsEditing = false
         picker.delegate = context.coordinator
         return picker
@@ -158,10 +187,10 @@ private struct CameraPicker: UIViewControllerRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        private let onCapture: (UIImage) -> Void
+        private let onCapture: (CapturedMedia) -> Void
         private let onCancel: () -> Void
 
-        init(onCapture: @escaping (UIImage) -> Void, onCancel: @escaping () -> Void) {
+        init(onCapture: @escaping (CapturedMedia) -> Void, onCancel: @escaping () -> Void) {
             self.onCapture = onCapture
             self.onCancel = onCancel
         }
@@ -170,8 +199,19 @@ private struct CameraPicker: UIViewControllerRepresentable {
             _ picker: UIImagePickerController,
             didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
         ) {
-            if let image = info[.originalImage] as? UIImage {
-                onCapture(image)
+            if let sourceURL = info[.mediaURL] as? URL {
+                // Sao chép sang file tạm riêng để file không bị hệ thống dọn mất khi picker đóng.
+                let ext = sourceURL.pathExtension.isEmpty ? "mov" : sourceURL.pathExtension
+                let stagedURL = FileManager.default.temporaryDirectory
+                    .appending(path: "imhere-capture-\(UUID().uuidString).\(ext)", directoryHint: .notDirectory)
+                do {
+                    try FileManager.default.copyItem(at: sourceURL, to: stagedURL)
+                    onCapture(.video(stagedURL))
+                } catch {
+                    onCapture(.video(sourceURL))
+                }
+            } else if let image = info[.originalImage] as? UIImage {
+                onCapture(.photo(image))
             } else {
                 onCancel()
             }

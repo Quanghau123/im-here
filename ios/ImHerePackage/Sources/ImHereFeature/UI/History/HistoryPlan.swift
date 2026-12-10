@@ -18,20 +18,102 @@ struct HistoryDay: Identifiable, Equatable, Sendable {
     var id: DayKey { key }
 }
 
-/// Một tháng trong màn Lịch sử, kèm số ô trống đầu tháng (tuần bắt đầu Thứ Hai).
+/// Một tháng trong màn Lịch sử, kèm số ô trống đầu tháng (tuần bắt đầu Thứ Hai) và tỉ lệ đi làm tháng đó.
 struct HistoryMonth: Identifiable, Equatable, Sendable {
     let year: Int
     let month: Int
     let title: String
     let leadingBlanks: Int
     let days: [HistoryDay]
+    let presentDays: Int
+    let requiredDays: Int
+    let isCurrentMonth: Bool
 
     var id: String { "\(year)-\(month)" }
+
+    /// Tỉ lệ hoàn thành tháng kẹp trong 0…1.
+    var attendanceRatio: Double {
+        if requiredDays > 0 {
+            return min(1, Double(presentDays) / Double(requiredDays))
+        }
+        return presentDays > 0 ? 1 : 0
+    }
+
+    /// Hiện tem "Trọn tháng" phủ các ô trống hàng đầu: tháng đã qua, đủ 100% ngày làm và trống ≥ 4 ô đầu.
+    var showsFullMonthStamp: Bool {
+        !isCurrentMonth && leadingBlanks >= 4 && requiredDays > 0 && presentDays == requiredDays
+    }
+}
+
+/// Tóm tắt nhịp tháng hiện tại cho thẻ đầu màn Lịch sử.
+struct HistorySummary: Equatable, Sendable {
+    let month: Int
+    let presentDays: Int
+    let requiredDays: Int
+    let averageArrivalHour: Int?
+    let averageArrivalMinute: Int?
+    let averageWorkedMinutes: Int?
+    /// Số phút đến sớm trung bình so với giờ vào; chỉ có giá trị khi đến sớm hơn giờ vào (muộn/đúng giờ là `nil`).
+    let earlyAverageMinutes: Int?
+
+    var attendanceRatio: Double {
+        if requiredDays > 0 {
+            return min(1, Double(presentDays) / Double(requiredDays))
+        }
+        return presentDays > 0 ? 1 : 0
+    }
+
+    var averageArrivalText: String {
+        guard let hour = averageArrivalHour, let minute = averageArrivalMinute else { return "—" }
+        return DayText.clock(hour: hour, minute: minute)
+    }
+
+    var averageArrivalTotalMinutes: Int? {
+        guard let hour = averageArrivalHour, let minute = averageArrivalMinute else { return nil }
+        return hour * 60 + minute
+    }
+
+    var averageWorkedText: String {
+        guard let minutes = averageWorkedMinutes else { return "—" }
+        return DayText.clock(hour: minutes / 60, minute: minutes % 60)
+    }
+
+    var earlyBadgeText: String? {
+        guard let early = earlyAverageMinutes, early > 0 else { return nil }
+        return "Sớm TB \(DayText.shortDuration(minutes: early))"
+    }
 }
 
 /// Dựng dữ liệu lưới lịch sử theo tháng — hàm thuần.
 enum HistoryPlan {
     static let maxMonths = 120
+
+    /// Tóm tắt nhịp tháng hiện tại (chứa `today`).
+    static func summary(data: AttendanceData, today: Date, calendar: Calendar) -> HistorySummary {
+        let todayStart = calendar.startOfDay(for: today)
+        let month = calendar.component(.month, from: todayStart)
+        let attendance = StreakRules.monthAttendance(data, monthOf: todayStart, today: todayStart, calendar: calendar)
+        let averageArrival = StreakRules.averageArrival(data, inMonthOf: todayStart, calendar: calendar)
+        let averageWorked = StreakRules.averageWorkedMinutes(data, inMonthOf: todayStart, calendar: calendar)
+
+        let earlyAverageMinutes: Int? = {
+            guard let averageArrival else { return nil }
+            let startMinutes = data.workStartHour * 60 + data.workStartMinute
+            let arrivalMinutes = averageArrival.hour * 60 + averageArrival.minute
+            let diff = startMinutes - arrivalMinutes
+            return diff > 0 ? diff : nil
+        }()
+
+        return HistorySummary(
+            month: month,
+            presentDays: attendance.present,
+            requiredDays: attendance.required,
+            averageArrivalHour: averageArrival?.hour,
+            averageArrivalMinute: averageArrival?.minute,
+            averageWorkedMinutes: averageWorked,
+            earlyAverageMinutes: earlyAverageMinutes
+        )
+    }
 
     /// Danh sách tháng từ tháng có check-in đầu tiên tới tháng hiện tại (mới nhất trên cùng).
     /// Rỗng nếu chưa có check-in nào. Tháng hiện tại chỉ hiện tới hết tuần hiện tại (Thứ Hai…Chủ Nhật).
@@ -122,12 +204,22 @@ enum HistoryPlan {
             days.append(HistoryDay(key: key, day: day, kind: kind))
         }
 
+        let attendance = StreakRules.monthAttendance(
+            data,
+            monthOf: firstOfMonth,
+            today: todayStart,
+            calendar: calendar
+        )
+
         return HistoryMonth(
             year: year,
             month: month,
             title: DayText.monthTitle(year: year, month: month, currentYear: currentYear),
             leadingBlanks: leadingBlanks,
-            days: days
+            days: days,
+            presentDays: attendance.present,
+            requiredDays: attendance.required,
+            isCurrentMonth: isCurrentMonth
         )
     }
 

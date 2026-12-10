@@ -1,0 +1,927 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Hướng C — Mùa &amp; Khoảnh khắc (Noel / Đông · 10/12/2026) · I'm here v4</title>
+<style>
+@font-face { font-family: R; src: url(file:///System/Library/Fonts/SFNSRounded.ttf); }
+@font-face { font-family: P; src: url(file:///System/Library/Fonts/SFNS.ttf); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --ink: #1C1A2E;
+  --ink-sec: rgba(28, 26, 46, 0.80);
+  --ink-inv: #F7F2FF;
+  --accent: #F26B33;
+  --accent-text: #8E2C06;
+  --track: rgba(28, 26, 46, 0.12);
+  --dot-border: #FFFFFF;
+  --glass-strong: rgba(255, 255, 255, 0.48);
+  --glass-soft: rgba(255, 255, 255, 0.30);
+  --glass-border: rgba(255, 255, 255, 0.68);
+  --soft-border: rgba(255, 255, 255, 0.48);
+  --surface: rgba(255, 255, 255, 0.56);
+  --surface-sep: rgba(28, 26, 46, 0.09);
+  --glass-shadow: 0 12px 32px rgba(40, 30, 72, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.76);
+  --tab-bg: rgba(255, 252, 246, 0.68);
+  --tab-border: rgba(255, 255, 255, 0.78);
+  --tab-on: rgba(242, 107, 51, 0.15);
+  --home-ind: rgba(28, 26, 46, 0.30);
+  --pill-ctrl: rgba(28, 26, 46, 0.08);
+  --day-off-bg: rgba(28, 26, 46, 0.09);
+  --horizon-fill: rgba(66, 98, 148, 0.115);
+  --horizon-fill-2: rgba(66, 98, 148, 0.068);
+  --snow-icon: #2B629E;
+}
+
+body.mode-night {
+  --ink: #F7F2FF;
+  --ink-sec: rgba(247, 242, 255, 0.80);
+  --ink-inv: #1C1A2E;
+  --accent-text: #FFAD85;
+  --track: rgba(247, 242, 255, 0.18);
+  --dot-border: #1C1A2E;
+  --glass-strong: rgba(34, 38, 82, 0.54);
+  --glass-soft: rgba(30, 33, 76, 0.42);
+  --glass-border: rgba(247, 242, 255, 0.18);
+  --soft-border: rgba(247, 242, 255, 0.14);
+  --surface: rgba(255, 255, 255, 0.095);
+  --surface-sep: rgba(247, 242, 255, 0.11);
+  --glass-shadow: 0 14px 36px rgba(6, 7, 22, 0.44), inset 0 1px 0 rgba(247, 242, 255, 0.14);
+  --tab-bg: rgba(28, 30, 68, 0.72);
+  --tab-border: rgba(247, 242, 255, 0.18);
+  --tab-on: rgba(242, 107, 51, 0.24);
+  --home-ind: rgba(247, 242, 255, 0.36);
+  --pill-ctrl: rgba(247, 242, 255, 0.12);
+  --day-off-bg: rgba(247, 242, 255, 0.12);
+  --horizon-fill: rgba(10, 12, 34, 0.36);
+  --horizon-fill-2: rgba(16, 18, 48, 0.24);
+  --snow-icon: #B8DCFF;
+}
+
+html { -webkit-font-smoothing: antialiased; }
+body {
+  background: #14161D; color: #F4F3F8; font-family: P, -apple-system, sans-serif;
+  padding: 26px 32px 32px; width: 1330px;
+}
+
+.board-head {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 20px;
+  margin-bottom: 20px; padding-bottom: 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+}
+.board-head h1 { font: 700 25px/1.2 R; letter-spacing: -0.02em; }
+.board-head h1 span { color: #F59467; font-weight: 600; margin-right: 10px; }
+.board-head .sub { font: 400 13.5px/1.45 P; color: rgba(244, 243, 248, 0.72); max-width: 670px; margin-top: 4px; }
+.board-tools { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.mode-badge {
+  padding: 6px 12px; border-radius: 999px; font: 600 12px/1 R;
+  background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(244, 243, 248, 0.88);
+}
+.tool-btn {
+  appearance: none; border: 1px solid rgba(255, 255, 255, 0.16); cursor: pointer;
+  background: rgba(255, 255, 255, 0.08); color: #F4F3F8;
+  padding: 7px 13px; border-radius: 999px; font: 600 12px/1 P;
+}
+.tool-btn.primary { background: rgba(242, 107, 51, 0.24); border-color: rgba(242, 107, 51, 0.55); color: #FFD2BD; }
+body.is-capture .tool-btn { display: none; }
+
+.row { display: flex; gap: 30px; align-items: stretch; }
+.col { width: 402px; display: flex; flex-direction: column; gap: 11px; }
+.col-cap { display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px; }
+.col-cap strong { font: 600 15px/1.2 P; color: #FFFFFF; }
+.col-cap span { font: 500 12.5px/1.2 P; color: rgba(244, 243, 248, 0.62); font-variant-numeric: tabular-nums; }
+
+.phone {
+  width: 402px; height: 874px; border-radius: 50px; overflow: hidden; position: relative;
+  color: var(--ink);
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.52), 0 0 0 1px rgba(255, 255, 255, 0.15);
+}
+
+/* ====== SEASONAL SKY (DEC 10, 2026 — WINTER / NOEL) ====== */
+.sky { position: absolute; inset: 0; overflow: hidden; }
+.sky-layer { position: absolute; inset: -14px; }
+.sky-day .l1 { background: linear-gradient(108deg, #7DB8F2 0%, #93C6F5 52%, #A9D2F7 100%); }
+.sky-day .l2 {
+  background: radial-gradient(ellipse 96% 62% at 62% 38%, #D6E9F7 0%, #C4E0F7 54%, transparent 92%),
+              linear-gradient(90deg, #C4E0F7, #D6E9F7, #CFE4F5);
+  -webkit-mask: linear-gradient(transparent 10%, #000 38%, #000 58%, transparent 88%);
+  animation: meshBreathe 20s ease-in-out infinite alternate;
+}
+.sky-day .l3 { background: linear-gradient(90deg, #F7EFE3 0%, #F5F0E8 52%, #FAF3EA 100%); -webkit-mask: linear-gradient(transparent 48%, #000 94%); }
+
+.sky-night .l1 { background: linear-gradient(110deg, #0E1230 0%, #161A40 52%, #1E1C48 100%); }
+.sky-night .l2 {
+  background: radial-gradient(ellipse 92% 58% at 62% 38%, #272A63 0%, #1B2150 56%, transparent 92%),
+              linear-gradient(90deg, #1B2150, #272A63, #231F55);
+  -webkit-mask: linear-gradient(transparent 12%, #000 40%, #000 60%, transparent 90%);
+  animation: meshBreathe 22s ease-in-out infinite alternate;
+}
+.sky-night .l3 { background: linear-gradient(90deg, #2E2A5E 0%, #3A2F66 52%, #2A2558 100%); -webkit-mask: linear-gradient(transparent 50%, #000 96%); }
+
+@keyframes meshBreathe { 0% { transform: translate(-8px, -4px); } 100% { transform: translate(10px, 7px); } }
+
+/* Falling Snowflakes (2 depth layers) */
+.snow-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.flake {
+  position: absolute; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 1) 0%, rgba(255, 255, 255, 0.65) 55%, transparent 100%);
+  animation: snowFall var(--dur, 12s) linear var(--del, 0s) infinite;
+}
+.flake.far { filter: blur(0.6px); opacity: 0.72; }
+.flake.near { opacity: 0.96; box-shadow: 0 0 8px rgba(255, 255, 255, 0.75), 0 1px 3px rgba(56, 96, 152, 0.18); }
+body.mode-night .flake.far { opacity: 0.48; }
+body.mode-night .flake.near { opacity: 0.84; box-shadow: 0 0 7px rgba(215, 232, 255, 0.55); }
+
+@keyframes snowFall {
+  0%   { transform: translate(0, -18px); }
+  50%  { transform: translate(var(--sway, 14px), 440px); }
+  100% { transform: translate(0, 895px); }
+}
+
+/* Night Warm Holiday Bokeh Lights at Top Edge (very subtle, high-craft) */
+.festive-lights { position: absolute; top: 0; left: 0; right: 0; height: 96px; pointer-events: none; display: none; }
+body.mode-night .festive-lights { display: block; }
+.festive-orb {
+  position: absolute; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 224, 152, 0.72) 0%, rgba(242, 148, 86, 0.22) 45%, transparent 72%);
+  animation: orbGlow var(--d, 5s) ease-in-out var(--del, 0s) infinite alternate;
+}
+@keyframes orbGlow { 0% { opacity: 0.42; transform: scale(0.92); } 100% { opacity: 0.92; transform: scale(1.1); } }
+
+/* Crisp Winter Pine Horizon Silhouette at Bottom of Today Screen (<= 8% day, <= 36% dark) */
+.winter-horizon {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 158px; pointer-events: none; z-index: 2;
+}
+
+/* Status Bar */
+.status {
+  position: absolute; top: 0; left: 0; right: 0; height: 54px; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between; padding: 6px 28px 0 32px;
+}
+.status .time { font: 600 16px/1 P; font-variant-numeric: tabular-nums; }
+.island { position: absolute; left: 50%; top: 11px; transform: translateX(-50%); width: 122px; height: 35px; border-radius: 20px; background: #0B0B0F; }
+.status-icons { display: flex; align-items: center; gap: 6px; }
+.screen { position: absolute; top: 54px; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; }
+
+/* ====== TODAY ====== */
+.b-topbar { display: flex; align-items: center; justify-content: space-between; padding: 10px 20px 0; }
+.b-date { font: 600 15px/1.2 R; color: var(--ink); letter-spacing: -0.01em; }
+.b-streak-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 6px 12px; border-radius: 999px;
+  background: var(--glass-strong); border: 1px solid var(--glass-border);
+  backdrop-filter: blur(20px) saturate(1.5); -webkit-backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow: 0 4px 12px rgba(40, 30, 72, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  font: 600 13px/1 R; font-variant-numeric: tabular-nums; color: var(--ink);
+  transition: transform 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.b-streak-pill.pop { transform: scale(1.12); }
+
+.b-card {
+  margin: 12px 16px 0; padding: 16px 18px 15px; border-radius: 26px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+}
+.b-card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.b-time-block { display: flex; flex-direction: column; gap: 2px; }
+.b-time-label { font: 500 13px/1.25 P; color: var(--ink-sec); }
+.b-big { font: 700 50px/1.02 R; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+.ring-wrap { position: relative; width: 68px; height: 68px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.ring-wrap > svg.ring-svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.ring-center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; z-index: 1; }
+.ring-center strong { display: block; font: 700 14px/1.05 R; font-variant-numeric: tabular-nums; color: var(--ink); }
+.ring-center span { display: block; font: 500 11px/1.1 P; color: var(--ink-sec); margin-top: 1px; }
+.ring-season-spin { animation: slowSpin 26s linear infinite; }
+@keyframes slowSpin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+.b-journey { margin-top: 14px; }
+.b-track { position: relative; height: 7px; border-radius: 999px; background: var(--track); }
+.b-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: linear-gradient(90deg, #F5894E 0%, #F26B33 100%); }
+.b-dot {
+  position: absolute; top: 50%; transform: translate(-50%, -50%);
+  width: 13px; height: 13px; border-radius: 50%;
+  background: #F26B33; border: 2.5px solid var(--dot-border);
+  box-shadow: 0 2px 6px rgba(28, 26, 46, 0.25);
+}
+.b-dot.idle { background: var(--ink); }
+.b-axis {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-top: 8px; font: 500 12px/1.1 P; font-variant-numeric: tabular-nums; color: var(--ink-sec);
+}
+.b-axis .mid { font-weight: 600; color: var(--ink); }
+
+.strip-wrap { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; }
+.strip { position: relative; width: 402px; height: 308px; }
+.card {
+  position: absolute; width: 216px; height: 308px; border-radius: 32px; overflow: hidden;
+  outline: 1px solid rgba(0, 0, 0, 0.10); outline-offset: -1px;
+}
+body.mode-night .card { outline-color: rgba(255, 255, 255, 0.14); }
+.card.center { left: 93px; top: 0; box-shadow: 0 20px 40px rgba(34, 24, 58, 0.24), 0 4px 10px rgba(34, 24, 58, 0.10); z-index: 3; }
+.card.prev { left: -148px; top: 14px; transform: scale(0.88) rotate(-3.5deg); opacity: 0.78; box-shadow: 0 12px 26px rgba(34, 24, 58, 0.16); z-index: 1; }
+.card.next { left: 342px; top: 14px; transform: scale(0.88); border: 2px dashed rgba(28, 26, 46, 0.22); background: rgba(255, 255, 255, 0.12); outline: none; z-index: 1; }
+body.mode-night .card.next { border-color: rgba(247, 242, 255, 0.22); background: rgba(255, 255, 255, 0.05); }
+
+.card-flash {
+  position: absolute; left: 93px; top: 0; width: 216px; height: 308px; border-radius: 32px;
+  border: 3px solid rgba(255, 232, 180, 0.92); pointer-events: none; z-index: 10; opacity: 0;
+}
+.card-flash.fire { animation: flashGlow 0.55s ease-out forwards; }
+@keyframes flashGlow { 0% { opacity: 0.95; transform: scale(1); } 100% { opacity: 0; transform: scale(1.06); } }
+
+.photo::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,0.09) 1px, transparent 0); background-size: 3px 3px; opacity: 0.26; mix-blend-mode: overlay; pointer-events: none; }
+.p-sunlit { background: radial-gradient(circle at 72% 20%, rgba(255,246,222,0.94) 0%, rgba(255,206,152,0.56) 26%, transparent 56%), radial-gradient(circle at 22% 76%, rgba(236,118,86,0.78) 0%, transparent 54%), linear-gradient(155deg, #D97A58 0%, #C46874 48%, #534172 100%); }
+.p-daylight { background: radial-gradient(circle at 30% 20%, rgba(255,252,244,0.92) 0%, rgba(210,232,252,0.55) 28%, transparent 58%), radial-gradient(circle at 78% 72%, rgba(242,168,122,0.68) 0%, transparent 55%), linear-gradient(160deg, #5C8BC4 0%, #8CA8C8 46%, #455276 100%); }
+.p-dusk { background: radial-gradient(circle at 72% 26%, rgba(255,212,164,0.86) 0%, rgba(235,134,126,0.48) 32%, transparent 62%), radial-gradient(circle at 25% 74%, rgba(126,98,184,0.74) 0%, transparent 56%), linear-gradient(165deg, #4B3B78 0%, #7C5286 52%, #262048 100%); }
+.p-sage { background: radial-gradient(circle at 64% 26%, rgba(252,245,224,0.88) 0%, transparent 52%), radial-gradient(circle at 28% 76%, rgba(128,174,152,0.68) 0%, transparent 56%), linear-gradient(155deg, #648E82 0%, #7A9A96 48%, #385157 100%); }
+.p-amber { background: radial-gradient(circle at 38% 24%, rgba(255,236,194,0.90) 0%, transparent 50%), radial-gradient(circle at 74% 80%, rgba(214,108,72,0.72) 0%, transparent 56%), linear-gradient(160deg, #C87E52 0%, #A9645A 50%, #463452 100%); }
+.p-rose { background: radial-gradient(circle at 60% 24%, rgba(255,232,236,0.88) 0%, transparent 52%), radial-gradient(circle at 28% 78%, rgba(188,102,134,0.70) 0%, transparent 56%), linear-gradient(160deg, #B56E8C 0%, #866398 52%, #39325C 100%); }
+.p-coast { background: radial-gradient(circle at 34% 28%, rgba(246,240,220,0.86) 0%, transparent 54%), radial-gradient(circle at 72% 76%, rgba(92,146,178,0.72) 0%, transparent 56%), linear-gradient(155deg, #5A82A6 0%, #7590A8 50%, #344460 100%); }
+.p-terracotta { background: radial-gradient(circle at 66% 30%, rgba(255,226,190,0.86) 0%, transparent 54%), radial-gradient(circle at 30% 78%, rgba(196,104,82,0.74) 0%, transparent 54%), linear-gradient(160deg, #B46A56 0%, #8B5768 52%, #392C4A 100%); }
+.bokeh { position: absolute; inset: 0; pointer-events: none; }
+.bokeh::before { content: ""; position: absolute; width: 150px; height: 150px; border-radius: 50%; right: -24px; top: 14px; background: radial-gradient(circle, rgba(255,252,240,0.40), rgba(255,255,255,0) 68%); }
+.bokeh::after { content: ""; position: absolute; width: 190px; height: 190px; border-radius: 50%; left: -42px; bottom: 48px; background: radial-gradient(circle, rgba(255,230,202,0.32), rgba(255,255,255,0) 70%); }
+.lens-orb { position: absolute; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, rgba(255,255,255,0.46) 0%, rgba(255,255,255,0.12) 48%, transparent 74%); filter: blur(2px); }
+.photo-scrim { position: absolute; left: 0; right: 0; bottom: 0; height: 42%; background: linear-gradient(transparent, rgba(16, 14, 28, 0.62)); }
+.photo-meta { position: absolute; left: 18px; right: 18px; bottom: 16px; color: #FFFFFF; display: flex; flex-direction: column; gap: 2px; }
+.photo-meta .sub { font: 600 15px/1.2 R; font-variant-numeric: tabular-nums; }
+.photo-meta .cap { font: 500 13px/1.2 P; color: rgba(255, 255, 255, 0.88); }
+
+.viewfinder {
+  background: radial-gradient(circle at 50% 34%, #3D3352 0%, #1C1A2E 100%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  color: #FFFFFF;
+}
+body.mode-night .viewfinder {
+  background: rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+.viewfinder::before {
+  content: ""; position: absolute; inset: 22px;
+  border: 2.5px solid rgba(255, 255, 255, 0.45); border-radius: 8px;
+  -webkit-mask: linear-gradient(#000 0 0) top left/24px 24px no-repeat, linear-gradient(#000 0 0) top right/24px 24px no-repeat,
+                linear-gradient(#000 0 0) bottom left/24px 24px no-repeat, linear-gradient(#000 0 0) bottom right/24px 24px no-repeat;
+}
+.viewfinder .vf-main { font: 600 19px/1.2 R; }
+.viewfinder .vf-sub { font: 400 12.5px/1.25 P; color: rgba(255, 255, 255, 0.72); }
+
+/* Seasonal Moment Ribbon at Today Footer */
+.b-foot {
+  height: 152px; padding: 0 20px 104px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  position: relative; z-index: 6;
+}
+.moment-ribbon {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 7px 14px; border-radius: 999px;
+  background: var(--glass-strong); border: 1px solid var(--glass-border);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 6px 18px rgba(40, 30, 72, 0.08);
+  font: 500 12.5px/1.2 P; color: var(--ink-sec); font-variant-numeric: tabular-nums;
+}
+.moment-ribbon strong { font-weight: 600; color: var(--ink); }
+.btn-ghost {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 0 20px; border-radius: 22px;
+  background: var(--glass-strong); border: 1px solid var(--glass-border);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 4px 14px rgba(42, 32, 72, 0.08);
+  font: 600 14px/1 P; color: var(--ink);
+}
+.foot-sub { font: 500 12px/1.2 P; color: var(--ink-sec); }
+
+/* ====== HISTORY ====== */
+.h-scroll { padding: 10px 16px 110px; display: flex; flex-direction: column; gap: 15px; }
+.h-top { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
+.h-title { font: 700 34px/1.12 R; letter-spacing: -0.025em; }
+
+.b-sum {
+  padding: 16px 18px; border-radius: 26px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(24px) saturate(1.5); -webkit-backdrop-filter: blur(24px) saturate(1.5);
+  border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  display: flex; align-items: center; gap: 16px;
+}
+.b-sum-ring { position: relative; width: 72px; height: 72px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+.b-sum-ring > svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+.b-sum-ring .mid { text-align: center; z-index: 1; }
+.b-sum-ring .mid strong { display: block; font: 700 18px/1 R; font-variant-numeric: tabular-nums; }
+.b-sum-ring .mid span { display: block; font: 500 11px/1.1 P; color: var(--ink-sec); margin-top: 2px; }
+.b-sum-info { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.b-sum-head { display: flex; align-items: center; justify-content: space-between; }
+.b-sum-head strong { font: 600 16px/1.2 R; display: inline-flex; align-items: center; gap: 5px; }
+.b-sum-head span { font: 500 12px/1.2 P; color: var(--ink-sec); }
+.b-sum-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.b-pair-item { display: flex; flex-direction: column; gap: 2px; }
+.b-pair-item .val { font: 700 22px/1.05 R; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.b-pair-item .lab { font: 500 12px/1.2 P; color: var(--ink-sec); }
+
+.b-month {
+  padding: 14px 12px 12px; border-radius: 22px;
+  background: var(--glass-soft);
+  backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  border: 1px solid var(--soft-border);
+}
+.b-mhead { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 10px; }
+.b-mhead h3 { font: 700 19px/1.15 R; letter-spacing: -0.015em; display: inline-flex; align-items: center; gap: 6px; }
+.b-mprog { display: flex; align-items: center; gap: 8px; font: 500 12px/1 P; color: var(--ink-sec); font-variant-numeric: tabular-nums; }
+.b-mbar { width: 42px; height: 5px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.b-mbar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+
+.wk, .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.wk { font: 600 11px/1 P; text-align: center; color: var(--ink-sec); margin-bottom: 6px; }
+.d { aspect-ratio: 3 / 4; border-radius: 10px; position: relative; font: 600 11px/1 P; font-variant-numeric: tabular-nums; padding: 4px 5px; color: var(--ink-sec); }
+.d.n { font-weight: 400; }
+.d.abs { border: 1px solid var(--track); }
+.d.off { background: var(--surface); display: flex; align-items: center; justify-content: center; }
+.d.off .dn { position: absolute; left: 5px; top: 4px; }
+.d.p { color: #FFFFFF; padding: 0; }
+.d.p .ph { position: absolute; inset: 0; border-radius: 10px; overflow: hidden; outline: 1px solid rgba(0, 0, 0, 0.10); outline-offset: -1px; }
+.d.p .ph::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(14, 12, 24, 0.58), transparent 48%); }
+.d.p.two::before { content: ""; position: absolute; inset: 0; border-radius: 9px; background: linear-gradient(160deg, #523F7D, #292554); transform: translate(2.5px, -2px) rotate(6deg) scale(0.90); }
+.d.p.two .ph { inset: 2.5px; border-radius: 8px; }
+.d.p span { position: relative; z-index: 2; display: block; padding: 5px 6px; font: 700 11px/1 P; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28); }
+.d.p.two span { padding: 6px 7px; }
+
+/* Seasonal Moment Stamp in Month 11 empty row */
+.season-stamp {
+  grid-column: span 6; align-self: center;
+  display: flex; align-items: center; gap: 9px;
+  padding: 8px 12px; border-radius: 14px;
+  background: var(--glass-strong); border: 1px solid var(--soft-border);
+}
+.season-stamp .txt { display: flex; flex-direction: column; gap: 1px; }
+.season-stamp .txt strong { font: 600 12.5px/1.2 R; color: var(--ink); }
+.season-stamp .txt span { font: 500 11px/1.2 P; color: var(--ink-sec); }
+
+/* ====== SETTINGS ====== */
+.s-wrap { padding: 10px 18px 100px; display: flex; flex-direction: column; gap: 11px; }
+.s-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px; }
+.s-title { font: 700 34px/1.12 R; letter-spacing: -0.025em; }
+.s-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 999px;
+  background: var(--glass-strong); border: 1px solid var(--glass-border);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  font: 600 12.5px/1 R; color: var(--ink); font-variant-numeric: tabular-nums;
+}
+.s-sec { display: flex; flex-direction: column; gap: 5px; }
+.s-sec-h { font: 600 13px/1.2 P; color: var(--ink-sec); padding: 0 12px; }
+.s-sec-f { font: 400 11.5px/1.35 P; color: var(--ink-sec); padding: 0 12px; }
+.s-box {
+  border-radius: 22px; background: var(--surface);
+  backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  border: 1px solid var(--soft-border); overflow: hidden;
+}
+
+.sky-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; padding: 11px 12px 10px; border-bottom: 1px solid var(--surface-sep); }
+.sky-opt { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+.sky-thumb {
+  width: 100%; aspect-ratio: 3 / 4; border-radius: 12px; position: relative; overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+.sky-opt.on .sky-thumb { box-shadow: 0 0 0 2px var(--dot-border), 0 0 0 4.5px var(--accent); }
+.sky-opt span { font: 500 10.5px/1.1 P; color: var(--ink-sec); white-space: nowrap; }
+.sky-opt.on span { font-weight: 700; color: var(--ink); }
+.th-auto { background: linear-gradient(90deg, #BDB8F0 0 25%, #8EC4F5 25% 50%, #F5A394 50% 75%, #1D2150 75% 100%); display: flex; align-items: center; justify-content: center; }
+.th-dawn { background: linear-gradient(180deg, #9EB3ED 0%, #FFCCA3 58%, #FFEBD6 100%); }
+.th-day  { background: linear-gradient(180deg, #7DB8F2 0%, #D6E9F7 56%, #FAF3EA 100%); }
+.th-dusk { background: linear-gradient(180deg, #A796DB 0%, #F8A68E 56%, #FFCF96 100%); }
+.th-night { background: linear-gradient(180deg, #0E1230 0%, #272A63 58%, #3A2F66 100%); }
+
+.wk-row { display: flex; justify-content: space-between; padding: 10px 14px; }
+.wk-btn {
+  width: 39px; height: 39px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+  font: 600 13px/1 R; background: var(--day-off-bg); color: var(--ink-sec);
+}
+.wk-btn.on { background: var(--ink); color: var(--ink-inv); }
+
+.f-row {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 9.5px 16px; min-height: 43px; font: 500 14.5px/1.2 P; color: var(--ink);
+  border-bottom: 1px solid var(--surface-sep);
+}
+.f-row:last-child { border-bottom: none; }
+.time-chip {
+  padding: 5px 10px; border-radius: 10px; background: var(--pill-ctrl);
+  font: 600 14px/1 R; font-variant-numeric: tabular-nums; color: var(--ink);
+}
+.toggle { width: 46px; height: 27px; border-radius: 14px; background: var(--track); position: relative; }
+.toggle::after {
+  content: ""; position: absolute; left: 2px; top: 2px; width: 23px; height: 23px; border-radius: 50%;
+  background: #FFFFFF; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.20);
+}
+.toggle.on { background: var(--accent); }
+.toggle.on::after { left: 21px; }
+
+/* Tab Bar */
+.tabbar {
+  position: absolute; left: 36px; right: 36px; bottom: 22px; height: 62px; z-index: 20;
+  border-radius: 31px; display: grid; grid-template-columns: repeat(3, 1fr); align-items: center; padding: 4px;
+  background: var(--tab-bg);
+  backdrop-filter: blur(28px) saturate(1.7); -webkit-backdrop-filter: blur(28px) saturate(1.7);
+  border: 1px solid var(--tab-border);
+  box-shadow: 0 12px 32px rgba(28, 22, 48, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+.tab { height: 54px; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--ink); font: 500 11px/1 P; }
+.tab.on { background: var(--tab-on); color: var(--accent-text); font-weight: 600; }
+.home-ind { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); width: 136px; height: 5px; border-radius: 3px; background: var(--home-ind); z-index: 20; }
+
+.spec {
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 16px; padding: 11px 14px; font: 400 12px/1.48 P; color: rgba(244, 243, 248, 0.80);
+}
+.spec b { color: #FFFFFF; font-weight: 600; }
+.spec code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; background: rgba(255, 255, 255, 0.09); color: #FFD3BE; padding: 1px 5px; border-radius: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sky-layer, .flake, .festive-orb, .ring-season-spin { animation: none !important; }
+  .flake { top: var(--rest-y, 120px) !important; }
+}
+body.reduced-motion .sky-layer, body.reduced-motion .flake, body.reduced-motion .festive-orb,
+body.reduced-motion .ring-season-spin { animation: none !important; }
+</style>
+</head>
+<body>
+
+<header class="board-head">
+  <div>
+    <h1><span>Hướng C</span>Mùa &amp; Khoảnh khắc — Lịch mùa Việt Nam hoàn toàn offline</h1>
+    <p class="sub">Hôm nay <b>10/12/2026 (Chớm đông / Noel)</b>: tuyết 2 lớp rơi chậm, ánh đèn ấm mờ ban đêm, chân trời tán thông ≤8% ở đáy màn, dấu mùa cho từng tháng Lịch sử và nút tắt <code>Hiệu ứng theo mùa</code> trong Cài đặt. Tự động đổi sang hoa mai/đào (Tết), trăng rằm &amp; đèn sao (Trung thu) bằng <code>Calendar(.chinese)</code> built-in.</p>
+  </div>
+  <div class="board-tools">
+    <span class="mode-badge" id="modeBadge">Đông · Ban ngày 14:05</span>
+    <button class="tool-btn" id="btnSky">Đổi Ngày / Đêm</button>
+    <button class="tool-btn primary" id="btnCelebrate">Thử có mặt (1,15s)</button>
+    <button class="tool-btn" id="btnRM">Reduce Motion</button>
+  </div>
+</header>
+
+<main class="row">
+
+  <!-- ============ SCREEN 1: TODAY ============ -->
+  <section class="col">
+    <div class="col-cap">
+      <strong id="todayCapTitle">1. Hôm nay · Chớm đông 10/12</strong>
+      <span id="todayCapMeta">14:05 · Tuyết 2 lớp + Chân trời</span>
+    </div>
+    <div class="phone" id="phoneToday">
+      <div class="sky sky-day" data-sky>
+        <div class="sky-layer l1"></div>
+        <div class="sky-layer l2"></div>
+        <div class="sky-layer l3"></div>
+        <div class="festive-lights" data-lights></div>
+        <div class="snow-layer" data-snow="18"></div>
+      </div>
+
+      <!-- Subtle Minimalist Pine Horizon at Bottom (respects contrast) -->
+      <svg class="winter-horizon" viewBox="0 0 402 158" preserveAspectRatio="none" fill="none">
+        <path d="M0 158V108C58 88 118 96 184 114C256 132 326 98 402 106V158H0Z" fill="var(--horizon-fill-2)"/>
+        <path d="M0 158V122C74 106 150 128 228 118C304 108 358 114 402 124V158H0Z" fill="var(--horizon-fill)"/>
+        <!-- 3 delicate distant pine silhouettes on far left & far right (avoid center text) -->
+        <path d="M32 120L42 94L52 120H32ZM35 108L42 88L49 108H35Z" fill="var(--horizon-fill)"/>
+        <path d="M56 124L64 104L72 124H56Z" fill="var(--horizon-fill-2)"/>
+        <path d="M338 118L350 86L362 118H338ZM342 104L350 80L358 104H342Z" fill="var(--horizon-fill)"/>
+        <path d="M364 124L373 100L382 124H364Z" fill="var(--horizon-fill-2)"/>
+      </svg>
+
+      <div class="status">
+        <span class="time" data-clock>14:05</span>
+        <div class="island"></div>
+        <div class="status-icons" data-status-icons></div>
+      </div>
+
+      <div class="screen">
+        <div class="b-topbar">
+          <div class="b-date">Thứ Năm, 10 tháng 12</div>
+          <div class="b-streak-pill" id="streakPill">
+            <svg width="13" height="15" viewBox="0 0 14 16" fill="none"><path d="M7.6 1.2c.2 2.4-1.6 3.7-2.6 5.2-.9 1.3-.9 3 .1 4.1-.3-1.1.2-2.2 1.2-2.7-.2 1.3.7 2.2 1.4 3 .8.9.7 2.3-.2 3.1 2.7-.4 4.8-2.6 4.8-5.6 0-3.1-2-5.4-4.7-7.1Z" fill="#F26B33"/></svg>
+            <span id="streakCount">6 ngày</span>
+          </div>
+        </div>
+
+        <div class="b-card">
+          <div class="b-card-top">
+            <div class="b-time-block">
+              <div class="b-time-label" id="rhythmStatus">Có mặt sớm 48 phút</div>
+              <div class="b-big" id="rhythmTime">8:12</div>
+            </div>
+            <div class="ring-wrap" id="rhythmRing"></div>
+          </div>
+          <div class="b-journey">
+            <div class="b-track">
+              <div class="b-fill" id="journeyFill" style="width: 57%;"></div>
+              <div class="b-dot" id="journeyDot" style="left: 57%;"></div>
+            </div>
+            <div class="b-axis">
+              <span id="axisStart">Vào 8:12</span>
+              <span class="mid" id="axisMid">Tuần 41g 33p</span>
+              <span id="axisEnd">Tan 18:00</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="strip-wrap">
+          <div class="strip" id="strip">
+            <div class="card prev photo p-sage"></div>
+            <div class="card-flash" id="cardFlash"></div>
+
+            <div class="card center photo p-sunlit" id="todayCardPhoto">
+              <div class="bokeh"></div>
+              <div class="lens-orb" style="width:68px;height:68px;right:26px;top:42px;"></div>
+              <div class="lens-orb" style="width:36px;height:36px;left:34px;top:98px;opacity:0.58;"></div>
+              <div class="photo-scrim"></div>
+              <div class="photo-meta">
+                <div class="sub">Hôm nay</div>
+                <div class="cap">Giữ để ra về khi tan làm</div>
+              </div>
+            </div>
+
+            <div class="card center viewfinder" id="todayCardVF" style="display:none;">
+              <div class="vf-main">Giữ để có mặt</div>
+              <div class="vf-sub">1 giây · mở camera trước</div>
+            </div>
+
+            <div class="card next"></div>
+          </div>
+        </div>
+
+        <div class="b-foot">
+          <div class="moment-ribbon" id="momentRibbon">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M12 2v20M3.34 7l17.32 10M20.66 7L3.34 17M9.5 4.2L12 6.5l2.5-2.3M9.5 19.8L12 17.5l2.5 2.3M4.5 10.2l3-.6-.9-3M19.5 13.8l-3 .6.9 3M19.5 10.2l-3-.6.9-3M4.5 13.8l3 .6-.9 3" stroke="var(--snow-icon)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Chớm đông · <strong>Còn 1 ngày tròn 1 tuần</strong></span>
+          </div>
+          <div class="btn-ghost" id="footerOffBtn" style="display:none;">Hôm nay nghỉ</div>
+          <div class="foot-sub" id="nightSub" style="display:none;">Đêm tháng 12 · Kỷ lục 21 ngày</div>
+        </div>
+      </div>
+
+      <div class="tabbar" data-tabbar="0"></div>
+      <div class="home-ind"></div>
+    </div>
+    <div class="spec">
+      <b>Hôm nay:</b> Tuyết 2 lớp rơi chéo siêu chậm + chân trời tán thông mờ ≤8% ở đáy màn. Chưa vào (đêm) có bông tuyết quay chậm trong vòng 68pt &amp; đèn bokeh ấm ở dải trên; đã vào có dải khoảnh khắc <code>Chớm đông · Còn 1 ngày tròn 1 tuần</code>.
+    </div>
+  </section>
+
+  <!-- ============ SCREEN 2: HISTORY ============ -->
+  <section class="col">
+    <div class="col-cap">
+      <strong>2. Lịch sử · Dấu mùa</strong>
+      <span>Đông Thg 12 · Thu Thg 11</span>
+    </div>
+    <div class="phone">
+      <div class="sky sky-day" data-sky>
+        <div class="sky-layer l1"></div>
+        <div class="sky-layer l2"></div>
+        <div class="sky-layer l3"></div>
+        <div class="festive-lights" data-lights></div>
+        <div class="snow-layer" data-snow="14"></div>
+      </div>
+
+      <div class="status">
+        <span class="time" data-clock>14:05</span>
+        <div class="island"></div>
+        <div class="status-icons" data-status-icons></div>
+      </div>
+
+      <div class="screen">
+        <div class="h-scroll">
+          <div class="h-top">
+            <div class="h-title">Lịch sử</div>
+            <div class="b-streak-pill">
+              <svg width="13" height="15" viewBox="0 0 14 16" fill="none"><path d="M7.6 1.2c.2 2.4-1.6 3.7-2.6 5.2-.9 1.3-.9 3 .1 4.1-.3-1.1.2-2.2 1.2-2.7-.2 1.3.7 2.2 1.4 3 .8.9.7 2.3-.2 3.1 2.7-.4 4.8-2.6 4.8-5.6 0-3.1-2-5.4-4.7-7.1Z" fill="#F26B33"/></svg>
+              <span>6 ngày · Kỷ lục 21</span>
+            </div>
+          </div>
+
+          <div class="b-sum">
+            <div class="b-sum-ring">
+              <svg viewBox="0 0 72 72">
+                <circle cx="36" cy="36" r="30" fill="none" stroke="var(--track)" stroke-width="6.5"/>
+                <circle cx="36" cy="36" r="30" fill="none" stroke="#F26B33" stroke-width="6.5" stroke-linecap="round" stroke-dasharray="188.5" stroke-dashoffset="31.4"/>
+              </svg>
+              <div class="mid"><strong>5/6</strong><span>ngày</span></div>
+            </div>
+            <div class="b-sum-info">
+              <div class="b-sum-head">
+                <strong>Nhịp tháng 12</strong>
+                <span>Sớm TB 16p</span>
+              </div>
+              <div class="b-sum-pair">
+                <div class="b-pair-item"><span class="val">8:44</span><span class="lab">Giờ đến TB</span></div>
+                <div class="b-pair-item"><span class="val">9:11</span><span class="lab">Giờ làm TB</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="b-month">
+            <div class="b-mhead">
+              <h3>
+                Tháng 12
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 2v20M3.34 7l17.32 10M20.66 7L3.34 17M9.5 4.2L12 6.5l2.5-2.3M9.5 19.8L12 17.5l2.5 2.3M4.5 10.2l3-.6-.9-3M19.5 13.8l-3 .6.9 3M19.5 10.2l-3-.6.9-3M4.5 13.8l3 .6-.9 3" stroke="var(--snow-icon)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </h3>
+              <div class="b-mprog">
+                <div class="b-mbar"><i style="width:83%;"></i></div>
+                <span>5/6 ngày</span>
+              </div>
+            </div>
+            <div class="wk"><span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span></div>
+            <div class="cal">
+              <div class="d"></div>
+              <div class="d abs">1</div>
+              <div class="d p two"><div class="ph photo p-amber"></div><span>2</span></div>
+              <div class="d p two"><div class="ph photo p-coast"></div><span>3</span></div>
+              <div class="d p"><div class="ph photo p-sage"></div><span>4</span></div>
+              <div class="d n">5</div>
+              <div class="d n">6</div>
+              <div class="d p"><div class="ph photo p-rose"></div><span>7</span></div>
+              <div class="d off"><span class="dn">8</span><svg width="16" height="16" viewBox="0 0 20 20" fill="none"><path d="M12.8 12.6A5.6 5.6 0 0 1 7.4 7.2a5.6 5.6 0 0 1 .7-2.6A6 6 0 1 0 15.4 11.9c-.8.4-1.7.7-2.6.7Z" fill="var(--ink-sec)"/></svg></div>
+              <div class="d p two"><div class="ph photo p-terracotta"></div><span>9</span></div>
+              <div class="d p"><div class="ph photo p-sunlit"></div><span>10</span></div>
+              <div class="d n">11</div>
+              <div class="d n">12</div>
+              <div class="d n">13</div>
+            </div>
+          </div>
+
+          <div class="b-month">
+            <div class="b-mhead">
+              <h3>
+                Tháng 11
+                <!-- Autumn leaf icon for November -->
+                <svg width="15" height="15" viewBox="0 0 18 18" fill="none" style="opacity:0.84;"><path d="M14.8 3.2C9.5 3.2 4.8 6.4 3.8 12.2c-.2 1.1.7 2 1.8 1.8 5.8-1 9-5.7 9.2-10.8Z" fill="#E87E45"/><path d="M3.5 14.5L10.2 7.8" stroke="var(--ink)" stroke-opacity="0.4" stroke-width="1.3" stroke-linecap="round"/></svg>
+              </h3>
+              <div class="b-mprog">
+                <div class="b-mbar"><i style="width:100%;"></i></div>
+                <span>21/21 ngày</span>
+              </div>
+            </div>
+            <div class="wk"><span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span></div>
+            <div class="cal">
+              <div class="season-stamp">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none"><path d="M19.5 4.5C12.5 4.5 6.4 8.6 5.1 16.2c-.2 1.4 1 2.6 2.4 2.3 7.6-1.3 11.7-7.4 12-14Z" fill="#F26B33" fill-opacity="0.88"/><path d="M4.5 19.5L13.5 10.5" stroke="var(--dot-border)" stroke-width="1.6" stroke-linecap="round"/></svg>
+                <div class="txt">
+                  <strong>Mùa thu trọn vẹn</strong>
+                  <span>Đủ 21/21 ngày làm trong tháng 11</span>
+                </div>
+              </div>
+              <div class="d n">1</div>
+              <div class="d p two"><div class="ph photo p-daylight"></div><span>2</span></div>
+              <div class="d p"><div class="ph photo p-amber"></div><span>3</span></div>
+              <div class="d p two"><div class="ph photo p-sage"></div><span>4</span></div>
+              <div class="d p"><div class="ph photo p-dusk"></div><span>5</span></div>
+              <div class="d p two"><div class="ph photo p-rose"></div><span>6</span></div>
+              <div class="d n">7</div>
+              <div class="d n">8</div>
+              <div class="d p"><div class="ph photo p-terracotta"></div><span>9</span></div>
+              <div class="d p two"><div class="ph photo p-coast"></div><span>10</span></div>
+              <div class="d p"><div class="ph photo p-sunlit"></div><span>11</span></div>
+              <div class="d p two"><div class="ph photo p-sage"></div><span>12</span></div>
+              <div class="d p"><div class="ph photo p-amber"></div><span>13</span></div>
+              <div class="d n">14</div>
+              <div class="d n">15</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabbar" data-tabbar="1"></div>
+      <div class="home-ind"></div>
+    </div>
+    <div class="spec">
+      <b>Lịch sử:</b> Mỗi tháng mang dấu mùa riêng (bông tuyết Thg 12, lá thu Thg 11, hoa xuân Thg 1–2). Khoảng trống 6 ô đầu Tháng 11 ghi dấu <code>Mùa thu trọn vẹn · 21/21</code> ăn theo dữ liệu thật của tháng.
+    </div>
+  </section>
+
+  <!-- ============ SCREEN 3: SETTINGS ============ -->
+  <section class="col">
+    <div class="col-cap">
+      <strong>3. Cài đặt · Điều khiển mùa</strong>
+      <span>Có nút bật/tắt</span>
+    </div>
+    <div class="phone">
+      <div class="sky sky-day" data-sky>
+        <div class="sky-layer l1"></div>
+        <div class="sky-layer l2"></div>
+        <div class="sky-layer l3"></div>
+        <div class="festive-lights" data-lights></div>
+        <div class="snow-layer" data-snow="12"></div>
+      </div>
+
+      <div class="status">
+        <span class="time" data-clock>14:05</span>
+        <div class="island"></div>
+        <div class="status-icons" data-status-icons></div>
+      </div>
+
+      <div class="screen">
+        <div class="s-wrap">
+          <div class="s-head">
+            <div class="s-title">Cài đặt</div>
+            <div class="s-pill">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M12 2v20M3.34 7l17.32 10M20.66 7L3.34 17M9.5 4.2L12 6.5l2.5-2.3M9.5 19.8L12 17.5l2.5 2.3" stroke="var(--snow-icon)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>Đông · Thg 12</span>
+            </div>
+          </div>
+
+          <div class="s-sec">
+            <div class="s-sec-h">Bầu trời</div>
+            <div class="s-box">
+              <div class="sky-grid">
+                <div class="sky-opt on">
+                  <div class="sky-thumb th-auto">
+                    <div style="width:20px;height:20px;border-radius:50%;background:rgba(255,255,255,0.92);display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,0.2);">
+                      <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M6 3v3.2l2.1 1.3" stroke="#1C1A2E" stroke-width="1.4" stroke-linecap="round"/></svg>
+                    </div>
+                  </div>
+                  <span>Tự động</span>
+                </div>
+                <div class="sky-opt"><div class="sky-thumb th-dawn"><div style="position:absolute;right:10px;top:12px;width:4px;height:4px;border-radius:50%;background:#FFF;opacity:0.85;"></div></div><span>Sáng sớm</span></div>
+                <div class="sky-opt"><div class="sky-thumb th-day"><div style="position:absolute;left:12px;top:16px;width:4px;height:4px;border-radius:50%;background:#FFF;opacity:0.9;"></div><div style="position:absolute;right:10px;top:30px;width:3px;height:3px;border-radius:50%;background:#FFF;opacity:0.75;"></div></div><span>Ban ngày</span></div>
+                <div class="sky-opt"><div class="sky-thumb th-dusk"><div style="position:absolute;left:14px;top:22px;width:3.5px;height:3.5px;border-radius:50%;background:#FFF;opacity:0.8;"></div></div><span>Hoàng hôn</span></div>
+                <div class="sky-opt"><div class="sky-thumb th-night"><div style="position:absolute;left:12px;top:14px;width:3px;height:3px;border-radius:50%;background:#FFE09E;"></div><div style="position:absolute;right:12px;top:24px;width:3px;height:3px;border-radius:50%;background:#FFF;opacity:0.8;"></div></div><span>Đêm</span></div>
+              </div>
+              <div class="f-row"><span>Hiệu ứng theo mùa</span><span class="toggle on"></span></div>
+            </div>
+            <div class="s-sec-f">Tự đổi nhẹ theo Noel, Tết, Trung thu. Tự dừng khi bật Giảm chuyển động.</div>
+          </div>
+
+          <div class="s-sec">
+            <div class="s-sec-h">Ngày làm việc</div>
+            <div class="s-box">
+              <div class="wk-row">
+                <div class="wk-btn on">T2</div>
+                <div class="wk-btn on">T3</div>
+                <div class="wk-btn on">T4</div>
+                <div class="wk-btn on">T5</div>
+                <div class="wk-btn on">T6</div>
+                <div class="wk-btn">T7</div>
+                <div class="wk-btn">CN</div>
+              </div>
+            </div>
+            <div class="s-sec-f">Ngày nghỉ hay tăng ca bất chợt thì đánh dấu ngay ở màn Hôm nay.</div>
+          </div>
+
+          <div class="s-sec">
+            <div class="s-sec-h">Giờ làm</div>
+            <div class="s-box">
+              <div class="f-row"><span>Vào làm lúc</span><span class="time-chip">09:00</span></div>
+              <div class="f-row"><span>Nhắc nếu chưa có mặt</span><span class="toggle on"></span></div>
+              <div class="f-row"><span>Giờ tan làm</span><span class="time-chip">18:00</span></div>
+              <div class="f-row"><span>Nhắc ra về</span><span class="toggle"></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabbar" data-tabbar="2"></div>
+      <div class="home-ind"></div>
+    </div>
+    <div class="spec">
+      <b>Cài đặt:</b> Pill <code>Đông · Thg 12</code> cân góc trên phải; bổ sung <code>Toggle("Hiệu ứng theo mùa")</code> ngay dưới <code>SkyPicker</code> để người chuộng tối giản hoàn toàn có thể tắt chỉ với 1 chạm.
+    </div>
+  </section>
+
+</main>
+
+<script>
+const statusIconsSVG = `
+  <svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></svg>
+  <svg width="15" height="11" viewBox="0 0 16 12" fill="none"><path d="M1.2 4.3a9.8 9.8 0 0 1 13.6 0M3.8 7a6.1 6.1 0 0 1 8.4 0M6.4 9.7a2.4 2.4 0 0 1 3.2 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+  <svg width="25" height="12" viewBox="0 0 26 12" fill="none"><rect x="0.7" y="0.7" width="21.6" height="10.6" rx="3.2" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.2"/><rect x="2.5" y="2.5" width="17" height="7" rx="1.6" fill="currentColor"/><path d="M23.8 4.2v3.6a1.6 1.6 0 0 0 0-3.6Z" fill="currentColor" fill-opacity="0.5"/></svg>
+`;
+document.querySelectorAll('[data-status-icons]').forEach(el => el.innerHTML = statusIconsSVG);
+
+const tabsMeta = [
+  { label: 'Hôm nay', icon: '<svg width="20" height="20" viewBox="0 0 22 22" fill="none"><circle cx="11" cy="11" r="4.2" fill="currentColor"/><path d="M11 2.2v2.2M11 17.6v2.2M2.2 11h2.2M17.6 11h2.2M4.8 4.8l1.6 1.6M15.6 15.6l1.6 1.6M17.2 4.8l-1.6 1.6M6.4 15.6l-1.6 1.6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>' },
+  { label: 'Lịch sử', icon: '<svg width="19" height="19" viewBox="0 0 20 20" fill="currentColor"><rect x="2" y="2" width="4.4" height="4.4" rx="1.1"/><rect x="7.8" y="2" width="4.4" height="4.4" rx="1.1"/><rect x="13.6" y="2" width="4.4" height="4.4" rx="1.1"/><rect x="2" y="7.8" width="4.4" height="4.4" rx="1.1"/><rect x="7.8" y="7.8" width="4.4" height="4.4" rx="1.1"/><rect x="13.6" y="7.8" width="4.4" height="4.4" rx="1.1"/><rect x="2" y="13.6" width="4.4" height="4.4" rx="1.1"/><rect x="7.8" y="13.6" width="4.4" height="4.4" rx="1.1"/><rect x="13.6" y="13.6" width="4.4" height="4.4" rx="1.1"/></svg>' },
+  { label: 'Cài đặt', icon: '<svg width="20" height="20" viewBox="0 0 22 22" fill="none"><circle cx="11" cy="11" r="3.1" stroke="currentColor" stroke-width="1.8"/><path d="M11 2.5v2M11 17.5v2M2.5 11h2M17.5 11h2M5 5l1.4 1.4M15.6 15.6L17 17M17 5l-1.4 1.4M6.4 15.6L5 17" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>' }
+];
+document.querySelectorAll('[data-tabbar]').forEach(el => {
+  const on = Number(el.dataset.tabbar);
+  el.innerHTML = tabsMeta.map((t, i) => `<div class="tab ${i===on?'on':''}">${t.icon}<span>${t.label}</span></div>`).join('');
+});
+
+// Deterministic snow flakes (avoid visual chaos & never cluster over text)
+const flakeSeeds = [
+  [26,12,4.5,'near',13,18],[64,40,3,'far',17,-14],[118,24,5,'near',12,16],[172,56,2.8,'far',19,12],
+  [248,18,4.2,'near',14,-16],[304,48,3.2,'far',16,14],[362,28,5,'near',11,-12],[42,290,4,'near',15,18],
+  [352,276,4.6,'near',13,-15],[82,580,3.4,'far',18,12],[326,560,4.8,'near',12,-14],[196,314,3.5,'far',16,10],
+  [38,676,4.2,'near',14,16],[368,668,3.6,'far',17,-12],[140,700,3.2,'far',15,12],[276,690,4.4,'near',13,-14],
+  [104,178,3,'far',18,14],[334,158,3.8,'near',14,-12]
+];
+document.querySelectorAll('[data-snow]').forEach(layer => {
+  const n = Number(layer.dataset.snow);
+  layer.innerHTML = flakeSeeds.slice(0, n).map(([x, y, s, cls, dur, sway], i) => {
+    const negDelay = -(y / 874) * dur;
+    return `<div class="flake ${cls}" style="left:${x}px;top:0;width:${s}px;height:${s}px;--dur:${dur}s;--del:${negDelay.toFixed(2)}s;--sway:${sway}px;--rest-y:${y}px;"></div>`;
+  }).join('');
+});
+
+// Subtle warm holiday bokeh lights along top edge at night
+const lightSeeds = [[24,18,34],[78,42,26],[140,14,22],[264,16,24],[328,36,30],[376,18,34]];
+document.querySelectorAll('[data-lights]').forEach(el => {
+  el.innerHTML = lightSeeds.map(([x,y,s], i) =>
+    `<div class="festive-orb" style="left:${x-s/2}px;top:${y-s/2}px;width:${s}px;height:${s}px;--d:${4.5+(i%3)*1.4}s;--del:${-i*0.8}s;"></div>`
+  ).join('');
+});
+
+let isNight = false;
+function applyMode(night) {
+  isNight = night;
+  document.body.classList.toggle('mode-night', night);
+  document.querySelectorAll('[data-sky]').forEach(el => {
+    el.classList.toggle('sky-day', !night);
+    el.classList.toggle('sky-night', night);
+  });
+  document.querySelectorAll('[data-clock]').forEach(el => el.textContent = night ? '22:15' : '14:05');
+  document.getElementById('modeBadge').textContent = night ? 'Đông · Ban đêm 22:15' : 'Đông · Ban ngày 14:05';
+
+  document.getElementById('todayCapTitle').textContent = night ? '1. Hôm nay · Đêm Noel 10/12' : '1. Hôm nay · Chớm đông 10/12';
+  document.getElementById('todayCapMeta').textContent = night ? '22:15 · Đèn ấm + Tuyết' : '14:05 · Tuyết + Chân trời';
+  document.getElementById('rhythmStatus').textContent = night ? 'Chưa có mặt hôm nay, giữ thẻ là xong' : 'Có mặt sớm 48 phút';
+  document.getElementById('rhythmTime').textContent = night ? '22:15' : '8:12';
+  document.getElementById('axisStart').textContent = night ? 'Vào 9:00' : 'Vào 8:12';
+  document.getElementById('axisMid').textContent = night ? 'Tuần 35g 40p' : 'Tuần 41g 33p';
+  document.getElementById('streakCount').textContent = night ? '5 ngày' : '6 ngày';
+
+  const fill = document.getElementById('journeyFill');
+  const dot = document.getElementById('journeyDot');
+  if (night) {
+    fill.style.width = '0%';
+    dot.style.left = '99%';
+    dot.classList.add('idle');
+    document.getElementById('rhythmRing').innerHTML = `
+      <svg class="ring-svg" viewBox="0 0 68 68">
+        <circle cx="34" cy="34" r="30.5" fill="none" stroke="var(--track)" stroke-width="5"/>
+      </svg>
+      <svg class="ring-season-spin" width="26" height="26" viewBox="0 0 24 24" fill="none">
+        <path d="M12 2v20M3.34 7l17.32 10M20.66 7L3.34 17M9.5 4.2L12 6.5l2.5-2.3M9.5 19.8L12 17.5l2.5 2.3M4.5 10.2l3-.6-.9-3M19.5 13.8l-3 .6.9 3M19.5 10.2l-3-.6.9-3M4.5 13.8l3 .6-.9 3" stroke="#C8E4FF" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    `;
+    document.getElementById('todayCardPhoto').style.display = 'none';
+    document.getElementById('todayCardVF').style.display = 'flex';
+    document.getElementById('momentRibbon').style.display = 'none';
+    document.getElementById('footerOffBtn').style.display = 'inline-flex';
+    document.getElementById('nightSub').style.display = 'block';
+  } else {
+    fill.style.width = '57%';
+    dot.style.left = '57%';
+    dot.classList.remove('idle');
+    document.getElementById('rhythmRing').innerHTML = `
+      <svg class="ring-svg" viewBox="0 0 68 68">
+        <circle cx="34" cy="34" r="30.5" fill="none" stroke="var(--track)" stroke-width="6"/>
+        <circle cx="34" cy="34" r="30.5" fill="none" stroke="#F26B33" stroke-width="6" stroke-linecap="round" stroke-dasharray="191.6" stroke-dashoffset="66"/>
+      </svg>
+      <div class="ring-center"><strong>5:53</strong><span>đã làm</span></div>
+    `;
+    document.getElementById('todayCardPhoto').style.display = 'block';
+    document.getElementById('todayCardVF').style.display = 'none';
+    document.getElementById('momentRibbon').style.display = 'inline-flex';
+    document.getElementById('footerOffBtn').style.display = 'none';
+    document.getElementById('nightSub').style.display = 'none';
+  }
+}
+
+document.getElementById('btnSky').addEventListener('click', () => applyMode(!isNight));
+document.getElementById('btnRM').addEventListener('click', () => document.body.classList.toggle('reduced-motion'));
+
+document.getElementById('btnCelebrate').addEventListener('click', () => {
+  const flash = document.getElementById('cardFlash');
+  const pill = document.getElementById('streakPill');
+  flash.classList.remove('fire');
+  void flash.offsetWidth;
+  flash.classList.add('fire');
+  setTimeout(() => {
+    pill.classList.add('pop');
+    setTimeout(() => pill.classList.remove('pop'), 380);
+  }, 300);
+
+  if (document.body.classList.contains('reduced-motion')) return;
+  const host = document.getElementById('strip');
+  for (let i = 0; i < 12; i++) {
+    const angle = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.25;
+    const dist = 70 + Math.random() * 55;
+    const sp = document.createElement('div');
+    sp.style.cssText = 'position:absolute;left:201px;top:154px;pointer-events:none;z-index:12;opacity:0;';
+    sp.innerHTML = `<svg width="12" height="12" viewBox="0 0 16 16"><path d="M8 1v14M1 8h14M3 3l10 10M13 3L3 13" stroke="${i%2?'#FFF8E6':'#FFBE88'}" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+    host.appendChild(sp);
+    sp.animate([
+      { opacity: 0, transform: 'translate(-6px,-6px) scale(0.4) rotate(0deg)' },
+      { opacity: 0.95, offset: 0.25 },
+      { opacity: 0, transform: `translate(${Math.cos(angle)*dist}px, ${Math.sin(angle)*dist}px) scale(1.1) rotate(90deg)` }
+    ], { duration: 820 + i * 25, delay: 60 + i * 22, easing: 'cubic-bezier(0.16, 1, 0.3, 1)' }).onfinish = () => sp.remove();
+  }
+});
+
+const params = new URLSearchParams(location.search);
+if (params.get('capture') === '1') document.body.classList.add('is-capture');
+applyMode(params.get('sky') === 'night');
+</script>
+</body>
+</html>

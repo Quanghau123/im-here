@@ -77,7 +77,7 @@ struct TodayState: Equatable, Sendable {
                 let workedClock = DayText.clock(hour: worked / 60, minute: worked % 60)
                 return TodayState(
                     kind: .checkedOut,
-                    status: "Hôm nay làm \(DayText.duration(minutes: worked))",
+                    status: "Trọn vẹn một ngày",
                     bigDisplay: workedClock,
                     displayMode: .worked,
                     action: nil,
@@ -87,10 +87,9 @@ struct TodayState: Equatable, Sendable {
 
             let minutes = StreakRules.minutesFromStart(checkIn.time, data: data, calendar: calendar)
             let arrivalClock = DayText.clock(checkIn.time, calendar: calendar)
-            let status = "Có mặt lúc \(arrivalClock) · \(checkedInSuffix(minutes))"
             return TodayState(
                 kind: .checkedIn,
-                status: status,
+                status: checkedInStatus(minutes),
                 bigDisplay: arrivalClock,
                 displayMode: .arrival,
                 action: nil,
@@ -175,10 +174,10 @@ struct TodayState: Equatable, Sendable {
         )
     }
 
-    /// Đuôi câu trạng thái sau khi đã có mặt (mục 9 / P1-7): đi muộn vẫn được khen.
-    private static func checkedInSuffix(_ minutesFromStart: Int) -> String {
-        if minutesFromStart > 0 { return "có mặt là được rồi" }
-        return arrival(minutesFromStart)
+    /// Câu trạng thái giọng mềm sau khi đã có mặt (mục 9 / Hướng B): đi muộn vẫn được khen.
+    private static func checkedInStatus(_ minutesFromStart: Int) -> String {
+        if minutesFromStart > 0 { return "Có mặt là được rồi" }
+        return "Có mặt \(arrival(minutesFromStart))"
     }
 
     /// "sớm 48 phút" / "muộn 12 phút" / "đúng giờ" — dùng cho Lịch sử / xem lớn.

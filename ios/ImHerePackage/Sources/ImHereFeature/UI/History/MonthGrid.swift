@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// Lưới 7 cột (T2…CN) cho một tháng trong màn Lịch sử.
+/// Lưới 7 cột (T2…CN) bọc trong thẻ kính nhẹ bo đồng tâm (22pt = 10pt ô + 12pt padding).
 struct MonthGrid: View {
     @Environment(\.sky) private var sky
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @AppStorage(Companion.storageKey) private var companion = Companion.dom
     let month: HistoryMonth
     let detailNamespace: Namespace.ID
     let onSelect: (DaySelection) -> Void
@@ -12,26 +14,122 @@ struct MonthGrid: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(month.title)
-                .font(.system(.title2, design: .rounded, weight: .semibold))
-            LazyVGrid(columns: columns, spacing: 6) {
-                ForEach(headers, id: \.self) { label in
-                    Text(label)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(sky.inkSecondary)
-                        .accessibilityHidden(true)
+            monthHeader
+                .padding(.horizontal, 2)
+
+            VStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    ForEach(headers, id: \.self) { label in
+                        Text(label)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(sky.inkSecondary)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityHidden(true)
+                    }
                 }
-                ForEach(0..<month.leadingBlanks, id: \.self) { _ in
-                    Color.clear
-                        .aspectRatio(3 / 4, contentMode: .fit)
-                        .accessibilityHidden(true)
+
+                LazyVGrid(columns: columns, spacing: 6) {
+                    ForEach(0..<month.leadingBlanks, id: \.self) { _ in
+                        Color.clear
+                            .aspectRatio(3 / 4, contentMode: .fit)
+                            .accessibilityHidden(true)
+                    }
+                    ForEach(month.days) { day in
+                        DayCell(day: day, detailNamespace: detailNamespace, onSelect: onSelect)
+                    }
                 }
-                ForEach(month.days) { day in
-                    DayCell(day: day, detailNamespace: detailNamespace, onSelect: onSelect)
+                .overlay(alignment: .topLeading) {
+                    if month.showsFullMonthStamp && !typeSize.isAccessibilitySize {
+                        fullMonthStampOverlay
+                    }
                 }
             }
             // Ô 3:4 rộng ~45pt: chữ to hơn mức này sẽ đè lên ảnh. VoiceOver đọc nhãn đầy đủ.
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        }
+        .padding(.top, 14)
+        .padding(.horizontal, Metrics.monthCardPadding)
+        .padding(.bottom, Metrics.monthCardPadding)
+        .softGlassCard(cornerRadius: Metrics.monthCardCorner, sky: sky)
+    }
+
+    private var fullMonthStampOverlay: some View {
+        GeometryReader { geo in
+            let colSpacing: CGFloat = 6
+            let cellWidth = max(0, (geo.size.width - colSpacing * 6) / 7)
+            let cellHeight = cellWidth * (4.0 / 3.0)
+            let blanks = CGFloat(month.leadingBlanks)
+            let stampWidth = blanks * cellWidth + max(0, blanks - 1) * colSpacing
+
+            HStack(spacing: 9) {
+                if companion.isVisible {
+                    CompanionView(sky: sky, mood: .joy, size: 34, hasCrown: true)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Trọn tháng \(month.month)")
+                        .font(.system(.caption, design: .rounded, weight: .semibold))
+                        .foregroundStyle(sky.ink)
+                        .lineLimit(1)
+                    Text("Đủ \(month.presentDays)/\(month.requiredDays) ngày làm")
+                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .foregroundStyle(sky.inkSecondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(width: stampWidth, height: max(44, cellHeight - 6), alignment: .leading)
+            .background(sky.surface, in: .rect(cornerRadius: 14))
+            .overlay {
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(sky.softCardBorder, lineWidth: 1)
+            }
+            .frame(width: stampWidth, height: cellHeight, alignment: .center)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Trọn tháng \(month.month), đủ \(month.presentDays) trên \(month.requiredDays) ngày làm")
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var monthHeader: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+
+        return layout {
+            Text(month.title)
+                .font(.system(.title3, design: .rounded, weight: .bold))
+                .foregroundStyle(sky.ink)
+                .fixedSize(horizontal: !typeSize.isAccessibilitySize, vertical: false)
+            if !typeSize.isAccessibilitySize {
+                Spacer(minLength: 4)
+            }
+            monthProgress
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(month.title), có mặt \(month.presentDays) trên \(month.requiredDays) ngày")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var monthProgress: some View {
+        HStack(spacing: 8) {
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(sky.track)
+                Capsule()
+                    .fill(sky.accent)
+                    .frame(width: 42 * month.attendanceRatio)
+            }
+            .frame(width: 42, height: 5)
+            .clipped()
+            .accessibilityHidden(true)
+
+            Text("\(month.presentDays)/\(month.requiredDays) ngày")
+                .font(.caption.weight(.medium).monospacedDigit())
+                .foregroundStyle(sky.inkSecondary)
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 }
@@ -75,8 +173,13 @@ struct DayCell: View {
         }
     }
 
+    private var hasVideo: Bool {
+        store.hasVideo(for: day.key)
+    }
+
     private func photoCell(checkIn: CheckIn) -> some View {
-        Color.clear
+        let showsVideoBadge = hasVideo
+        return Color.clear
             .aspectRatio(3 / 4, contentMode: .fit)
             .overlay {
                 if checkIn.checkOut?.photoFile != nil {
@@ -112,6 +215,12 @@ struct DayCell: View {
                             .overlay(alignment: .topLeading) {
                                 number(inset: 4)
                             }
+                            .overlay(alignment: .bottomTrailing) {
+                                if showsVideoBadge {
+                                    VideoBadge(style: .cell)
+                                        .padding(4)
+                                }
+                            }
                             .clipShape(.rect(cornerRadius: Metrics.cellCorner - 2))
                             .shadow(color: Sky.shadow.opacity(0.24), radius: 2, y: 1)
                             .padding(Metrics.stackCellInset)
@@ -134,6 +243,12 @@ struct DayCell: View {
                         )
                         .overlay(alignment: .topLeading) {
                             number(inset: 5)
+                        }
+                        .overlay(alignment: .bottomTrailing) {
+                            if showsVideoBadge {
+                                VideoBadge(style: .cell)
+                                    .padding(4)
+                            }
                         }
                         .clipShape(.rect(cornerRadius: Metrics.cellCorner))
                 }
@@ -190,12 +305,13 @@ struct DayCell: View {
         switch day.kind {
         case let .photo(checkIn):
             let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
+            let videoSuffix = hasVideo ? ", video" : ""
             if let checkOut = checkIn.checkOut {
                 let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
                 let photoSuffix = checkOut.photoFile != nil ? ", 2 ảnh" : ""
-                return "\(dayName), vào \(inClock), ra \(outClock)\(photoSuffix)"
+                return "\(dayName), vào \(inClock), ra \(outClock)\(photoSuffix)\(videoSuffix)"
             }
-            return "\(dayName), vào \(inClock)"
+            return "\(dayName), vào \(inClock)\(videoSuffix)"
         case .off:
             return "\(dayName), nghỉ"
         case .missed:

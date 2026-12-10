@@ -120,7 +120,7 @@ public final class ReminderService {
 
         for reminder in ReminderPlanner.plan(data, now: now, calendar: calendar) {
             let content = UNMutableNotificationContent()
-            content.title = "I'm here"
+            content.title = "imin"
             content.body = reminder.body
             content.sound = .default
 

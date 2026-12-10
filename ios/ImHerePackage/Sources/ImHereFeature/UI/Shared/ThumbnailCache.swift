@@ -1,16 +1,6 @@
 import Observation
 import UIKit
 
-/// Loại ảnh của một ngày: ảnh vào hoặc ảnh ra về.
-enum PhotoKind: String, Equatable, Hashable, Sendable {
-    case checkIn
-    case checkOut
-
-    var other: PhotoKind {
-        self == .checkIn ? .checkOut : .checkIn
-    }
-}
-
 /// Ảnh selfie thu nhỏ, cache trong bộ nhớ theo key (ngày + loại ảnh + giờ + revision + cỡ).
 /// Tra cache đồng bộ trên main actor; đọc file + thu nhỏ chạy ngoài main actor.
 @MainActor
@@ -53,6 +43,14 @@ final class ThumbnailCache {
         let next = (revisions[slot] ?? 0) + 1
         revisions[slot] = next
         return next
+    }
+
+    /// Ảnh của các ngày này vừa bị xoá khỏi đĩa: buộc nạp lại để hiện ô trống thay vì ảnh cũ còn nhớ.
+    func forget(_ dayKeys: [DayKey]) {
+        for dayKey in dayKeys {
+            bumpRevision(dayKey: dayKey, kind: .checkIn)
+            bumpRevision(dayKey: dayKey, kind: .checkOut)
+        }
     }
 
     func key(dayKey: DayKey, kind: PhotoKind, time: Date, size: Size) -> String {

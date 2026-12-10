@@ -11,6 +11,7 @@ public struct ContentView: View {
     private let reminderService = ReminderService()
     private let clock: AppClock
     private let isDemo: Bool
+    private let useDemoVideo: Bool
 
     public init() {
         #if DEBUG
@@ -20,6 +21,7 @@ public struct ContentView: View {
             : nil
         let initialTab = defaults.integer(forKey: "tab")
         let useDemo = defaults.bool(forKey: "demoData")
+        let useDemoVideo = useDemo && defaults.bool(forKey: "demoVideo")
         let demoToday = DemoData.TodayMode(argument: defaults.string(forKey: "demoToday"))
         let appClock = AppClock(hourOverride: hourOverride)
         let initialNow = appClock.now(calendar: .current)
@@ -29,6 +31,7 @@ public struct ContentView: View {
         #else
         let initialTab = 0
         let useDemo = false
+        let useDemoVideo = false
         let appClock = AppClock(hourOverride: nil)
         let initialNow = appClock.now(calendar: .current)
         let attendanceStore = AttendanceStore()
@@ -37,6 +40,7 @@ public struct ContentView: View {
         let calendar = attendanceStore.calendar
         self.clock = appClock
         self.isDemo = useDemo
+        self.useDemoVideo = useDemoVideo
         _tab = State(initialValue: initialTab)
         _store = State(initialValue: attendanceStore)
         _autoSky = State(initialValue: Sky.forHour(calendar.component(.hour, from: initialNow)))
@@ -85,6 +89,11 @@ public struct ContentView: View {
         .tint(sky.accent)
         .preferredColorScheme(sky.isDark ? .dark : .light)
         .task {
+            #if DEBUG
+            if useDemoVideo {
+                await DemoData.populateDemoVideos(in: store, now: clock.now(calendar: store.calendar))
+            }
+            #endif
             if !isDemo {
                 await reminderService.reschedule(
                     for: store.data,
@@ -92,6 +101,7 @@ public struct ContentView: View {
                     calendar: store.calendar
                 )
             }
+            pruneExpiredPhotos()
             // Theo dõi qua mốc khung trời / nửa đêm mà không làm TabView vẽ lại mỗi phút.
             while !Task.isCancelled {
                 let sleepSeconds = secondsUntilNextMinute()
@@ -123,7 +133,13 @@ public struct ContentView: View {
         let newTodayStart = store.calendar.startOfDay(for: now)
         if newTodayStart != todayStart {
             todayStart = newTodayStart
+            pruneExpiredPhotos()
         }
+    }
+
+    /// Dọn ảnh quá hạn theo Cài đặt: lúc mở app và mỗi khi sang ngày mới.
+    private func pruneExpiredPhotos() {
+        ThumbnailCache.shared.forget(store.pruneExpiredPhotos(today: clock.now(calendar: store.calendar)))
     }
 
     private func secondsUntilNextMinute() -> Double {

@@ -16,6 +16,8 @@ struct FilmStrip: View {
     let checkOutPhotoOnTop: Bool
     let checkOutInFrontZIndex: Bool
     let checkOutDealTrigger: Int
+    var celebrationTrigger: Int = 0
+    var isCelebratingCheckIn: Bool = false
     let detailNamespace: Namespace.ID
     let cameraNamespace: Namespace.ID
     let onPressing: (Bool) -> Void
@@ -88,7 +90,9 @@ struct FilmStrip: View {
             offBounceTrigger: offBounceTrigger,
             checkOutPhotoOnTop: checkOutPhotoOnTop,
             checkOutInFrontZIndex: checkOutInFrontZIndex,
-            checkOutDealTrigger: checkOutDealTrigger
+            checkOutDealTrigger: checkOutDealTrigger,
+            celebrationTrigger: celebrationTrigger,
+            isCelebratingCheckIn: isCelebratingCheckIn
         )
 
         switch todayState.kind {
@@ -156,20 +160,21 @@ struct FilmStrip: View {
     }
 
     private var todayAccessibilityLabel: String {
+        let videoSuffix = store.hasVideo(for: todayKey) ? ", video" : ""
         switch todayState.kind {
         case .checkedOut:
             if let checkIn = todayCheckIn, let checkOut = checkIn.checkOut {
                 let inClock = DayText.clock(checkIn.time, calendar: store.calendar)
                 let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
                 let photoSuffix = checkOut.photoFile != nil ? ", 2 ảnh" : ""
-                return "Hôm nay, vào \(inClock), ra \(outClock)\(photoSuffix)"
+                return "Hôm nay, vào \(inClock), ra \(outClock)\(photoSuffix)\(videoSuffix)"
             }
-            return "Hôm nay, đã ra về"
+            return "Hôm nay, đã ra về\(videoSuffix)"
         case .checkedIn:
             if let todayCheckIn {
-                return "Hôm nay, đã có mặt lúc \(DayText.clock(todayCheckIn.time, calendar: store.calendar))"
+                return "Hôm nay, đã có mặt lúc \(DayText.clock(todayCheckIn.time, calendar: store.calendar))\(videoSuffix)"
             }
-            return "Hôm nay, đã có mặt"
+            return "Hôm nay, đã có mặt\(videoSuffix)"
         case .notWorkDay:
             return "Hôm nay được nghỉ, giữ để có mặt tăng ca"
         default:

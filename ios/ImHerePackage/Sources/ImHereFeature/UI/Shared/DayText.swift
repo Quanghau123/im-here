@@ -51,6 +51,15 @@ enum DayText {
         return rest == 0 ? "\(hours) giờ" : "\(hours) giờ \(rest) phút"
     }
 
+    /// "41g 33p", "2g", "16p". Âm được lấy trị tuyệt đối.
+    static func shortDuration(minutes: Int) -> String {
+        let total = abs(minutes)
+        let hours = total / 60
+        let rest = total % 60
+        if hours == 0 { return "\(rest)p" }
+        return rest == 0 ? "\(hours)g" : "\(hours)g \(rest)p"
+    }
+
     /// "Tháng 12" nếu cùng năm hiện tại, ngược lại "Tháng 12, 2025".
     static func monthTitle(year: Int, month: Int, currentYear: Int) -> String {
         year == currentYear ? "Tháng \(month)" : "Tháng \(month), \(year)"

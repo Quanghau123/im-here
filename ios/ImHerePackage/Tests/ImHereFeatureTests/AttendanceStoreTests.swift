@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Testing
 import UIKit
@@ -344,5 +345,244 @@ final class AttendanceStoreTests {
         #expect(reloaded.data.workEndMinute == 59)
         #expect(reloaded.data.checkoutRemindersOn == true)
         #expect(reloaded.data.checkins["2026-12-09"]?.checkOut == CheckOut(time: outTime, photoFile: nil))
+    }
+
+    // MARK: - Dọn ảnh cũ & ảnh nhẹ
+
+    @Test func pruneDeletesOnlyPhotosOlderThanRetentionAndKeepsRecords() throws {
+        let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        let photo = makeImage(width: 40, height: 60)
+        try store.checkIn(photo: photo, at: date(2026, 11, 1, 9))
+        try store.checkOut(photo: photo, at: date(2026, 11, 1, 18))
+        try store.checkIn(photo: photo, at: date(2026, 11, 10, 9)) // đúng mốc 30 ngày: giữ
+        try store.checkIn(photo: photo, at: date(2026, 12, 9, 9))
+        let today = date(2026, 12, 10, 12)
+
+        // Chưa bật dọn: không xoá gì.
+        #expect(store.pruneExpiredPhotos(today: today).isEmpty)
+        #expect(store.daysWithExpiredPhotos(retentionDays: 30, today: today) == ["2026-11-01"])
+
+        store.setPhotoRetentionDays(30)
+        #expect(store.pruneExpiredPhotos(today: today) == ["2026-11-01"])
+        #expect(!FileManager.default.fileExists(atPath: path("checkins/2026-11-01.jpg")))
+        #expect(!FileManager.default.fileExists(atPath: path("checkins/2026-11-01-out.jpg")))
+        #expect(FileManager.default.fileExists(atPath: path("checkins/2026-11-10.jpg")))
+        #expect(FileManager.default.fileExists(atPath: path("checkins/2026-12-09.jpg")))
+        // Bản ghi giờ vào/ra vẫn còn để streak và lịch sử không đổi.
+        #expect(store.data.checkins["2026-11-01"]?.checkOut?.time == date(2026, 11, 1, 18))
+        // Chạy lại không còn gì để xoá.
+        #expect(store.pruneExpiredPhotos(today: today).isEmpty)
+    }
+
+    @Test func compactPhotosAreSmallerAndPersisted() throws {
+        let big = makeImage(width: 3000, height: 4000)
+        let normal = try AttendanceStore.jpegData(from: big)
+        let compact = try AttendanceStore.jpegData(from: big, compact: true)
+        #expect(UIImage(data: compact).map { max($0.size.width, $0.size.height) } == 800)
+        #expect(compact.count < normal.count)
+
+        let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        store.setCompactPhotos(true)
+        store.setPhotoRetentionDays(90)
+        try store.checkIn(photo: big, at: wed)
+        let saved = UIImage(contentsOfFile: path("checkins/2026-12-09.jpg"))
+        #expect(saved.map { max($0.size.width, $0.size.height) } == 800)
+
+        let reloaded = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        #expect(reloaded.data.compactPhotos)
+        #expect(reloaded.data.photoRetentionDays == 90)
+    }
+
+    // MARK: - Video ngắn (≤ 3s, không tiếng, ảnh đại diện, dọn cũ)
+
+    @Test func checkInAndCheckOutVideoStripAudioTrimToThreeSecondsAndSavePoster() async throws {
+        // Clip nguồn dài 4.5s có cả track âm thanh để kiểm tra cắt ≤ 3.05s và bỏ hoàn toàn tiếng.
+        let sourceURL = rootURL.appending(path: "source-in.mov", directoryHint: .notDirectory)
+        try await SimulatorVideo.makeClip(
+            to: sourceURL,
+            durationSeconds: 4.5,
+            size: CGSize(width: 720, height: 960),
+            fps: 24,
+            palette: SimulatorVideo.warmMorning,
+            includeAudio: true
+        )
+        let sourceAudioTracks = try await AVURLAsset(url: sourceURL).loadTracks(withMediaType: .audio)
+        #expect(!sourceAudioTracks.isEmpty)
+
+        let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        let poster = try await store.checkIn(video: sourceURL, at: wed)
+        #expect(poster.size.width > 0 && poster.size.height > 0)
+
+        let checkIn = try #require(store.data.checkins["2026-12-09"])
+        #expect(checkIn.photoFile == "2026-12-09.jpg")
+        #expect(checkIn.videoFile == "2026-12-09.mp4")
+        #expect(store.hasVideo(for: "2026-12-09"))
+
+        let photoURL = store.photoURL(for: "2026-12-09")
+        let videoURL = try #require(store.videoURL(for: "2026-12-09", kind: .checkIn))
+        #expect(videoURL.lastPathComponent == "2026-12-09.mp4")
+        #expect(FileManager.default.fileExists(atPath: photoURL.path(percentEncoded: false)))
+        #expect(UIImage(contentsOfFile: photoURL.path(percentEncoded: false)) != nil)
+        #expect(FileManager.default.fileExists(atPath: videoURL.path(percentEncoded: false)))
+
+        let exportedAsset = AVURLAsset(url: videoURL)
+        let exportedDuration = CMTimeGetSeconds(try await exportedAsset.load(.duration))
+        let exportedVideoTracks = try await exportedAsset.loadTracks(withMediaType: .video)
+        let exportedAudioTracks = try await exportedAsset.loadTracks(withMediaType: .audio)
+        #expect(!exportedVideoTracks.isEmpty)
+        #expect(exportedAudioTracks.isEmpty)
+        #expect(exportedDuration > 0 && exportedDuration <= 3.05)
+
+        // Quay video ra về.
+        let outTime = date(2026, 12, 9, 17, 45)
+        let outPoster = try await store.checkOut(video: sourceURL, at: outTime)
+        #expect(outPoster != nil)
+        let outVideoURL = try #require(store.videoURL(for: "2026-12-09", kind: .checkOut))
+        #expect(outVideoURL.lastPathComponent == "2026-12-09-out.mp4")
+        #expect(store.data.checkins["2026-12-09"]?.checkOut == CheckOut(
+            time: outTime,
+            photoFile: "2026-12-09-out.jpg",
+            videoFile: "2026-12-09-out.mp4"
+        ))
+
+        // Sửa giờ ra giữ nguyên videoFile.
+        let editedOut = date(2026, 12, 9, 18, 10)
+        try store.setCheckOutTime(editedOut, for: "2026-12-09")
+        #expect(store.data.checkins["2026-12-09"]?.checkOut?.videoFile == "2026-12-09-out.mp4")
+
+        // Đọc lại từ JSON giữ đầy đủ videoFile.
+        let reloaded = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        #expect(reloaded.data == store.data)
+        #expect(reloaded.videoURL(for: "2026-12-09", kind: .checkIn) != nil)
+        #expect(reloaded.videoURL(for: "2026-12-09", kind: .checkOut) != nil)
+    }
+
+    @Test func compactModeProducesSmallerVideoThanStandard() async throws {
+        let sourceURL = rootURL.appending(path: "source-hd.mp4", directoryHint: .notDirectory)
+        try await SimulatorVideo.makeClip(
+            to: sourceURL,
+            durationSeconds: 3.0,
+            size: CGSize(width: 1280, height: 720),
+            fps: 24,
+            palette: SimulatorVideo.goldenDay
+        )
+
+        let normalRoot = rootURL.appending(path: "normal", directoryHint: .isDirectory)
+        let compactRoot = rootURL.appending(path: "compact", directoryHint: .isDirectory)
+
+        let normalStore = AttendanceStore(rootDirectory: normalRoot, calendar: calendar)
+        try await normalStore.checkIn(video: sourceURL, at: wed)
+        let normalVideo = try #require(normalStore.videoURL(for: "2026-12-09", kind: .checkIn))
+        let normalBytes = try FileManager.default.attributesOfItem(atPath: normalVideo.path(percentEncoded: false))[.size] as? Int ?? 0
+
+        let compactStore = AttendanceStore(rootDirectory: compactRoot, calendar: calendar)
+        compactStore.setCompactPhotos(true)
+        try await compactStore.checkIn(video: sourceURL, at: wed)
+        let compactVideo = try #require(compactStore.videoURL(for: "2026-12-09", kind: .checkIn))
+        let compactBytes = try FileManager.default.attributesOfItem(atPath: compactVideo.path(percentEncoded: false))[.size] as? Int ?? 0
+
+        #expect(normalBytes > 0)
+        #expect(compactBytes > 0)
+        #expect(compactBytes < normalBytes)
+        print("VIDEO_SIZE_BYTES standard=\(normalBytes) compact=\(compactBytes)")
+    }
+
+    @Test func retakingVideoWithPhotoDeletesOldVideoAndClearsMetadata() async throws {
+        let sourceURL = rootURL.appending(path: "source-retake.mp4", directoryHint: .notDirectory)
+        try await SimulatorVideo.makeClip(to: sourceURL, durationSeconds: 2.0, size: CGSize(width: 480, height: 640), fps: 20)
+
+        let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        try await store.checkIn(video: sourceURL, at: wed)
+        try await store.checkOut(video: sourceURL, at: date(2026, 12, 9, 17, 30))
+
+        #expect(FileManager.default.fileExists(atPath: path("checkins/2026-12-09.mp4")))
+        #expect(FileManager.default.fileExists(atPath: path("checkins/2026-12-09-out.mp4")))
+
+        // Chụp lại ảnh vào → xoá video vào, giữ video ra.
+        try store.checkIn(photo: makeImage(width: 200, height: 300), at: wed)
+        #expect(store.data.checkins["2026-12-09"]?.videoFile == nil)
+        #expect(!FileManager.default.fileExists(atPath: path("checkins/2026-12-09.mp4")))
+        #expect(store.videoURL(for: "2026-12-09", kind: .checkIn) == nil)
+        #expect(FileManager.default.fileExists(atPath: path("checkins/2026-12-09-out.mp4")))
+
+        // Chụp lại ảnh ra → xoá video ra.
+        try store.checkOut(photo: makeImage(width: 200, height: 300), at: date(2026, 12, 9, 17, 30))
+        #expect(store.data.checkins["2026-12-09"]?.checkOut?.videoFile == nil)
+        #expect(!FileManager.default.fileExists(atPath: path("checkins/2026-12-09-out.mp4")))
+        #expect(!store.hasVideo(for: "2026-12-09"))
+    }
+
+    @Test func pruneDeletesExpiredVideosAndCountsVideoOnlyDays() async throws {
+        let sourceURL = rootURL.appending(path: "source-prune.mp4", directoryHint: .notDirectory)
+        try await SimulatorVideo.makeClip(to: sourceURL, durationSeconds: 1.5, size: CGSize(width: 320, height: 480), fps: 15)
+
+        let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        // Ngày 1: có cả video vào + video ra.
+        try await store.checkIn(video: sourceURL, at: date(2026, 11, 1, 9))
+        try await store.checkOut(video: sourceURL, at: date(2026, 11, 1, 18))
+        // Ngày 2: giả lập chỉ còn file video trên đĩa (ảnh .jpg đã bị xoá trước).
+        try await store.checkIn(video: sourceURL, at: date(2026, 11, 2, 9))
+        try FileManager.default.removeItem(atPath: path("checkins/2026-11-02.jpg"))
+        // Ngày mới: giữ lại.
+        try await store.checkIn(video: sourceURL, at: date(2026, 12, 9, 9))
+
+        let today = date(2026, 12, 10, 12)
+        #expect(store.daysWithExpiredPhotos(retentionDays: 30, today: today) == ["2026-11-01", "2026-11-02"])
+
+        store.setPhotoRetentionDays(30)
+        #expect(store.pruneExpiredPhotos(today: today) == ["2026-11-01", "2026-11-02"])
+        #expect(!FileManager.default.fileExists(atPath: path("checkins/2026-11-01.jpg")))
+        #expect(!FileManager.default.fileExists(atPath: path("checkins/2026-11-01.mp4")))
+        #expect(!FileManager.default.fileExists(atPath: path("checkins/2026-11-01-out.jpg")))
+        #expect(!FileManager.default.fileExists(atPath: path("checkins/2026-11-01-out.mp4")))
+        #expect(!FileManager.default.fileExists(atPath: path("checkins/2026-11-02.mp4")))
+        #expect(FileManager.default.fileExists(atPath: path("checkins/2026-12-09.mp4")))
+        // Bản ghi giờ vẫn giữ nguyên.
+        #expect(store.data.checkins["2026-11-01"]?.time == date(2026, 11, 1, 9))
+        #expect(store.data.checkins["2026-11-01"]?.checkOut?.time == date(2026, 11, 1, 18))
+        #expect(store.data.checkins["2026-11-02"]?.time == date(2026, 11, 2, 9))
+        #expect(store.pruneExpiredPhotos(today: today).isEmpty)
+    }
+
+    @Test func invalidVideoThrowsAndLeavesNoJunkFiles() async throws {
+        let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        let badURL = rootURL.appending(path: "corrupt.mp4", directoryHint: .notDirectory)
+        try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        try Data("not a video".utf8).write(to: badURL)
+
+        await #expect(throws: AttendanceStoreError.videoExportFailed) {
+            try await store.checkIn(video: badURL, at: wed)
+        }
+        #expect(store.data.checkins.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: path("checkins/2026-12-09.jpg")))
+        #expect(!FileManager.default.fileExists(atPath: path("checkins/2026-12-09.mp4")))
+    }
+
+    @Test func legacyJSONWithCheckOutWithoutVideoFileDecodesCleanly() throws {
+        try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
+        let inTimestamp = wed.timeIntervalSinceReferenceDate
+        let outTimestamp = date(2026, 12, 9, 17, 45).timeIntervalSinceReferenceDate
+        let legacyJSON = """
+        {
+          "checkins": {
+            "2026-12-09": {
+              "photoFile": "2026-12-09.jpg",
+              "time": \(inTimestamp),
+              "checkOut": {
+                "photoFile": "2026-12-09-out.jpg",
+                "time": \(outTimestamp)
+              }
+            }
+          }
+        }
+        """
+        try Data(legacyJSON.utf8).write(to: rootURL.appending(path: "attendance.json"))
+
+        let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        let checkIn = try #require(store.data.checkins["2026-12-09"])
+        #expect(checkIn.videoFile == nil)
+        #expect(checkIn.checkOut?.videoFile == nil)
+        #expect(checkIn.checkOut?.photoFile == "2026-12-09-out.jpg")
+        #expect(!store.hasVideo(for: "2026-12-09"))
     }
 }

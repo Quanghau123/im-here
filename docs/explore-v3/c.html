@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>Hướng C — Nhật ký (Apple Journal + Gentler Streak) · I'm here v3</title>
+<style>
+@font-face { font-family: R; src: url(file:///System/Library/Fonts/SFNSRounded.ttf); }
+@font-face { font-family: P; src: url(file:///System/Library/Fonts/SFNS.ttf); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --ink: #1C1A2E;
+  --ink-sec: rgba(28, 26, 46, 0.80);
+  --accent: #F26B33;
+  --accent-text: #8E2C06;
+  --glass-bg: rgba(255, 255, 255, 0.44);
+  --glass-border: rgba(255, 255, 255, 0.64);
+  --glass-shadow: 0 10px 28px rgba(42, 32, 72, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.74);
+}
+html { -webkit-font-smoothing: antialiased; }
+body {
+  background: #1B1C22; color: #F4F3F8; font-family: P, -apple-system, sans-serif;
+  padding: 28px 32px 36px; width: 1760px;
+}
+
+.board-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  margin-bottom: 22px; padding-bottom: 14px; border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+}
+.board-head h1 { font: 700 26px/1.2 R; letter-spacing: -0.02em; }
+.board-head h1 span { color: #F59467; font-weight: 600; margin-right: 10px; }
+.board-head p { font: 400 14px/1.45 P; color: rgba(244, 243, 248, 0.74); max-width: 780px; }
+
+.row { display: flex; gap: 28px; align-items: stretch; }
+.col { width: 402px; display: flex; flex-direction: column; gap: 12px; }
+.col-cap { display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px; }
+.col-cap strong { font: 600 16px/1.2 P; color: #FFFFFF; }
+.col-cap span { font: 500 13px/1.2 P; color: rgba(244, 243, 248, 0.64); font-variant-numeric: tabular-nums; }
+
+.phone {
+  width: 402px; height: 874px; border-radius: 50px; overflow: hidden; position: relative;
+  color: var(--ink);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.sky { position: absolute; inset: 0; }
+.sky i { position: absolute; inset: 0; }
+.dawn i:nth-child(1) { background: linear-gradient(105deg, #9EB3ED 0%, #BDB8F0 52%, #DBBDE6 100%); }
+.dawn i:nth-child(2) { background: radial-gradient(ellipse 95% 60% at 62% 40%, #FFCCA3 0%, #FAC2B3 52%, transparent 90%), linear-gradient(90deg, #FAC2B3, #FFCCA3, #FCBDB3); -webkit-mask: linear-gradient(transparent 10%, #000 38%, #000 58%, transparent 88%); }
+.dawn i:nth-child(3) { background: linear-gradient(90deg, #FFE6C7 0%, #FFDBB3 52%, #FFEBD6 100%); -webkit-mask: linear-gradient(transparent 48%, #000 94%); }
+.day i:nth-child(1) { background: linear-gradient(105deg, #7DB8F2 0%, #93C6F5 52%, #A9D2F7 100%); }
+.day i:nth-child(2) { background: radial-gradient(ellipse 95% 60% at 62% 38%, #D6E9F7 0%, #C4E0F7 54%, transparent 92%), linear-gradient(90deg, #C4E0F7, #D6E9F7, #CFE4F5); -webkit-mask: linear-gradient(transparent 10%, #000 38%, #000 58%, transparent 88%); }
+.day i:nth-child(3) { background: linear-gradient(90deg, #F7EFE3 0%, #F5F0E8 52%, #FAF3EA 100%); -webkit-mask: linear-gradient(transparent 48%, #000 94%); }
+.dusk i:nth-child(1) { background: linear-gradient(105deg, #A796DB 0%, #BE92CF 52%, #D898C2 100%); }
+.dusk i:nth-child(2) { background: radial-gradient(ellipse 95% 60% at 62% 38%, #F8A68E 0%, #F19AA6 54%, transparent 92%), linear-gradient(90deg, #F19AA6, #F8A68E, #F29AA0); -webkit-mask: linear-gradient(transparent 10%, #000 38%, #000 58%, transparent 88%); }
+.dusk i:nth-child(3) { background: linear-gradient(90deg, #FFC48A 0%, #FFCF96 52%, #FFBF8C 100%); -webkit-mask: linear-gradient(transparent 48%, #000 94%); }
+
+.status {
+  position: absolute; top: 0; left: 0; right: 0; height: 54px; z-index: 20;
+  display: flex; align-items: center; justify-content: space-between; padding: 6px 28px 0 32px;
+}
+.status .time { font: 600 16px/1 P; font-variant-numeric: tabular-nums; }
+.island { position: absolute; left: 50%; top: 11px; transform: translateX(-50%); width: 122px; height: 35px; border-radius: 20px; background: #0B0B0F; }
+.status-icons { display: flex; align-items: center; gap: 6px; }
+
+.screen { position: absolute; top: 54px; left: 0; right: 0; bottom: 0; z-index: 5; display: flex; flex-direction: column; }
+
+/* ====== HƯỚNG C: TODAY ====== */
+.c-head {
+  padding: 16px 24px 0;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+}
+.c-story { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.c-headline { font: 700 30px/1.14 R; letter-spacing: -0.025em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.c-lead { font: 500 15px/1.4 P; color: var(--ink-sec); font-variant-numeric: tabular-nums; }
+.c-lead strong { font-weight: 600; color: var(--ink); }
+
+.c-stamp {
+  width: 72px; height: 78px; flex-shrink: 0; border-radius: 20px;
+  background: var(--glass-bg);
+  backdrop-filter: blur(22px) saturate(1.45); -webkit-backdrop-filter: blur(22px) saturate(1.45);
+  border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+}
+.c-stamp .mo { font: 700 11px/1 P; letter-spacing: 0.04em; color: var(--accent-text); }
+.c-stamp .dy { font: 700 30px/1 R; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--ink); }
+.c-stamp .wkd { font: 500 11px/1.1 P; color: var(--ink-sec); }
+
+.strip-wrap { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; }
+.strip { position: relative; width: 402px; height: 334px; }
+.card {
+  position: absolute; width: 234px; height: 334px; border-radius: 32px; overflow: hidden;
+  outline: 1px solid rgba(0, 0, 0, 0.10); outline-offset: -1px;
+}
+.card.center { left: 84px; top: 0; box-shadow: 0 22px 44px rgba(34, 24, 58, 0.25), 0 4px 10px rgba(34, 24, 58, 0.10); z-index: 3; }
+.card.prev { left: -172px; top: 16px; transform: scale(0.88) rotate(-3.5deg); opacity: 0.78; box-shadow: 0 12px 26px rgba(34, 24, 58, 0.16); z-index: 1; }
+.card.next { left: 344px; top: 16px; transform: scale(0.88); border: 2px dashed rgba(28, 26, 46, 0.22); background: rgba(255, 255, 255, 0.12); outline: none; z-index: 1; }
+.backcard {
+  position: absolute; width: 234px; height: 334px; border-radius: 32px;
+  left: 95px; top: -6px; transform: rotate(7deg) scale(0.94);
+  overflow: hidden; box-shadow: 0 14px 30px rgba(34, 24, 58, 0.20);
+  outline: 1px solid rgba(0, 0, 0, 0.10); outline-offset: -1px; z-index: 2;
+}
+
+/* Soft Portrait Bokeh (NO position override!) */
+.photo::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(rgba(255,255,255,0.09) 1px, transparent 0); background-size: 3px 3px; opacity: 0.26; mix-blend-mode: overlay; pointer-events: none; }
+.p-sunlit { background: radial-gradient(circle at 72% 20%, rgba(255,246,222,0.94) 0%, rgba(255,206,152,0.56) 26%, transparent 56%), radial-gradient(circle at 22% 76%, rgba(236,118,86,0.78) 0%, transparent 54%), linear-gradient(155deg, #D97A58 0%, #C46874 48%, #534172 100%); }
+.p-daylight { background: radial-gradient(circle at 30% 20%, rgba(255,252,244,0.92) 0%, rgba(210,232,252,0.55) 28%, transparent 58%), radial-gradient(circle at 78% 72%, rgba(242,168,122,0.68) 0%, transparent 55%), linear-gradient(160deg, #5C8BC4 0%, #8CA8C8 46%, #455276 100%); }
+.p-dusk { background: radial-gradient(circle at 72% 26%, rgba(255,212,164,0.86) 0%, rgba(235,134,126,0.48) 32%, transparent 62%), radial-gradient(circle at 25% 74%, rgba(126,98,184,0.74) 0%, transparent 56%), linear-gradient(165deg, #4B3B78 0%, #7C5286 52%, #262048 100%); }
+.p-sage { background: radial-gradient(circle at 64% 26%, rgba(252,245,224,0.88) 0%, transparent 52%), radial-gradient(circle at 28% 76%, rgba(128,174,152,0.68) 0%, transparent 56%), linear-gradient(155deg, #648E82 0%, #7A9A96 48%, #385157 100%); }
+.p-amber { background: radial-gradient(circle at 38% 24%, rgba(255,236,194,0.90) 0%, transparent 50%), radial-gradient(circle at 74% 80%, rgba(214,108,72,0.72) 0%, transparent 56%), linear-gradient(160deg, #C87E52 0%, #A9645A 50%, #463452 100%); }
+.p-rose { background: radial-gradient(circle at 60% 24%, rgba(255,232,236,0.88) 0%, transparent 52%), radial-gradient(circle at 28% 78%, rgba(188,102,134,0.70) 0%, transparent 56%), linear-gradient(160deg, #B56E8C 0%, #866398 52%, #39325C 100%); }
+.p-coast { background: radial-gradient(circle at 34% 28%, rgba(246,240,220,0.86) 0%, transparent 54%), radial-gradient(circle at 72% 76%, rgba(92,146,178,0.72) 0%, transparent 56%), linear-gradient(155deg, #5A82A6 0%, #7590A8 50%, #344460 100%); }
+.p-terracotta { background: radial-gradient(circle at 66% 30%, rgba(255,226,190,0.86) 0%, transparent 54%), radial-gradient(circle at 30% 78%, rgba(196,104,82,0.74) 0%, transparent 54%), linear-gradient(160deg, #B46A56 0%, #8B5768 52%, #392C4A 100%); }
+.bokeh { position: absolute; inset: 0; pointer-events: none; }
+.bokeh::before { content: ""; position: absolute; width: 150px; height: 150px; border-radius: 50%; right: -24px; top: 14px; background: radial-gradient(circle, rgba(255,252,240,0.40), rgba(255,255,255,0) 68%); }
+.bokeh::after { content: ""; position: absolute; width: 190px; height: 190px; border-radius: 50%; left: -42px; bottom: 48px; background: radial-gradient(circle, rgba(255,230,202,0.32), rgba(255,255,255,0) 70%); }
+.lens-orb { position: absolute; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, rgba(255,255,255,0.46) 0%, rgba(255,255,255,0.12) 48%, transparent 74%); filter: blur(2px); }
+.photo-scrim { position: absolute; left: 0; right: 0; bottom: 0; height: 44%; background: linear-gradient(transparent, rgba(16, 14, 28, 0.64)); }
+.photo-meta { position: absolute; left: 18px; right: 18px; bottom: 16px; color: #FFFFFF; display: flex; flex-direction: column; gap: 3px; }
+.photo-meta .big-in { font: 700 28px/1 R; letter-spacing: -0.025em; font-variant-numeric: tabular-nums; }
+.photo-meta .span-in { font: 600 18px/1.15 R; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
+.photo-meta .cap { font: 500 13px/1.2 P; color: rgba(255, 255, 255, 0.88); }
+
+.viewfinder {
+  background: radial-gradient(circle at 50% 34%, #3D3352 0%, #1C1A2E 100%);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  color: #FFFFFF; outline: 1px solid rgba(255, 255, 255, 0.14); outline-offset: -1px;
+}
+.viewfinder::before {
+  content: ""; position: absolute; inset: 22px;
+  border: 2.5px solid rgba(255, 255, 255, 0.80); border-radius: 8px;
+  -webkit-mask: linear-gradient(#000 0 0) top left/28px 28px no-repeat, linear-gradient(#000 0 0) top right/28px 28px no-repeat,
+                linear-gradient(#000 0 0) bottom left/28px 28px no-repeat, linear-gradient(#000 0 0) bottom right/28px 28px no-repeat;
+}
+.viewfinder .vf-time { font: 700 40px/1 R; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.viewfinder .vf-main { font: 600 16px/1.2 P; color: rgba(255, 255, 255, 0.90); }
+
+/* Journal Footer Dock (concentric: outer 22px = inner 14px + padding 8px; button min-height 44px) */
+.c-foot { padding: 0 20px 104px; display: flex; flex-direction: column; gap: 10px; }
+.c-dock {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 8px 8px 16px;
+  min-height: 60px; border-radius: 22px;
+  background: var(--glass-bg);
+  backdrop-filter: blur(22px) saturate(1.45); -webkit-backdrop-filter: blur(22px) saturate(1.45);
+  border: 1px solid var(--glass-border); box-shadow: var(--glass-shadow);
+}
+.c-dock-l { display: flex; flex-direction: column; gap: 2px; }
+.c-dock-streak { display: inline-flex; align-items: center; gap: 6px; font: 600 15px/1.15 R; font-variant-numeric: tabular-nums; }
+.c-dock-sub { font: 500 12px/1.2 P; color: var(--ink-sec); font-variant-numeric: tabular-nums; }
+.c-dock-btn {
+  min-height: 44px; padding: 0 15px; border-radius: 14px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: rgba(28, 26, 46, 0.08);
+  font: 600 13px/1 P; color: var(--ink);
+}
+.c-dock-stat { text-align: right; padding-right: 8px; font-variant-numeric: tabular-nums; }
+.c-dock-stat strong { display: block; font: 700 16px/1.1 R; color: var(--ink); }
+.c-dock-stat span { display: block; font: 500 12px/1.2 P; color: var(--ink-sec); margin-top: 2px; }
+
+/* ====== HƯỚNG C: HISTORY ====== */
+.h-scroll { padding: 10px 18px 110px; display: flex; flex-direction: column; gap: 16px; }
+.h-title { font: 700 34px/1.12 R; letter-spacing: -0.025em; padding: 0 2px; }
+.c-narrative { font: 500 16px/1.48 P; color: var(--ink-sec); padding: 0 2px; font-variant-numeric: tabular-nums; }
+.c-narrative strong { font-weight: 700; color: var(--ink); }
+
+.c-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.c-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 12px; border-radius: 14px;
+  background: var(--glass-bg); border: 1px solid var(--glass-border);
+  box-shadow: 0 4px 12px rgba(42, 32, 72, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  font: 600 13px/1.1 P; font-variant-numeric: tabular-nums; color: var(--ink);
+}
+.c-chip span { font-weight: 500; color: var(--ink-sec); }
+
+.c-chapter {
+  padding: 15px 12px 12px; border-radius: 22px;
+  background: rgba(255, 255, 255, 0.36);
+  backdrop-filter: blur(20px) saturate(1.35); -webkit-backdrop-filter: blur(20px) saturate(1.35);
+  border: 1px solid rgba(255, 255, 255, 0.56);
+  box-shadow: 0 8px 24px rgba(42, 32, 72, 0.07);
+}
+.c-ch-head { padding: 0 2px 12px; display: flex; flex-direction: column; gap: 4px; }
+.c-ch-top { display: flex; align-items: center; justify-content: space-between; }
+.c-ch-top h3 { font: 700 20px/1.15 R; letter-spacing: -0.015em; }
+.c-ch-tag {
+  font: 600 12px/1 P; font-variant-numeric: tabular-nums;
+  padding: 5px 9px; border-radius: 999px;
+  background: rgba(242, 107, 51, 0.14); color: var(--accent-text);
+}
+.c-ch-note { font: 500 13px/1.35 P; color: var(--ink-sec); font-variant-numeric: tabular-nums; }
+
+.wk, .cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+.wk { font: 600 11px/1 P; text-align: center; color: var(--ink-sec); margin-bottom: 6px; }
+.d { aspect-ratio: 3 / 4; border-radius: 10px; position: relative; font: 600 11px/1 P; font-variant-numeric: tabular-nums; padding: 4px 5px; color: var(--ink-sec); }
+.d.n { font-weight: 400; }
+.d.abs { border: 1px solid rgba(28, 26, 46, 0.24); }
+.d.today { border: 2px dashed var(--accent); color: var(--ink); }
+.d.off { background: rgba(255, 255, 255, 0.60); display: flex; align-items: center; justify-content: center; }
+.d.off .dn { position: absolute; left: 5px; top: 4px; }
+.d.p { color: #FFFFFF; padding: 0; }
+.d.p .ph { position: absolute; inset: 0; border-radius: 10px; overflow: hidden; outline: 1px solid rgba(0, 0, 0, 0.10); outline-offset: -1px; }
+.d.p .ph::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(14, 12, 24, 0.58), transparent 48%); }
+.d.p.two::before { content: ""; position: absolute; inset: 0; border-radius: 9px; background: linear-gradient(160deg, #523F7D, #292554); transform: translate(2.5px, -2px) rotate(6deg) scale(0.90); }
+.d.p.two .ph { inset: 2.5px; border-radius: 8px; }
+.d.p span { position: relative; z-index: 2; display: block; padding: 5px 6px; font: 700 11px/1 P; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28); }
+.d.p.two span { padding: 6px 7px; }
+
+.tabbar {
+  position: absolute; left: 36px; right: 36px; bottom: 24px; height: 62px; z-index: 20;
+  border-radius: 31px; display: grid; grid-template-columns: repeat(3, 1fr); align-items: center; padding: 4px;
+  background: rgba(255, 252, 246, 0.66);
+  backdrop-filter: blur(28px) saturate(1.7); -webkit-backdrop-filter: blur(28px) saturate(1.7);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 12px 32px rgba(28, 22, 48, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+.tab { height: 54px; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--ink); font: 500 11px/1 P; }
+.tab.on { background: rgba(242, 107, 51, 0.15); color: var(--accent-text); font-weight: 600; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55); }
+.home-ind { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); width: 136px; height: 5px; border-radius: 3px; background: rgba(28, 26, 46, 0.30); z-index: 20; }
+
+.spec {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 16px; padding: 12px 14px; font: 400 12px/1.5 P; color: rgba(244, 243, 248, 0.82);
+}
+.spec b { color: #FFFFFF; font-weight: 600; }
+.spec code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; background: rgba(255, 255, 255, 0.09); color: #FFD3BE; padding: 1px 5px; border-radius: 4px; }
+.spec ul { list-style: none; display: flex; flex-direction: column; gap: 5px; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="ic-flame" viewBox="0 0 16 20"><path d="M8.8 1.2c.4 3.4 4.7 5.2 4.7 10.2a5.5 5.5 0 0 1-11 0c0-2.6 1.4-4.7 2.8-6.4-.1 1.6.7 2.6 1.6 2.8-.2-2.7.5-4.7 1.9-6.6z" fill="#F26B33"/></symbol>
+  <symbol id="ic-moon" viewBox="0 0 20 20"><path d="M12.8 13.8a5.6 5.6 0 0 1-6.6-8.4 6.2 6.2 0 1 0 8.4 8.4c-.6.1-1.2.1-1.8 0z" fill="currentColor"/><path d="M12.5 4.2h3l-2.8 3h3M15.2 8.2h2.2l-2 2.2h2.2" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" fill="none"/></symbol>
+  <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.6" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="2.8" x2="12" y2="5.1"/><line x1="12" y1="18.9" x2="12" y2="21.2"/><line x1="2.8" y1="12" x2="5.1" y2="12"/><line x1="18.9" y1="12" x2="21.2" y2="12"/><line x1="5.5" y1="5.5" x2="7.1" y2="7.1"/><line x1="16.9" y1="16.9" x2="18.5" y2="18.5"/><line x1="18.5" y1="5.5" x2="16.9" y2="7.1"/><line x1="7.1" y1="16.9" x2="5.5" y2="18.5"/></g></symbol>
+  <symbol id="ic-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="9.75" y="3.5" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="16" y="3.5" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="3.5" y="9.75" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="9.75" y="9.75" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="16" y="9.75" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="3.5" y="16" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="9.75" y="16" width="4.5" height="4.5" rx="1.2" fill="currentColor"/><rect x="16" y="16" width="4.5" height="4.5" rx="1.2" fill="currentColor"/></symbol>
+  <symbol id="ic-gear" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M10.4 2.8a1.6 1.6 0 0 1 3.2 0l.3 1.8a7.4 7.4 0 0 1 1.9.8l1.5-1a1.6 1.6 0 0 1 2.3 2.3l-1 1.5c.3.6.6 1.2.8 1.9l1.8.3a1.6 1.6 0 0 1 0 3.2l-1.8.3a7.4 7.4 0 0 1-.8 1.9l1 1.5a1.6 1.6 0 0 1-2.3 2.3l-1.5-1a7.4 7.4 0 0 1-1.9.8l-.3 1.8a1.6 1.6 0 0 1-3.2 0l-.3-1.8a7.4 7.4 0 0 1-1.9-.8l-1.5 1a1.6 1.6 0 0 1-2.3-2.3l1-1.5a7.4 7.4 0 0 1-.8-1.9l-1.8-.3a1.6 1.6 0 0 1 0-3.2l1.8-.3a7.4 7.4 0 0 1 .8-1.9l-1-1.5a1.6 1.6 0 0 1 2.3-2.3l1.5 1c.6-.3 1.2-.6 1.9-.8l.3-1.8zM12 8.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6z"/></symbol>
+  <symbol id="ic-signal" viewBox="0 0 18 12"><rect x="0.5" y="8" width="3" height="3.5" rx="1" fill="currentColor"/><rect x="5" y="5.8" width="3" height="5.7" rx="1" fill="currentColor"/><rect x="9.5" y="3.2" width="3" height="8.3" rx="1" fill="currentColor"/><rect x="14" y="0.5" width="3" height="11" rx="1" fill="currentColor"/></symbol>
+  <symbol id="ic-wifi" viewBox="0 0 16 12"><path d="M1.2 4.3a9.8 9.8 0 0 1 13.6 0M3.8 7a6.2 6.2 0 0 1 8.4 0M6.4 9.7a2.6 2.6 0 0 1 3.2 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/><circle cx="8" cy="11.1" r="1" fill="currentColor"/></symbol>
+  <symbol id="ic-battery" viewBox="0 0 27 13"><rect x="0.75" y="0.75" width="22.5" height="11.5" rx="3.4" stroke="currentColor" stroke-width="1.2" opacity="0.45" fill="none"/><rect x="2.5" y="2.5" width="17.5" height="8" rx="2" fill="currentColor"/><path d="M24.6 4.4v4.2a1.6 1.6 0 0 0 0-4.2z" fill="currentColor" opacity="0.5"/></symbol>
+</svg>
+
+<div class="board-head">
+  <h1><span>Hướng C</span>Nhật ký — Câu chữ dẫn dắt &amp; Tem ngày</h1>
+  <p>Lấy giọng văn ấm áp kiểu Apple Journal / Gentler Streak làm tiêu đề câu chuyện trong ngày, cân bằng bằng ô Tem ngày kính bên phải. Thẻ selfie giữ kích thước lớn nhất (234×334) làm nhân vật chính; Lịch sử đọc như cuốn album từng chương tháng.</p>
+</div>
+
+<div class="row">
+
+  <!-- 1. Hôm nay chưa vào -->
+  <div class="col">
+    <div class="col-cap"><strong>1. Hôm nay · Chưa vào</strong><span>8:38 · dawn</span></div>
+    <div class="phone">
+      <div class="sky dawn"><i></i><i></i><i></i></div>
+      <div class="status">
+        <span class="time">8:38</span><div class="island"></div>
+        <div class="status-icons"><svg width="17" height="11"><use href="#ic-signal"/></svg><svg width="15" height="11"><use href="#ic-wifi"/></svg><svg width="26" height="12"><use href="#ic-battery"/></svg></div>
+      </div>
+
+      <div class="screen">
+        <div class="c-head">
+          <div class="c-story">
+            <div class="c-headline">Còn 22 phút<br>tới giờ làm.</div>
+            <div class="c-lead">Lịch hôm nay <strong>9:00 – 18:00</strong></div>
+          </div>
+          <div class="c-stamp">
+            <span class="mo">TH 12</span>
+            <span class="dy">10</span>
+            <span class="wkd">Thứ 5</span>
+          </div>
+        </div>
+
+        <div class="strip-wrap">
+          <div class="strip">
+            <div class="card prev photo p-sage"><div class="bokeh"></div></div>
+            <div class="card center viewfinder">
+              <div class="vf-time">8:38</div>
+              <div class="vf-main">Giữ để có mặt</div>
+            </div>
+            <div class="card next"></div>
+          </div>
+        </div>
+
+        <div class="c-foot">
+          <div class="c-dock">
+            <div class="c-dock-l">
+              <span class="c-dock-streak"><svg width="13" height="16"><use href="#ic-flame"/></svg>5 ngày liên tiếp</span>
+              <span class="c-dock-sub">Kỷ lục 21 · Tuần 35g 40p</span>
+            </div>
+            <div class="c-dock-btn">Nghỉ hôm nay</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab on"><svg width="22" height="22"><use href="#ic-sun"/></svg>Hôm nay</div>
+        <div class="tab"><svg width="20" height="20"><use href="#ic-grid"/></svg>Lịch sử</div>
+        <div class="tab"><svg width="21" height="21"><use href="#ic-gear"/></svg>Cài đặt</div>
+      </div>
+      <div class="home-ind"></div>
+    </div>
+
+    <div class="spec">
+      <ul>
+        <li><b>Tiêu đề + Tem ngày:</b> <code>HStack(alignment: .top)</code>, tem ngày dùng <code>.glassEffect(.regular, in: .rect(cornerRadius: 20))</code></li>
+        <li><b>Giờ hiện tại nằm trong khung ngắm:</b> bỏ đồng hồ 88pt lặp thanh trạng thái, nhường đất cho câu chuyện + thẻ selfie</li>
+        <li><b>Thanh chân kính:</b> 1 khối <code>.glassEffect</code> bo đồng tâm <code>22pt</code> gom streak + nút <code>Nghỉ hôm nay</code> (<code>44pt</code>)</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 2. Hôm nay đã vào -->
+  <div class="col">
+    <div class="col-cap"><strong>2. Hôm nay · Đã vào</strong><span>14:05 · day</span></div>
+    <div class="phone">
+      <div class="sky day"><i></i><i></i><i></i></div>
+      <div class="status">
+        <span class="time">14:05</span><div class="island"></div>
+        <div class="status-icons"><svg width="17" height="11"><use href="#ic-signal"/></svg><svg width="15" height="11"><use href="#ic-wifi"/></svg><svg width="26" height="12"><use href="#ic-battery"/></svg></div>
+      </div>
+
+      <div class="screen">
+        <div class="c-head">
+          <div class="c-story">
+            <div class="c-headline">Có mặt sớm<br>48 phút sáng nay.</div>
+            <div class="c-lead">Đang làm · đã qua <strong>5 giờ 53 phút</strong></div>
+          </div>
+          <div class="c-stamp">
+            <span class="mo">TH 12</span>
+            <span class="dy">10</span>
+            <span class="wkd">Thứ 5</span>
+          </div>
+        </div>
+
+        <div class="strip-wrap">
+          <div class="strip">
+            <div class="card prev photo p-sage"><div class="bokeh"></div></div>
+            <div class="card center photo p-sunlit">
+              <div class="bokeh"></div>
+              <div class="lens-orb" style="width:54px;height:54px;left:28px;top:44px;opacity:0.55"></div>
+              <div class="lens-orb" style="width:28px;height:28px;right:40px;top:116px;opacity:0.42"></div>
+              <div class="photo-scrim"></div>
+              <div class="photo-meta">
+                <div class="big-in">8:12</div>
+                <div class="cap">Hôm nay · giữ để ra về</div>
+              </div>
+            </div>
+            <div class="card next"></div>
+          </div>
+        </div>
+
+        <div class="c-foot">
+          <div class="c-dock">
+            <div class="c-dock-l">
+              <span class="c-dock-streak"><svg width="13" height="16"><use href="#ic-flame"/></svg>6 ngày liên tiếp</span>
+              <span class="c-dock-sub">Kỷ lục 21 · Hẹn tan làm 18:00</span>
+            </div>
+            <div class="c-dock-stat">
+              <strong>41g 33p</strong>
+              <span>tuần này</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab on"><svg width="22" height="22"><use href="#ic-sun"/></svg>Hôm nay</div>
+        <div class="tab"><svg width="20" height="20"><use href="#ic-grid"/></svg>Lịch sử</div>
+        <div class="tab"><svg width="21" height="21"><use href="#ic-gear"/></svg>Cài đặt</div>
+      </div>
+      <div class="home-ind"></div>
+    </div>
+
+    <div class="spec">
+      <ul>
+        <li><b>Dẫn dắt bằng câu chữ:</b> <code>Text</code> với <code>.contentTransition(.opacity)</code>; đi muộn đổi thành <i>"Có mặt là được rồi."</i></li>
+        <li><b>Mốc giờ in trên ảnh:</b> <code>8:12</code> hiển thị như đóng dấu ngày trên tấm ảnh, không lặp nhiều nơi</li>
+        <li><b>Khối chân:</b> tự co bằng <code>ViewThatFits</code> khi cỡ chữ trợ năng tăng</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 3. Hôm nay đã ra -->
+  <div class="col">
+    <div class="col-cap"><strong>3. Hôm nay · Đã ra</strong><span>18:20 · dusk</span></div>
+    <div class="phone">
+      <div class="sky dusk"><i></i><i></i><i></i></div>
+      <div class="status">
+        <span class="time">18:20</span><div class="island"></div>
+        <div class="status-icons"><svg width="17" height="11"><use href="#ic-signal"/></svg><svg width="15" height="11"><use href="#ic-wifi"/></svg><svg width="26" height="12"><use href="#ic-battery"/></svg></div>
+      </div>
+
+      <div class="screen">
+        <div class="c-head">
+          <div class="c-story">
+            <div class="c-headline">Trọn vẹn<br>9 giờ 33 phút.</div>
+            <div class="c-lead">Vào <strong>8:12</strong>, ra <strong>17:45</strong> · nghỉ ngơi thôi</div>
+          </div>
+          <div class="c-stamp">
+            <span class="mo">TH 12</span>
+            <span class="dy">10</span>
+            <span class="wkd">Thứ 5</span>
+          </div>
+        </div>
+
+        <div class="strip-wrap">
+          <div class="strip">
+            <div class="card prev photo p-sage"><div class="bokeh"></div></div>
+            <div class="backcard photo p-dusk"><div class="bokeh"></div></div>
+            <div class="card center photo p-sunlit">
+              <div class="bokeh"></div>
+              <div class="lens-orb" style="width:54px;height:54px;left:28px;top:44px;opacity:0.55"></div>
+              <div class="lens-orb" style="width:28px;height:28px;right:40px;top:116px;opacity:0.42"></div>
+              <div class="photo-scrim"></div>
+              <div class="photo-meta">
+                <div class="span-in">8:12 → 17:45</div>
+                <div class="cap">Hôm nay · 2 ảnh</div>
+              </div>
+            </div>
+            <div class="card next"></div>
+          </div>
+        </div>
+
+        <div class="c-foot">
+          <div class="c-dock">
+            <div class="c-dock-l">
+              <span class="c-dock-streak"><svg width="13" height="16"><use href="#ic-flame"/></svg>6 ngày liên tiếp</span>
+              <span class="c-dock-sub">Kỷ lục 21 · Đã lưu cả 2 khoảnh khắc</span>
+            </div>
+            <div class="c-dock-stat">
+              <strong>45g 13p</strong>
+              <span>tuần này</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab on"><svg width="22" height="22"><use href="#ic-sun"/></svg>Hôm nay</div>
+        <div class="tab"><svg width="20" height="20"><use href="#ic-grid"/></svg>Lịch sử</div>
+        <div class="tab"><svg width="21" height="21"><use href="#ic-gear"/></svg>Cài đặt</div>
+      </div>
+      <div class="home-ind"></div>
+    </div>
+
+    <div class="spec">
+      <ul>
+        <li><b>Dấu tổng giờ:</b> <code>9:33</code> đặt gọn góc đáy xấp ảnh, kết hợp <code>.contentTransition(.numericText())</code></li>
+        <li><b>Xấp 2 ảnh lớn nhất:</b> <code>234×334pt</code> (tỉ lệ 7:10), giữ nguyên chuyển động chia bài <code>keyframeAnimator</code></li>
+        <li><b>Giọng điệu:</b> ấm áp, tuyệt đối không chấm điểm hay cảnh báo</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- 4. Lịch sử -->
+  <div class="col">
+    <div class="col-cap"><strong>4. Lịch sử · Album nhật ký theo chương</strong><span>8:38 · dawn</span></div>
+    <div class="phone">
+      <div class="sky dawn"><i></i><i></i><i></i></div>
+      <div class="status">
+        <span class="time">8:38</span><div class="island"></div>
+        <div class="status-icons"><svg width="17" height="11"><use href="#ic-signal"/></svg><svg width="15" height="11"><use href="#ic-wifi"/></svg><svg width="26" height="12"><use href="#ic-battery"/></svg></div>
+      </div>
+
+      <div class="screen">
+        <div class="h-scroll">
+          <div class="h-title">Lịch sử</div>
+          <p class="c-narrative">
+            Đang giữ mạch <strong>5 ngày liên tiếp</strong> — tháng này bạn thường đến lúc <strong>8:44</strong> và làm trung bình <strong>9 giờ 11 phút</strong>.
+          </p>
+          <div class="c-chips">
+            <span class="c-chip"><svg width="12" height="15"><use href="#ic-flame"/></svg>5 ngày</span>
+            <span class="c-chip"><span>Kỷ lục</span> 21</span>
+            <span class="c-chip"><span>Tuần này</span> 35g 40p</span>
+          </div>
+
+          <div class="c-chapter">
+            <div class="c-ch-head">
+              <div class="c-ch-top">
+                <h3>Tháng 12</h3>
+                <span class="c-ch-tag">5/6 ngày</span>
+              </div>
+              <div class="c-ch-note">Thường đến 8:44 · làm TB 9g 11p · 1 ngày nghỉ</div>
+            </div>
+            <div class="wk"><div>T2</div><div>T3</div><div>T4</div><div>T5</div><div>T6</div><div>T7</div><div>CN</div></div>
+            <div class="cal">
+              <div></div>
+              <div class="d abs">1</div>
+              <div class="d p two"><div class="ph photo p-amber"></div><span>2</span></div>
+              <div class="d p two"><div class="ph photo p-daylight"></div><span>3</span></div>
+              <div class="d p"><div class="ph photo p-sage"></div><span>4</span></div>
+              <div class="d n">5</div>
+              <div class="d n">6</div>
+              <div class="d p two"><div class="ph photo p-rose"></div><span>7</span></div>
+              <div class="d off"><span class="dn">8</span><svg width="15" height="15"><use href="#ic-moon"/></svg></div>
+              <div class="d p two"><div class="ph photo p-sunlit"></div><span>9</span></div>
+              <div class="d today">10</div>
+              <div class="d n">11</div>
+              <div class="d n">12</div>
+              <div class="d n">13</div>
+            </div>
+          </div>
+
+          <div class="c-chapter">
+            <div class="c-ch-head">
+              <div class="c-ch-top">
+                <h3>Tháng 11</h3>
+                <span class="c-ch-tag">19/20 ngày</span>
+              </div>
+              <div class="c-ch-note">Thường đến 8:39 · làm TB 9g 04p</div>
+            </div>
+            <div class="wk"><div>T2</div><div>T3</div><div>T4</div><div>T5</div><div>T6</div><div>T7</div><div>CN</div></div>
+            <div class="cal">
+              <div></div><div></div><div></div><div></div><div></div><div></div><div class="d n">1</div>
+              <div class="d p two"><div class="ph photo p-coast"></div><span>2</span></div>
+              <div class="d p two"><div class="ph photo p-terracotta"></div><span>3</span></div>
+              <div class="d p"><div class="ph photo p-sage"></div><span>4</span></div>
+              <div class="d p two"><div class="ph photo p-sunlit"></div><span>5</span></div>
+              <div class="d p two"><div class="ph photo p-dusk"></div><span>6</span></div>
+              <div class="d n">7</div>
+              <div class="d n">8</div>
+              <div class="d p two"><div class="ph photo p-amber"></div><span>9</span></div>
+              <div class="d p two"><div class="ph photo p-daylight"></div><span>10</span></div>
+              <div class="d p two"><div class="ph photo p-rose"></div><span>11</span></div>
+              <div class="d p two"><div class="ph photo p-coast"></div><span>12</span></div>
+              <div class="d p two"><div class="ph photo p-terracotta"></div><span>13</span></div>
+              <div class="d n">14</div>
+              <div class="d n">15</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab"><svg width="22" height="22"><use href="#ic-sun"/></svg>Hôm nay</div>
+        <div class="tab on"><svg width="20" height="20"><use href="#ic-grid"/></svg>Lịch sử</div>
+        <div class="tab"><svg width="21" height="21"><use href="#ic-gear"/></svg>Cài đặt</div>
+      </div>
+      <div class="home-ind"></div>
+    </div>
+
+    <div class="spec">
+      <ul>
+        <li><b>Đoạn tóm tắt tự nhiên:</b> <code>Text</code> nối <code>AttributedString</code> (in đậm 3 số chính), đọc liền mạch cho VoiceOver</li>
+        <li><b>Hàng chip kính:</b> <code>ViewThatFits</code> + <code>.glassEffect(.regular, in: .rect(cornerRadius: 14))</code> không lặp thông tin tháng</li>
+        <li><b>Chương tháng:</b> thẻ kính đồng tâm <code>22pt</code>, đầu chương là câu tóm tắt tháng + nhãn tỉ lệ ngày làm</li>
+      </ul>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

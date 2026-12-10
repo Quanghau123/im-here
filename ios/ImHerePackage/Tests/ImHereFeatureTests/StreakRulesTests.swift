@@ -286,4 +286,125 @@ struct StreakRulesTests {
         #expect(StreakRules.streak(data, today: wed, calendar: calendar) == 3)
         #expect(StreakRules.bestStreak(data, today: wed, calendar: calendar) == 3)
     }
+
+    // MARK: - weekWorkedMinutes
+
+    @Test func weekWorkedMinutesStartsMondayAndCountsActiveToday() {
+        var data = makeData()
+        // CN 6/12 (tuần trước) → không được cộng vào tuần T2 7/12…CN 13/12.
+        data.checkins["2026-12-06"] = CheckIn(
+            time: date(2026, 12, 6, 9, 0),
+            photoFile: "2026-12-06.jpg",
+            checkOut: CheckOut(time: date(2026, 12, 6, 17, 0))
+        )
+        // T2 7/12: 8h30 (510p)
+        data.checkins["2026-12-07"] = CheckIn(
+            time: date(2026, 12, 7, 8, 30),
+            photoFile: "2026-12-07.jpg",
+            checkOut: CheckOut(time: date(2026, 12, 7, 17, 0))
+        )
+        // T3 8/12: quên ra → 0p
+        data.checkins["2026-12-08"] = CheckIn(
+            time: date(2026, 12, 8, 9, 0),
+            photoFile: "2026-12-08.jpg"
+        )
+        // T4 9/12 (hôm nay): vào 8:12, chưa ra, now = 14:05 → 5h53 (353p)
+        data.checkins["2026-12-09"] = CheckIn(
+            time: date(2026, 12, 9, 8, 12),
+            photoFile: "2026-12-09.jpg"
+        )
+
+        let now = date(2026, 12, 9, 14, 5)
+        #expect(StreakRules.weekWorkedMinutes(data, weekOf: now, now: now, calendar: calendar) == 510 + 353)
+    }
+
+    @Test func weekWorkedMinutesIncludesWeekendOvertimeAndResetsNextMonday() {
+        var data = makeData(off: ["2026-12-08"], overtime: ["2026-12-13"])
+        // T2 7/12: 9h (540p); T3 8/12: nghỉ; CN 13/12: tăng ca 4h (240p).
+        data.checkins["2026-12-07"] = CheckIn(
+            time: date(2026, 12, 7, 9, 0),
+            photoFile: "2026-12-07.jpg",
+            checkOut: CheckOut(time: date(2026, 12, 7, 18, 0))
+        )
+        data.checkins["2026-12-13"] = CheckIn(
+            time: date(2026, 12, 13, 9, 0),
+            photoFile: "2026-12-13.jpg",
+            checkOut: CheckOut(time: date(2026, 12, 13, 13, 0))
+        )
+
+        let sundayNight = date(2026, 12, 13, 20, 0)
+        #expect(StreakRules.weekWorkedMinutes(data, weekOf: sundayNight, now: sundayNight, calendar: calendar) == 780)
+
+        // Đổi tuần sang T2 14/12 → 0p.
+        let mondayMorning = date(2026, 12, 14, 8, 30)
+        #expect(StreakRules.weekWorkedMinutes(data, weekOf: mondayMorning, now: mondayMorning, calendar: calendar) == 0)
+    }
+
+    @Test func weekWorkedMinutesClampsNegativeTodayElapsedToZero() {
+        var data = makeData()
+        data.checkins["2026-12-09"] = CheckIn(time: date(2026, 12, 9, 9, 30), photoFile: "2026-12-09.jpg")
+        let earlier = date(2026, 12, 9, 9, 0)
+        #expect(StreakRules.weekWorkedMinutes(data, weekOf: earlier, now: earlier, calendar: calendar) == 0)
+    }
+
+    // MARK: - monthAttendance
+
+    @Test func monthAttendanceExcludesTodayWhenNotCheckedInAndSkipsOffDays() {
+        // 2026-12-10 là Thứ Năm.
+        // Earliest từ tháng 11 nên ngày 1/12 (vắng) tính là phải làm.
+        // 1/12 vắng, 2/12 có mặt, 3/12 có mặt, 4/12 có mặt, 5-6 cuối tuần, 7/12 có mặt, 8/12 nghỉ, 9/12 có mặt, 10/12 hôm nay chưa vào.
+        let data = makeData(
+            checkins: ["2026-11-30", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07", "2026-12-09"],
+            off: ["2026-12-08"]
+        )
+        let thu10 = date(2026, 12, 10, 8, 38)
+        let beforeCheckIn = StreakRules.monthAttendance(data, monthOf: thu10, today: thu10, calendar: calendar)
+        #expect(beforeCheckIn.present == 5)
+        #expect(beforeCheckIn.required == 6)
+
+        // Sau khi có mặt hôm nay (10/12, quên ra vẫn tính có mặt) → 6/7.
+        var checkedInData = data
+        checkedInData.checkins["2026-12-10"] = CheckIn(time: date(2026, 12, 10, 8, 12), photoFile: "2026-12-10.jpg")
+        let afterCheckIn = StreakRules.monthAttendance(checkedInData, monthOf: thu10, today: thu10, calendar: calendar)
+        #expect(afterCheckIn.present == 6)
+        #expect(afterCheckIn.required == 7)
+    }
+
+    @Test func monthAttendanceHandlesOvertimeAndPastMonth() {
+        // Tháng 11: earliest là T2 2/11 (1/11 CN); đánh dấu tăng ca T7 7/11 và đi làm; đánh dấu tăng ca CN 8/11 nhưng vắng;
+        // tự đi làm T7 14/11 không đánh dấu tăng ca.
+        let data = makeData(
+            checkins: ["2026-11-02", "2026-11-07", "2026-11-14", "2026-12-09"],
+            overtime: ["2026-11-07", "2026-11-08"]
+        )
+        let nov = StreakRules.monthAttendance(data, monthOf: date(2026, 11, 1), today: wed, calendar: calendar)
+        // Tháng 11/2026 có 21 ngày T2–T6 + 2 ngày tăng ca (7/11, 8/11) = 23 phải làm; có mặt 2 ngày phải làm (2/11, 7/11).
+        // 14/11 không phải ngày làm nên không đếm, để "có mặt" không vượt "phải làm".
+        #expect(nov.present == 2)
+        #expect(nov.required == 23)
+    }
+
+    @Test func monthAttendanceNeverExceedsRequired() {
+        // Chỉ đi làm T7 + CN, không đánh dấu tăng ca: không có ngày nào phải làm.
+        let data = makeData(checkins: ["2026-12-05", "2026-12-06"], workDays: [2])
+        let result = StreakRules.monthAttendance(data, monthOf: wed, today: wed, calendar: calendar)
+        #expect(result.present <= result.required)
+    }
+
+    @Test func monthAttendanceEmptyAndFutureMonthReturnZero() {
+        #expect(StreakRules.monthAttendance(makeData(), monthOf: wed, today: wed, calendar: calendar) == (0, 0))
+        let data = makeData(checkins: ["2026-12-09"])
+        let janNext = date(2027, 1, 5)
+        #expect(StreakRules.monthAttendance(data, monthOf: janNext, today: wed, calendar: calendar) == (0, 0))
+    }
+
+    // MARK: - DayText.shortDuration
+
+    @Test func shortDurationFormatsHoursAndMinutes() {
+        #expect(DayText.shortDuration(minutes: 41 * 60 + 33) == "41g 33p")
+        #expect(DayText.shortDuration(minutes: 120) == "2g")
+        #expect(DayText.shortDuration(minutes: 16) == "16p")
+        #expect(DayText.shortDuration(minutes: 0) == "0p")
+        #expect(DayText.shortDuration(minutes: -95) == "1g 35p")
+    }
 }

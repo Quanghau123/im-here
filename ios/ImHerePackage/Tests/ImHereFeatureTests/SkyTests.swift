@@ -113,6 +113,67 @@ struct SkyTests {
             #expect(ratio >= 4.5, "\(sky) nền \(String(bg, radix: 16)): \(ratio)")
         }
     }
+
+    /// Chữ/icon cam trên bề mặt kính (`accentText`) phải đạt WCAG AA 4.5:1 trên từng màu của lưới trời.
+    @Test(arguments: [Sky.dawn, .day, .dusk, .night])
+    func accentTextContrastOnGlass(_ sky: Sky) {
+        let glassAlpha = sky.isDark ? Sky.glassDarkAlpha : Sky.glassLightAlpha
+        let glassColor: UInt32 = 0xFFFFFF
+        for bg in sky.hexes {
+            let glassSurface = blend(glassColor, over: bg, alpha: glassAlpha)
+            let ratio = contrastRGB(channels(sky.accentTextHex), glassSurface)
+            #expect(ratio >= 4.5, "\(sky) kính trên \(String(bg, radix: 16)): \(ratio)")
+        }
+    }
+
+    @Test func skyGreetingsAndSettingsStatusText() {
+        #expect(Sky.dawn.greeting == "Sáng sớm dịu nhẹ")
+        #expect(Sky.day.greeting == "Nắng chiều dịu")
+        #expect(Sky.dusk.greeting == "Hoàng hôn êm ả")
+        #expect(Sky.night.greeting == "Đêm yên tĩnh")
+
+        #expect(Sky.settingsStatusText(sky: .day, mode: .auto) == "Ban ngày · Tự động")
+        #expect(Sky.settingsStatusText(sky: .night, mode: .night) == "Đêm · Cố định")
+        #expect(Sky.settingsStatusText(sky: .dawn, mode: .dawn) == "Sáng sớm · Cố định")
+        #expect(Sky.settingsStatusText(sky: .dusk, mode: .auto) == "Hoàng hôn · Tự động")
+    }
+
+    @Test func constellationStarCountClampsToSeven() {
+        #expect(SkyAtmosphere.constellationStarCount(streak: -2) == 0)
+        #expect(SkyAtmosphere.constellationStarCount(streak: 0) == 0)
+        #expect(SkyAtmosphere.constellationStarCount(streak: 1) == 1)
+        #expect(SkyAtmosphere.constellationStarCount(streak: 5) == 5)
+        #expect(SkyAtmosphere.constellationStarCount(streak: 7) == 7)
+        #expect(SkyAtmosphere.constellationStarCount(streak: 21) == 7)
+    }
+
+    @Test func ambientMotionPausedGate() {
+        // Chỉ chạy khi không Reduce Motion, không Low Power, và scene đang active.
+        #expect(!SkyAtmosphere.isPaused(reduceMotion: false, isLowPower: false, isSceneActive: true))
+
+        // Bất kỳ điều kiện nào bật đều dừng hoạt ảnh nền.
+        #expect(SkyAtmosphere.isPaused(reduceMotion: true, isLowPower: false, isSceneActive: true))
+        #expect(SkyAtmosphere.isPaused(reduceMotion: false, isLowPower: true, isSceneActive: true))
+        #expect(SkyAtmosphere.isPaused(reduceMotion: false, isLowPower: false, isSceneActive: false))
+        #expect(SkyAtmosphere.isPaused(reduceMotion: true, isLowPower: true, isSceneActive: false))
+    }
+
+    @Test func pausedStateStopsMeshDriftAndShootingStar() {
+        let stoppedDrift = SkyAtmosphere.meshCenterOffset(elapsed: 12.5, paused: true)
+        #expect(stoppedDrift.dx == 0 && stoppedDrift.dy == 0)
+        #expect(SkyAtmosphere.shootingStarPeriod >= 40)
+        #expect(SkyAtmosphere.shootingStarProgress(elapsed: 41.7, paused: true) == nil)
+        #expect(SkyAtmosphere.shootingStarProgress(elapsed: 41.7, paused: false) != nil)
+        #expect(SkyAtmosphere.shootingStarProgress(elapsed: 10.0, paused: false) == nil)
+
+        // Cung mặt trời/trăng nằm trong 0…1.
+        #expect(SkyAtmosphere.celestialProgress(hourFloat: 5.0, isNight: false) == 0)
+        #expect(SkyAtmosphere.celestialProgress(hourFloat: 12.0, isNight: false) == 0.5)
+        #expect(SkyAtmosphere.celestialProgress(hourFloat: 19.0, isNight: false) == 1)
+        #expect(SkyAtmosphere.celestialProgress(hourFloat: 19.0, isNight: true) == 0)
+        #expect(SkyAtmosphere.celestialProgress(hourFloat: 0.0, isNight: true) == 0.5)
+        #expect(SkyAtmosphere.celestialProgress(hourFloat: 5.0, isNight: true) == 1)
+    }
 }
 
 private func channels(_ hex: UInt32) -> [Double] {
@@ -129,6 +190,21 @@ private func luminance(_ rgb: [Double]) -> Double {
 }
 
 private func contrast(_ text: [Double], _ bg: UInt32) -> Double {
-    let a = luminance(text), b = luminance(channels(bg))
-    return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    contrastRGB(text, channels(bg))
+}
+
+private func contrastRGB(_ a: [Double], _ b: [Double]) -> Double {
+    let la = luminance(a), lb = luminance(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+}
+
+@Suite("Companion")
+struct CompanionTests {
+    /// Giá trị lưu trong UserDefaults phải ổn định: đổi rawValue sẽ làm mất lựa chọn cũ của người dùng.
+    @Test func storedValuesAreStable() {
+        #expect(Companion.allCases.map(\.rawValue) == ["off", "dom", "cloud"])
+        #expect(Companion(rawValue: "cloud") == .cloud)
+        #expect(!Companion.off.isVisible)
+        #expect(Companion.dom.isVisible && Companion.cloud.isVisible)
+    }
 }

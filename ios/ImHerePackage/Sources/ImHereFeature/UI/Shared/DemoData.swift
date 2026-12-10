@@ -126,5 +126,68 @@ enum DemoData {
 
         return store
     }
+
+    /// Sinh clip 3 giây bằng `AVAssetWriter` cho ngày làm gần nhất (hôm qua) và vài ngày gần đây
+    /// khi chạy cờ `-demoVideo YES` trên simulator.
+    static func populateDemoVideos(in store: AttendanceStore, now: Date) async {
+        let calendar = store.calendar
+        let todayStart = calendar.startOfDay(for: now)
+
+        // Thu thập các ngày có mặt gần nhất trước hôm nay (mới → cũ).
+        let sortedPastKeys = store.data.checkins.keys
+            .compactMap { key -> (key: DayKey, date: Date)? in
+                guard let day = calendar.date(for: key), day < todayStart else { return nil }
+                return (key, day)
+            }
+            .sorted { $0.date > $1.date }
+            .map(\.key)
+
+        // Gắn video cho hôm qua (gần nhất) và vài ngày gần đây để thấy rõ trên cả cuộn phim lẫn lưới Lịch sử.
+        let targetIndices = [0, 1, 3]
+        let targetKeys = targetIndices.compactMap { index in
+            sortedPastKeys.indices.contains(index) ? sortedPastKeys[index] : nil
+        }
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appending(path: "ImHereDemoVideos-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let morningClip = tempDir.appending(path: "morning.mp4", directoryHint: .notDirectory)
+        let goldenClip = tempDir.appending(path: "golden.mp4", directoryHint: .notDirectory)
+        let eveningClip = tempDir.appending(path: "evening.mp4", directoryHint: .notDirectory)
+
+        do {
+            try await SimulatorVideo.makeClip(to: morningClip, durationSeconds: 3.0, palette: SimulatorVideo.warmMorning)
+            try await SimulatorVideo.makeClip(to: goldenClip, durationSeconds: 3.0, palette: SimulatorVideo.goldenDay)
+            try await SimulatorVideo.makeClip(to: eveningClip, durationSeconds: 3.0, palette: SimulatorVideo.eveningIndigo)
+        } catch {
+            return
+        }
+
+        var updatedKeys: [DayKey] = []
+        for (offset, key) in targetKeys.enumerated() {
+            guard let existing = store.data.checkins[key] else { continue }
+            let inClip = offset == 0 ? morningClip : goldenClip
+            if (try? await store.checkIn(video: inClip, at: existing.time)) != nil {
+                updatedKeys.append(key)
+            }
+            if offset == 0, let checkOut = existing.checkOut, checkOut.photoFile != nil {
+                _ = try? await store.checkOut(video: eveningClip, at: checkOut.time)
+            }
+        }
+
+        // Nếu demoToday đã có mặt/ra về thì gắn video cho hôm nay luôn.
+        let todayKey = calendar.dayKey(for: todayStart)
+        if let todayCheckIn = store.data.checkins[todayKey] {
+            if (try? await store.checkIn(video: morningClip, at: todayCheckIn.time)) != nil {
+                updatedKeys.append(todayKey)
+            }
+            if let checkOut = todayCheckIn.checkOut, checkOut.photoFile != nil {
+                _ = try? await store.checkOut(video: eveningClip, at: checkOut.time)
+            }
+        }
+
+        ThumbnailCache.shared.forget(updatedKeys)
+    }
 }
 #endif

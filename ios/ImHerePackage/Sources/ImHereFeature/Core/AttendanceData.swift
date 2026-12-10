@@ -3,14 +3,38 @@ import Foundation
 /// Khoá ngày dạng "yyyy-MM-dd" theo lịch của người dùng.
 public typealias DayKey = String
 
+/// Loại tư liệu của một ngày: vào làm hoặc ra về.
+public enum PhotoKind: String, Equatable, Hashable, Sendable {
+    case checkIn
+    case checkOut
+
+    public var other: PhotoKind {
+        self == .checkIn ? .checkOut : .checkIn
+    }
+}
+
 public struct CheckOut: Codable, Equatable, Sendable {
     public var time: Date
     /// Tên file ảnh ra về (không phải đường dẫn), ví dụ "2026-12-09-out.jpg"; `nil` nếu chỉ ghi giờ.
     public var photoFile: String?
+    /// Tên file video ra về (không phải đường dẫn), ví dụ "2026-12-09-out.mp4"; `nil` nếu là ảnh tĩnh hoặc chỉ ghi giờ.
+    public var videoFile: String?
 
-    public init(time: Date, photoFile: String? = nil) {
+    public init(time: Date, photoFile: String? = nil, videoFile: String? = nil) {
         self.time = time
         self.photoFile = photoFile
+        self.videoFile = videoFile
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case time, photoFile, videoFile
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        time = try container.decode(Date.self, forKey: .time)
+        photoFile = try container.decodeIfPresent(String.self, forKey: .photoFile)
+        videoFile = try container.decodeIfPresent(String.self, forKey: .videoFile)
     }
 }
 
@@ -18,12 +42,27 @@ public struct CheckIn: Codable, Equatable, Sendable {
     public var time: Date
     /// Tên file ảnh (không phải đường dẫn), ví dụ "2026-12-09.jpg".
     public var photoFile: String
+    /// Tên file video (không phải đường dẫn), ví dụ "2026-12-09.mp4"; `nil` nếu là ảnh tĩnh.
+    public var videoFile: String?
     public var checkOut: CheckOut?
 
-    public init(time: Date, photoFile: String, checkOut: CheckOut? = nil) {
+    public init(time: Date, photoFile: String, videoFile: String? = nil, checkOut: CheckOut? = nil) {
         self.time = time
         self.photoFile = photoFile
+        self.videoFile = videoFile
         self.checkOut = checkOut
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case time, photoFile, videoFile, checkOut
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        time = try container.decode(Date.self, forKey: .time)
+        photoFile = try container.decode(String.self, forKey: .photoFile)
+        videoFile = try container.decodeIfPresent(String.self, forKey: .videoFile)
+        checkOut = try container.decodeIfPresent(CheckOut.self, forKey: .checkOut)
     }
 }
 
@@ -39,6 +78,10 @@ public struct AttendanceData: Codable, Equatable, Sendable {
     public var workEndHour = 18
     public var workEndMinute = 0
     public var checkoutRemindersOn = false
+    /// Tự xoá file ảnh/video của ngày cũ hơn số ngày này; `nil` = giữ mãi. Giờ vào/ra vẫn được giữ.
+    public var photoRetentionDays: Int?
+    /// Lưu ảnh và video mới ở cỡ nhỏ để tiết kiệm dung lượng.
+    public var compactPhotos = false
 
     public init() {}
 }
@@ -48,7 +91,7 @@ public struct AttendanceData: Codable, Equatable, Sendable {
 extension AttendanceData {
     private enum CodingKeys: String, CodingKey {
         case checkins, workDays, offDays, overtimeDays, workStartHour, workStartMinute, remindersOn
-        case workEndHour, workEndMinute, checkoutRemindersOn
+        case workEndHour, workEndMinute, checkoutRemindersOn, photoRetentionDays, compactPhotos
     }
 
     public init(from decoder: Decoder) throws {
@@ -64,6 +107,8 @@ extension AttendanceData {
         workEndHour = try container.decodeIfPresent(Int.self, forKey: .workEndHour) ?? workEndHour
         workEndMinute = try container.decodeIfPresent(Int.self, forKey: .workEndMinute) ?? workEndMinute
         checkoutRemindersOn = try container.decodeIfPresent(Bool.self, forKey: .checkoutRemindersOn) ?? checkoutRemindersOn
+        photoRetentionDays = try container.decodeIfPresent(Int.self, forKey: .photoRetentionDays)
+        compactPhotos = try container.decodeIfPresent(Bool.self, forKey: .compactPhotos) ?? compactPhotos
     }
 }
 
