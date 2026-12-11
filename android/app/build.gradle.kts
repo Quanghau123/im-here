@@ -28,9 +28,13 @@ android {
     }
     val supabaseUrl = envProps.getProperty("SUPABASE_URL")
         ?: envProps.getProperty("EXPO_PUBLIC_SUPABASE_URL")
+        ?: System.getenv("SUPABASE_URL")
+        ?: System.getenv("EXPO_PUBLIC_SUPABASE_URL")
         ?: ""
     val supabaseAnonKey = envProps.getProperty("SUPABASE_ANON_KEY")
         ?: envProps.getProperty("EXPO_PUBLIC_SUPABASE_ANON_KEY")
+        ?: System.getenv("SUPABASE_ANON_KEY")
+        ?: System.getenv("EXPO_PUBLIC_SUPABASE_ANON_KEY")
         ?: ""
 
     defaultConfig {
