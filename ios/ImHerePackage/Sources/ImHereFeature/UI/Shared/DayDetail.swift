@@ -40,6 +40,9 @@ struct DayDetail: View {
     @State private var isVisible = true
     @State private var playOnceToken = 0
     @State private var isPlayingOnce = false
+    @State private var swappedPhotos: Set<PhotoKind> = []
+    @State private var cardSize: CGSize = .zero
+    @State private var swapCount = 0
 
     private var checkIn: CheckIn? { store.data.checkins[dayKey] }
     private var hasTwoPhotos: Bool { checkIn.map { $0.halfDayStatus == nil } ?? false }
@@ -91,6 +94,7 @@ struct DayDetail: View {
             Text(errorMessage ?? "")
         }
         .sensoryFeedback(.impact(flexibility: .soft), trigger: flipHapticCount)
+        .sensoryFeedback(.impact(flexibility: .soft), trigger: swapCount)
     }
 
     private var errorAlertBinding: Binding<Bool> {
@@ -109,9 +113,22 @@ struct DayDetail: View {
                 .foregroundStyle(Sky.onPhoto)
             Spacer()
             if let shareURL {
-                // Ảnh hoặc video của thẻ đang ở trên; bảng chia sẻ có sẵn "Lưu vào Ảnh".
-                ShareLink(item: shareURL) {
-                    Label("Chia sẻ", systemImage: "square.and.arrow.up")
+                Group {
+                    if let checkIn, let secondary = store.secondaryPhotoURL(for: dayKey, kind: visibleKind) {
+                        let swapped = swappedPhotos.contains(visibleKind)
+                        let item = DualPhotoShare(
+                            primary: swapped ? secondary : shareURL,
+                            secondary: swapped ? shareURL : secondary,
+                            corner: checkIn.corner(for: visibleKind), displaySize: cardSize
+                        )
+                        ShareLink(item: item, preview: SharePreview("Ảnh cả hai camera")) {
+                            Label("Chia sẻ", systemImage: "square.and.arrow.up")
+                        }
+                    } else {
+                        ShareLink(item: shareURL) {
+                            Label("Chia sẻ", systemImage: "square.and.arrow.up")
+                        }
+                    }
                 }
                 .labelStyle(.iconOnly)
                 .font(.headline)
@@ -158,17 +175,13 @@ struct DayDetail: View {
             }
             .contentShape(.rect)
             .gesture(canFlip ? flipDragGesture : nil)
-            .onTapGesture {
-                // Chạm cũng lật được: thay thế một chạm cho thao tác vuốt (WCAG 2.5.1).
-                guard canFlip else { return }
-                flipProgrammatically()
-            }
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: .contain)
             .accessibilityLabel(stackAccessibilityLabel(checkIn: checkIn))
             .accessibilityHint(canFlip ? "Chạm hoặc vuốt ngang để xem ảnh còn lại" : "")
             .accessibilityActions {
-                if canFlip {
-                    Button("Ảnh tiếp", action: flipProgrammatically)
+                if canFlip { Button("Ảnh tiếp", action: flipProgrammatically) }
+                if store.secondaryPhotoURL(for: dayKey, kind: visibleKind) != nil {
+                    Button("Đổi ảnh chính") { swapPhoto(visibleKind, checkIn: checkIn) }
                 }
             }
 
@@ -190,7 +203,8 @@ struct DayDetail: View {
                 .accessibilityHint("Phát clip một lần, tắt tiếng")
             }
         }
-        .aspectRatio(7 / 10, contentMode: .fit)
+        .aspectRatio(SelfieFraming.aspectRatio, contentMode: .fit)
+        .onGeometryChange(for: CGSize.self, of: \.size) { cardSize = $0 }
         .matchedTransitionSource(id: "retake", in: cameraNamespace) { source in
             source.clipShape(.rect(cornerRadius: Metrics.cardCorner))
         }
@@ -211,10 +225,22 @@ struct DayDetail: View {
         let videoURL = store.videoURL(for: dayKey, kind: kind)
         let videoRevision = ThumbnailCache.shared.revision(for: dayKey, kind: kind)
         let isVideoActive = isTop && isVisible && !showsRetakeCamera
+        let hasPiP = store.secondaryPhotoURL(for: dayKey, kind: kind) != nil
+        let swapped = hasPiP && swappedPhotos.contains(kind)
+        let isBack = displayedFacing(kind, checkIn: checkIn) == .back
 
         return Color.clear
             .overlay {
-                SelfieImage(dayKey: dayKey, kind: kind, checkIn: checkIn, size: .full) { MissingPhoto() }
+                ZStack {
+                    SelfieImage(dayKey: dayKey, kind: kind, checkIn: checkIn, size: .full) { MissingPhoto() }
+                        .opacity(swapped ? 0 : 1)
+                    if hasPiP {
+                        SelfieImage(dayKey: dayKey, kind: kind, checkIn: checkIn, size: .full, secondary: true) {
+                            MissingPhoto()
+                        }
+                        .opacity(swapped ? 1 : 0)
+                    }
+                }
             }
             .overlay {
                 if let videoURL {
@@ -233,9 +259,14 @@ struct DayDetail: View {
                 }
             }
             .clipped()
+            .contentShape(.rect)
+            .onTapGesture {
+                if hasTwoPhotos { flipProgrammatically() }
+            }
+            .accessibilityHidden(true)
             .overlay(alignment: .bottomLeading) {
                 if isTop {
-                    Text(slideBadge(kind: kind, checkIn: checkIn))
+                    Text(slideBadge(kind: kind, checkIn: checkIn) + (isBack ? " · Cam sau" : ""))
                         .font(.system(.title3, design: .rounded, weight: .semibold).monospacedDigit())
                         .foregroundStyle(Sky.onPhoto)
                         .lineLimit(1)
@@ -248,6 +279,30 @@ struct DayDetail: View {
                         .background(
                             Sky.bottomTextScrim
                         )
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay {
+                if hasPiP {
+                    PlacedPhotoPiP(style: .detail, corner: checkIn.corner(for: kind), showsSwap: isTop, swapped: swapped) {
+                        if isTop {
+                            Button {
+                                swapPhoto(kind, checkIn: checkIn)
+                            } label: {
+                                pipImages(kind, checkIn: checkIn, swapped: swapped)
+                                    .frame(minWidth: 44, minHeight: 44)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Ô nhỏ: Ảnh \(displayedFacing(kind, checkIn: checkIn).other.label.lowercased())")
+                            .accessibilityHint("Chạm hai lần để đổi làm ảnh chính")
+                            .accessibilityIdentifier("dayDetail.pip")
+                        } else {
+                            pipImages(kind, checkIn: checkIn, swapped: swapped)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .allowsHitTesting(isTop)
                 }
             }
             .clipShape(.rect(cornerRadius: Metrics.cardCorner))
@@ -260,6 +315,32 @@ struct DayDetail: View {
             )
             .opacity(reduceMotion && hasTwoPhotos ? (isTop ? 1 : 0) : 1)
             .zIndex(isTop ? 1 : 0)
+    }
+
+    private func displayedFacing(_ kind: PhotoKind, checkIn: CheckIn) -> CameraFacing {
+        let facing = checkIn.facing(for: kind)
+        return swappedPhotos.contains(kind) && store.secondaryPhotoURL(for: dayKey, kind: kind) != nil
+            ? facing.other : facing
+    }
+
+    private func pipImages(_ kind: PhotoKind, checkIn: CheckIn, swapped: Bool) -> some View {
+        ZStack {
+            SelfieImage(dayKey: dayKey, kind: kind, checkIn: checkIn, size: .full) { MissingPhoto() }
+                .opacity(swapped ? 1 : 0)
+            SelfieImage(dayKey: dayKey, kind: kind, checkIn: checkIn, size: .full, secondary: true) { MissingPhoto() }
+                .opacity(swapped ? 0 : 1)
+        }
+        .clipped()
+        .accessibilityHidden(true)
+    }
+
+    private func swapPhoto(_ kind: PhotoKind, checkIn: CheckIn) {
+        withAnimation(.easeInOut(duration: reduceMotion ? 0.2 : 0.22)) {
+            if swappedPhotos.remove(kind) == nil { swappedPhotos.insert(kind) }
+        }
+        swapCount += 1
+        let facing = displayedFacing(kind, checkIn: checkIn).label.lowercased()
+        AccessibilityNotification.Announcement("Đang xem ảnh chính là \(facing)").post()
     }
 
     private func slideBadge(kind: PhotoKind, checkIn: CheckIn) -> String {
@@ -457,16 +538,17 @@ struct DayDetail: View {
                     let poster: UIImage
                     switch media {
                     case let .photo(photo):
-                        try store.checkIn(photo: photo, at: time)
-                        poster = photo
+                        try store.saveMedia(photo, kind: .checkIn, at: time)
+                        poster = photo.image
                     case .video:
                         guard let prepared = result.preparedVideo else {
                             throw AttendanceStoreError.videoExportFailed
                         }
-                        try store.commitCheckIn(prepared: prepared, at: time)
+                        try store.commitCheckIn(prepared: prepared, at: time, camera: result.videoCamera)
                         poster = prepared.thumbnail
                     }
                     isPlayingOnce = false
+                    swappedPhotos.remove(kind)
                     ThumbnailCache.shared.bumpRevision(dayKey: dayKey, kind: .checkIn)
                     let fullKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkIn, time: time, size: .full)
                     let cardKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkIn, time: time, size: .card)
@@ -480,16 +562,17 @@ struct DayDetail: View {
                     let poster: UIImage
                     switch media {
                     case let .photo(photo):
-                        try store.checkOut(photo: photo, at: time)
-                        poster = photo
+                        try store.saveMedia(photo, kind: .checkOut, at: time)
+                        poster = photo.image
                     case .video:
                         guard let prepared = result.preparedVideo else {
                             throw AttendanceStoreError.videoExportFailed
                         }
-                        try store.commitCheckOut(prepared: prepared, at: time)
+                        try store.commitCheckOut(prepared: prepared, at: time, camera: result.videoCamera)
                         poster = prepared.thumbnail
                     }
                     isPlayingOnce = false
+                    swappedPhotos.remove(kind)
                     ThumbnailCache.shared.bumpRevision(dayKey: dayKey, kind: .checkOut)
                     let fullKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkOut, time: time, size: .full)
                     let cardKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkOut, time: time, size: .card)
@@ -509,12 +592,16 @@ struct DayDetail: View {
 
     private func stackAccessibilityLabel(checkIn: CheckIn) -> String {
         let currentBadge = slideBadge(kind: visibleKind, checkIn: checkIn)
+        let facing = displayedFacing(visibleKind, checkIn: checkIn)
+        let suffix = store.secondaryPhotoURL(for: dayKey, kind: visibleKind) != nil
+            ? ", ảnh cả hai camera, ảnh chính \(facing.label.lowercased())"
+            : checkIn.cameraAccessibilitySuffix(for: visibleKind)
         let isVideo = store.videoURL(for: dayKey, kind: visibleKind) != nil
         if hasTwoPhotos {
             let index = topKind == .checkIn ? 1 : 2
             let mediaWord = isVideo ? "video" : "ảnh"
-            return "\(dateLabel), \(currentBadge), \(mediaWord) \(index) trên 2"
+            return "\(dateLabel), \(currentBadge), \(mediaWord) \(index) trên 2\(suffix)"
         }
-        return isVideo ? "\(dateLabel), \(currentBadge), video" : "\(dateLabel), \(currentBadge)"
+        return "\(dateLabel), \(currentBadge)\(isVideo ? ", video" : "")\(suffix)"
     }
 }

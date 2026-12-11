@@ -6,6 +6,7 @@ import io.github.duong6003.imhere.core.AttendanceJson
 import io.github.duong6003.imhere.core.BackupException
 import io.github.duong6003.imhere.core.BackupPreferences
 import io.github.duong6003.imhere.core.BackupSummary
+import io.github.duong6003.imhere.core.CameraCaptureMode
 import io.github.duong6003.imhere.core.CheckIn
 import io.github.duong6003.imhere.core.CheckOut
 import io.github.duong6003.imhere.core.DayKey
@@ -34,7 +35,7 @@ internal class AttendanceStore(
         // The application owns one store. Reopened handles also share the transaction lock.
         val lock = Any()
         val revisions = mutableMapOf<Path, Long>()
-        val managedMedia = Regex("""\d{4}-\d{2}-\d{2}(-out)?(-[a-f0-9-]{36})?\.(jpg|mp4)""")
+        val managedMedia = Regex("""\d{4}-\d{2}-\d{2}(-out)?(-[a-f0-9-]{36})?(-pip)?\.(jpg|mp4)""")
     }
     private val json = File(directory, "attendance.json")
     private val photos = File(directory, "checkins")
@@ -106,6 +107,8 @@ internal class AttendanceStore(
         zone: ZoneId,
         beforeCommit: () -> Unit = {},
         video: File? = null,
+        secondary: File? = null,
+        layout: CaptureLayout = CaptureLayout(),
         writeJpeg: (FileOutputStream, compact: Boolean) -> Unit,
     ): AttendanceData = synchronized(lock) {
         val data = read()
@@ -114,10 +117,13 @@ internal class AttendanceStore(
         val stem = if (kind == PhotoKind.checkIn) key else "$key-out"
         val name = "$stem.jpg"
         val videoName = video?.let { "$stem.mp4" }
+        val secondaryName = secondary?.let { "$stem-pip.jpg" }
+        check((layout.corner != null) == (secondary != null))
         val entry = when (kind) {
             PhotoKind.checkIn -> {
                 check(state.canHoldToCheckIn)
-                CheckIn(time, name, videoName)
+                CheckIn(time, name, videoName, secondaryPhotoFile = secondaryName,
+                    cameraMode = layout.mode, primaryCamera = layout.primary.takeIf { layout.mode != null }, pipCorner = layout.corner)
             }
             PhotoKind.checkOut -> {
                 check(state.canHoldToCheckOut)
@@ -125,30 +131,37 @@ internal class AttendanceStore(
                 val arrival = checkNotNull(checkIn.arrivalTime)
                 val checkOutTime = if (time > arrival) time else arrival.plusSeconds(1)
                 if (zone.dayKey(checkOutTime) != key) throw CaptureDayChanged()
-                checkIn.copy(checkOut = CheckOut(checkOutTime, name, videoName))
+                checkIn.copy(checkOut = CheckOut(checkOutTime, name, videoName, secondaryName,
+                    layout.mode, layout.primary.takeIf { layout.mode != null }, layout.corner))
             }
         }
 
         val updated = data.copy(checkins = data.checkins + (key to entry))
-        commitMedia(name, videoName, video, updated, beforeCommit) { writeJpeg(it, data.compactPhotos) }
+        commitMedia(name, videoName, video, secondaryName, secondary, updated, beforeCommit) { writeJpeg(it, data.compactPhotos) }
         return updated
     }
 
     fun saveCapture(target: CaptureTarget, draft: File, receipt: File, now: () -> Instant = Instant::now): AttendanceData =
-        saveCapture(target, draft, receipt, null, now)
+        saveCapture(target, draft, receipt, null, now = now)
 
     fun saveCapture(
-        target: CaptureTarget, draft: File, receipt: File, video: File?, now: () -> Instant = Instant::now,
+        target: CaptureTarget, draft: File, receipt: File, video: File?,
+        secondary: File? = null, layout: CaptureLayout = CaptureLayout(), now: () -> Instant = Instant::now,
     ): AttendanceData =
         synchronized(lock) {
             target.checkDay(now())
+            check((layout.corner != null) == (secondary != null))
             if (target.retake) {
                 val data = read()
                 val photo = retakePath(data, target.day, target.kind)
                 val entry = data.checkins.getValue(target.day)
                 val oldVideo = if (target.kind == PhotoKind.checkIn) entry.videoFile else entry.checkOut?.videoFile
-                if (video != null || oldVideo != null) {
-                    return@synchronized replaceVideoCapture(target, draft, video, now, data, entry, photo, oldVideo)
+                val oldSecondary = entry.secondaryFile(target.kind)
+                val sharedPhoto = data.checkins.values.sumOf { day -> day.mediaNames().count { it == photo.name } } > 1
+                if (video != null || oldVideo != null || oldSecondary != null || sharedPhoto ||
+                    layout.mode != null || entry.mode(target.kind) != CameraCaptureMode.front) {
+                    return@synchronized replaceCapture(target, draft, video, secondary, layout, now, data, entry,
+                        listOfNotNull(photo.name, oldVideo, oldSecondary))
                 }
                 Files.createDirectories(photos.toPath())
                 // If a restored session has a receipt but no draft, the atomic retake finished.
@@ -158,48 +171,58 @@ internal class AttendanceStore(
                 revision++
                 data
             } else {
-                record(target.kind, target.time, target.zone, beforeCommit = { target.checkDay(now()) }, video = video) { output, _ ->
+                record(target.kind, target.time, target.zone, beforeCommit = { target.checkDay(now()) },
+                    video = video, secondary = secondary, layout = layout) { output, _ ->
                     draft.inputStream().use { it.copyTo(output) }
                 }.also { draft.delete() }
             }
         }
 
-    private fun replaceVideoCapture(
-        target: CaptureTarget, draft: File, video: File?, now: () -> Instant, data: AttendanceData,
-        entry: CheckIn, oldPhoto: File, oldVideo: String?,
+    private fun replaceCapture(
+        target: CaptureTarget, draft: File, video: File?, secondary: File?, layout: CaptureLayout,
+        now: () -> Instant, data: AttendanceData, entry: CheckIn, oldNames: List<String>,
     ): AttendanceData {
         // New names keep the old pair usable if the process stops before the JSON commit.
         val name = "${target.retakeStem}.jpg"
         val videoName = video?.let { "${target.retakeStem}.mp4" }
+        val secondaryName = secondary?.let { "${target.retakeStem}-pip.jpg" }
+        val facing = layout.primary.takeIf { layout.mode != null }
         val replacement = when (target.kind) {
-            PhotoKind.checkIn -> entry.copy(photoFile = name, videoFile = videoName)
-            PhotoKind.checkOut -> entry.copy(checkOut = checkNotNull(entry.checkOut).copy(photoFile = name, videoFile = videoName))
+            PhotoKind.checkIn -> entry.copy(photoFile = name, videoFile = videoName, secondaryPhotoFile = secondaryName,
+                cameraMode = layout.mode, primaryCamera = facing, pipCorner = layout.corner)
+            PhotoKind.checkOut -> entry.copy(checkOut = checkNotNull(entry.checkOut).copy(
+                photoFile = name, videoFile = videoName, secondaryPhotoFile = secondaryName,
+                cameraMode = layout.mode, primaryCamera = facing, pipCorner = layout.corner,
+            ))
         }
         val updated = data.copy(checkins = data.checkins + (target.day to replacement))
-        commitMedia(name, videoName, video, updated, { target.checkDay(now()) }) { output ->
+        commitMedia(name, videoName, video, secondaryName, secondary, updated, { target.checkDay(now()) }) { output ->
             draft.inputStream().use { it.copyTo(output) }
         }
         draft.delete()
-        oldPhoto.delete()
-        oldVideo?.let(::photoPath)?.delete()
+        val retained = updated.checkins.values.flatMapTo(mutableSetOf()) { it.mediaNames() }
+        oldNames.filterNot { it in retained }.mapNotNull(::photoPath).forEach(File::delete)
         return updated
     }
 
     private fun commitMedia(
-        name: String, videoName: String?, video: File?, updated: AttendanceData,
+        name: String, videoName: String?, video: File?, secondaryName: String?, secondary: File?, updated: AttendanceData,
         beforeCommit: () -> Unit, writeJpeg: (FileOutputStream) -> Unit,
     ) {
         Files.createDirectories(photos.toPath())
         val poster = File(photos, name)
         val clip = videoName?.let { File(photos, it) }
+        val pip = secondaryName?.let { File(photos, it) }
         poster.writeAtomically(writeJpeg)
         try {
+            if (pip != null && secondary != null) pip.writeAtomically { output -> secondary.inputStream().use { it.copyTo(output) } }
             if (clip != null && video != null) clip.writeAtomically { output -> video.inputStream().use { it.copyTo(output) } }
             beforeCommit()
             write(updated)
         } catch (error: Exception) {
             poster.delete()
             clip?.delete()
+            pip?.delete()
             throw error
         }
     }
@@ -253,9 +276,6 @@ internal class AttendanceStore(
             key to entry.mediaNames().filterNot { it in referenced }.mapNotNull(::photo)
         }
     }
-
-    private fun CheckIn.mediaNames() =
-        listOfNotNull(photoFile, videoFile, checkOut?.photoFile, checkOut?.videoFile)
 
     fun apply(action: TodayState.Action, now: Instant, zone: ZoneId): AttendanceData = synchronized(lock) {
         val data = read()

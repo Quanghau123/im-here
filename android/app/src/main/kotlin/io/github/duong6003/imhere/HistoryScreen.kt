@@ -56,6 +56,7 @@ import io.github.duong6003.imhere.core.AttendanceData
 import io.github.duong6003.imhere.core.DayKey
 import io.github.duong6003.imhere.core.DayText
 import io.github.duong6003.imhere.core.HalfDayStatus
+import io.github.duong6003.imhere.core.PiPCorner
 import io.github.duong6003.imhere.core.HistoryDay
 import io.github.duong6003.imhere.core.HistoryDay.Kind
 import io.github.duong6003.imhere.core.HistoryMonth
@@ -355,7 +356,7 @@ private fun DayCell(
     }
     val click = if (entry != null) Modifier.photoBounds(day.key, cellShape).motionClick { onSelect(day.key) } else Modifier
     Box(modifier.then(style).then(click).clearAndSetSemantics {
-        contentDescription = "$dayName, $status" + if (hasVideo) ", video" else ""
+        contentDescription = "$dayName, $status" + (if (hasVideo) ", video" else "") + entry?.cameraAccessibilitySuffix(entry.coverKind).orEmpty()
     }) {
         val isStack = entry != null && entry.halfDayStatus == null
         if (entry != null) {
@@ -377,6 +378,12 @@ private fun DayCell(
                 if (front != null) Image(front, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.fillMaxWidth().height(24.dp).background(Brush.verticalGradient(
                     listOf(Color.Black.copy(alpha = .62f), Color.Transparent))))
+                val pip = rememberStoredPhoto(entry.secondaryFile(entry.coverKind)?.let(photoFile), maxDimension = pixels / 3)
+                if (front != null && pip != null) {
+                    CameraPiP(PiPCorner.topTrailing, PiPSurface.Grid) { PiPImage(pip) }
+                } else if (entry.isBackCameraOnly) {
+                    RearCameraBadge(Modifier.align(Alignment.TopEnd).padding(4.dp), compact = true)
+                }
                 if (hasVideo) VideoBadge(card = false, Modifier.align(Alignment.BottomEnd).padding(4.dp))
             }
         }

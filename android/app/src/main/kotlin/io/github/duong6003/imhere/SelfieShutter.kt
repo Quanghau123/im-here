@@ -50,9 +50,9 @@ import io.github.duong6003.imhere.ui.Sky
 @Composable
 internal fun SelfieShutter(
     canCapture: Boolean,
-    videoAvailable: Boolean,
     busy: Boolean,
     recording: Boolean,
+    dual: Boolean,
     elapsedMs: () -> Long,
     onTap: () -> Unit,
     onStart: (handsFree: Boolean) -> Boolean,
@@ -65,7 +65,6 @@ internal fun SelfieShutter(
     val stop by rememberUpdatedState(onStop)
     val enabled by rememberUpdatedState(canCapture)
     val recordingNow by rememberUpdatedState(recording)
-    val supportsVideo by rememberUpdatedState(videoAvailable)
     var pressed by remember { mutableStateOf(false) }
     val shape by animateFloatAsState(
         if (recording) 1f else 0f, if (reduced) snap() else Motion.spring(250, .15f), label = "Hình nút chụp",
@@ -73,7 +72,7 @@ internal fun SelfieShutter(
     val press by animateFloatAsState(
         if (pressed && !reduced) .9f else 1f, if (reduced) snap() else tween(150), label = "Nhấn nút chụp",
     )
-    val label = if (recording) "Dừng quay video" else "Chụp ảnh"
+    val label = if (recording) "Dừng quay video" else if (dual) "Chụp ảnh cả hai camera" else "Chụp ảnh"
     fun activate(): Boolean {
         if (recordingNow) stop() else if (enabled) tap() else return false
         return true
@@ -84,8 +83,8 @@ internal fun SelfieShutter(
                 role = Role.Button
                 contentDescription = label
                 if (canCapture || recording) onClick { activate() } else disabled()
-                if (canCapture && videoAvailable) {
-                    customActions = listOf(CustomAccessibilityAction("Quay video 5 giây") { start(true) })
+                if (canCapture) {
+                    customActions = listOf(CustomAccessibilityAction(if (dual) "Quay video camera trước tối đa 5 giây" else "Quay video 5 giây") { start(true) })
                 }
             }
             .onKeyEvent { event ->
@@ -102,7 +101,7 @@ internal fun SelfieShutter(
                     var holding = false
                     try {
                         val slop = 32.dp.toPx()
-                        if (!supportsVideo || recordingNow) {
+                        if (recordingNow) {
                             if (untilRelease(down, slop)) activate()
                         } else {
                             val released = withTimeoutOrNull(VIDEO_HOLD_MS) { untilRelease(down, slop) }

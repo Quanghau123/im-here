@@ -51,7 +51,8 @@ enum SimulatorVideo {
         size: CGSize = CGSize(width: 540, height: 720),
         fps: Int32 = 24,
         palette: Palette = warmMorning,
-        includeAudio: Bool = false
+        includeAudio: Bool = false,
+        stillImage: CGImage? = nil
     ) async throws {
         let fileManager = FileManager.default
         if fileManager.fileExists(atPath: url.path(percentEncoded: false)) {
@@ -128,7 +129,8 @@ enum SimulatorVideo {
                 height: height,
                 phase: phase,
                 palette: palette,
-                colorSpace: colorSpace
+                colorSpace: colorSpace,
+                stillImage: stillImage
             )
 
             let presentationTime = CMTime(value: CMTimeValue(frame), timescale: fps)
@@ -165,7 +167,8 @@ enum SimulatorVideo {
         height: Int,
         phase: Double,
         palette: Palette,
-        colorSpace: CGColorSpace
+        colorSpace: CGColorSpace,
+        stillImage: CGImage?
     ) {
         CVPixelBufferLockBaseAddress(pixelBuffer, [])
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
@@ -182,6 +185,17 @@ enum SimulatorVideo {
             space: colorSpace,
             bitmapInfo: bitmapInfo
         ) else { return }
+
+        if let stillImage {
+            let scale = max(CGFloat(width) / CGFloat(stillImage.width), CGFloat(height) / CGFloat(stillImage.height))
+            let drawnWidth = CGFloat(stillImage.width) * scale
+            let drawnHeight = CGFloat(stillImage.height) * scale
+            cg.draw(stillImage, in: CGRect(
+                x: (CGFloat(width) - drawnWidth) / 2, y: (CGFloat(height) - drawnHeight) / 2,
+                width: drawnWidth, height: drawnHeight
+            ))
+            return
+        }
 
         // Lật trục Y để hệ toạ độ khớp với UIKit (gốc trên-trái).
         cg.translateBy(x: 0, y: CGFloat(height))

@@ -13,20 +13,55 @@ public enum PhotoKind: String, Equatable, Hashable, Sendable {
     }
 }
 
+public enum CameraCaptureMode: String, Codable, CaseIterable, Sendable {
+    case front, back, dual
+}
+
+public enum CameraFacing: String, Codable, Sendable {
+    case front, back
+
+    var other: Self { self == .front ? .back : .front }
+    var label: String { self == .front ? "Camera trước" : "Camera sau" }
+}
+
+public enum PiPCorner: String, Codable, CaseIterable, Sendable {
+    case topLeading, topTrailing, bottomLeading, bottomTrailing
+
+    var isBottom: Bool { self == .bottomLeading || self == .bottomTrailing }
+    var isTrailing: Bool { self == .topTrailing || self == .bottomTrailing }
+
+    var spoken: String {
+        "\(isBottom ? "dưới" : "trên") \(isTrailing ? "phải" : "trái")"
+    }
+}
+
 public struct CheckOut: Codable, Equatable, Sendable {
     public var time: Date
     /// Tên file ảnh ra về (không phải đường dẫn), ví dụ "2026-12-09-out.jpg"; `nil` nếu chỉ ghi giờ.
     public var photoFile: String?
     /// Tên file video ra về (không phải đường dẫn), ví dụ "2026-12-09-out.mp4"; `nil` nếu là ảnh tĩnh hoặc chỉ ghi giờ.
     public var videoFile: String?
+    public var secondaryPhotoFile: String?
+    public var cameraMode: CameraCaptureMode?
+    public var primaryCamera: CameraFacing?
+    public var pipCorner: PiPCorner?
 
-    public init(time: Date, photoFile: String? = nil, videoFile: String? = nil) {
+    public init(
+        time: Date, photoFile: String? = nil, videoFile: String? = nil,
+        secondaryPhotoFile: String? = nil, cameraMode: CameraCaptureMode? = nil,
+        primaryCamera: CameraFacing? = nil, pipCorner: PiPCorner? = nil
+    ) {
         self.time = time
         self.photoFile = photoFile
         self.videoFile = videoFile
+        self.secondaryPhotoFile = secondaryPhotoFile
+        self.cameraMode = cameraMode
+        self.primaryCamera = primaryCamera
+        self.pipCorner = pipCorner
     }
 
     private enum CodingKeys: String, CodingKey {
+        case secondaryPhotoFile, cameraMode, primaryCamera, pipCorner
         case time, photoFile, videoFile
     }
 
@@ -35,6 +70,10 @@ public struct CheckOut: Codable, Equatable, Sendable {
         time = try container.decode(Date.self, forKey: .time)
         photoFile = try container.decodeIfPresent(String.self, forKey: .photoFile)
         videoFile = try container.decodeIfPresent(String.self, forKey: .videoFile)
+        secondaryPhotoFile = try container.decodeIfPresent(String.self, forKey: .secondaryPhotoFile)
+        cameraMode = try container.decodeIfPresent(CameraCaptureMode.self, forKey: .cameraMode)
+        primaryCamera = try container.decodeIfPresent(CameraFacing.self, forKey: .primaryCamera)
+        pipCorner = try container.decodeIfPresent(PiPCorner.self, forKey: .pipCorner)
     }
 }
 
@@ -50,12 +89,24 @@ public struct CheckIn: Codable, Equatable, Sendable {
     public var photoFile: String
     /// Tên file video (không phải đường dẫn), ví dụ "2026-12-09.mp4"; `nil` nếu là ảnh tĩnh.
     public var videoFile: String?
+    public var secondaryPhotoFile: String?
+    public var cameraMode: CameraCaptureMode?
+    public var primaryCamera: CameraFacing?
+    public var pipCorner: PiPCorner?
     public var checkOut: CheckOut?
 
-    public init(time: Date?, photoFile: String, videoFile: String? = nil, checkOut: CheckOut? = nil) {
+    public init(
+        time: Date?, photoFile: String, videoFile: String? = nil, checkOut: CheckOut? = nil,
+        secondaryPhotoFile: String? = nil, cameraMode: CameraCaptureMode? = nil,
+        primaryCamera: CameraFacing? = nil, pipCorner: PiPCorner? = nil
+    ) {
         self.time = time
         self.photoFile = photoFile
         self.videoFile = videoFile
+        self.secondaryPhotoFile = secondaryPhotoFile
+        self.cameraMode = cameraMode
+        self.primaryCamera = primaryCamera
+        self.pipCorner = pipCorner
         self.checkOut = checkOut
     }
 
@@ -70,7 +121,44 @@ public struct CheckIn: Codable, Equatable, Sendable {
         return checkOut?.photoFile == nil ? .missingOut : nil
     }
 
+    /// Một mốc chỉ có giờ không cung cấp ảnh mặt hay ảnh camera sau.
+    var isBackCameraOnly: Bool {
+        var modes: [CameraCaptureMode] = []
+        if !photoFile.isEmpty || videoFile != nil { modes.append(cameraMode ?? .front) }
+        if let checkOut,
+           checkOut.photoFile?.isEmpty == false || checkOut.videoFile != nil {
+            modes.append(checkOut.cameraMode ?? .front)
+        }
+        return !modes.isEmpty && modes.allSatisfy { $0 == .back }
+    }
+
+    var coverKind: PhotoKind { halfDayStatus == .missingIn ? .checkOut : .checkIn }
+
+    func facing(for kind: PhotoKind) -> CameraFacing {
+        (kind == .checkIn ? primaryCamera : checkOut?.primaryCamera) ?? .front
+    }
+
+    func mode(for kind: PhotoKind) -> CameraCaptureMode {
+        (kind == .checkIn ? cameraMode : checkOut?.cameraMode) ?? .front
+    }
+
+    func corner(for kind: PhotoKind) -> PiPCorner {
+        (kind == .checkIn ? pipCorner : checkOut?.pipCorner) ?? .topLeading
+    }
+
+    func secondaryFile(for kind: PhotoKind) -> String? {
+        kind == .checkIn ? secondaryPhotoFile : checkOut?.secondaryPhotoFile
+    }
+
+    func cameraAccessibilitySuffix(for kind: PhotoKind) -> String {
+        if mode(for: kind) == .dual {
+            return facing(for: kind) == .back ? ", ảnh cả hai camera, ảnh chính camera sau" : ", ảnh cả hai camera"
+        }
+        return isBackCameraOnly ? ", chỉ camera sau" : ""
+    }
+
     private enum CodingKeys: String, CodingKey {
+        case secondaryPhotoFile, cameraMode, primaryCamera, pipCorner
         case time, photoFile, videoFile, checkOut
     }
 
@@ -85,6 +173,10 @@ public struct CheckIn: Codable, Equatable, Sendable {
             photoFile = try container.decodeIfPresent(String.self, forKey: .photoFile) ?? ""
         }
         videoFile = try container.decodeIfPresent(String.self, forKey: .videoFile)
+        secondaryPhotoFile = try container.decodeIfPresent(String.self, forKey: .secondaryPhotoFile)
+        cameraMode = try container.decodeIfPresent(CameraCaptureMode.self, forKey: .cameraMode)
+        primaryCamera = try container.decodeIfPresent(CameraFacing.self, forKey: .primaryCamera)
+        pipCorner = try container.decodeIfPresent(PiPCorner.self, forKey: .pipCorner)
     }
 }
 

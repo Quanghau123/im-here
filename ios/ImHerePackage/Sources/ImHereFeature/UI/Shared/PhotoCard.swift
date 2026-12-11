@@ -7,6 +7,7 @@ struct SelfieImage<Missing: View>: View {
     var kind: PhotoKind = .checkIn
     let checkIn: CheckIn
     let size: ThumbnailCache.Size
+    var secondary = false
     @ViewBuilder var missing: Missing
 
     /// Kết quả lần đọc gần nhất, gắn với key để không hiện nhầm ảnh cũ.
@@ -18,13 +19,14 @@ struct SelfieImage<Missing: View>: View {
     }
 
     private var photoURL: URL? {
-        kind == .checkIn ? store.photoURL(for: dayKey) : store.checkOutPhotoURL(for: dayKey)
+        if secondary { return store.secondaryPhotoURL(for: dayKey, kind: kind) }
+        return kind == .checkIn ? store.photoURL(for: dayKey) : store.checkOutPhotoURL(for: dayKey)
     }
 
     var body: some View {
         let cache = ThumbnailCache.shared
         let photoTime = (kind == .checkIn ? checkIn.arrivalTime : checkIn.checkOut?.time) ?? .distantPast
-        let key = cache.key(dayKey: dayKey, kind: kind, time: photoTime, size: size)
+        let key = cache.key(dayKey: dayKey, kind: kind, time: photoTime, size: size, secondary: secondary)
         let result = loaded?.key == key ? loaded : nil
         Group {
             if let image = cache.cached(key) ?? result?.image {
@@ -45,6 +47,24 @@ struct SelfieImage<Missing: View>: View {
             }
             let image = await cache.image(at: url, key: key, size: size)
             loaded = Loaded(key: key, image: image)
+        }
+    }
+}
+
+extension View {
+    func savedPhotoPiP(
+        store: AttendanceStore, dayKey: DayKey, kind: PhotoKind, checkIn: CheckIn, style: PhotoPiPStyle
+    ) -> some View {
+        overlay {
+            if store.secondaryPhotoURL(for: dayKey, kind: kind) != nil {
+                PlacedPhotoPiP(style: style, corner: checkIn.corner(for: kind)) {
+                    SelfieImage(dayKey: dayKey, kind: kind, checkIn: checkIn, size: .cell, secondary: true) {
+                        MissingPhoto()
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
         }
     }
 }
@@ -110,6 +130,7 @@ struct PhotoCard: View {
                 SelfieImage(dayKey: dayKey, kind: .checkOut, checkIn: checkIn, size: size) { MissingPhoto() }
             }
             .clipped()
+            .savedPhotoPiP(store: store, dayKey: dayKey, kind: .checkOut, checkIn: checkIn, style: .card)
             .clipShape(.rect(cornerRadius: Metrics.cardCorner))
             .shadow(color: Sky.shadow.opacity(0.18), radius: 18, y: 10)
             .scaleEffect(reduceMotion ? 1 : Metrics.stackCardScale)
@@ -119,23 +140,30 @@ struct PhotoCard: View {
     }
 
     private var frontCard: some View {
-        Color.clear
+        let kind = checkIn.coverKind
+        return Color.clear
             .overlay {
-                let kind: PhotoKind = checkIn.halfDayStatus == .missingIn ? .checkOut : .checkIn
                 SelfieImage(dayKey: dayKey, kind: kind, checkIn: checkIn, size: size) { MissingPhoto() }
             }
             .clipped()
+            .savedPhotoPiP(store: store, dayKey: dayKey, kind: kind, checkIn: checkIn, style: .card)
             .overlay(alignment: .topLeading) {
                 if dayKey < todayKey, let status = checkIn.halfDayStatus {
+                    let belowPiP = checkIn.corner(for: kind) == .topLeading
+                        && store.secondaryPhotoURL(for: dayKey, kind: kind) != nil
                     HalfDayBadge(status: status, style: .card)
-                        .padding(14)
+                        .padding(.top, belowPiP ? 112 : 14)
+                        .padding(.leading, 14)
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if hasVideo {
-                    VideoBadge(style: .card)
-                        .padding(14)
+                VStack(alignment: .trailing, spacing: 4) {
+                    if checkIn.isBackCameraOnly { BackCameraBadge() }
+                    if hasVideo { VideoBadge(style: .card) }
                 }
+                .padding(.top, checkIn.corner(for: kind) == .topTrailing
+                    && store.secondaryPhotoURL(for: dayKey, kind: kind) != nil ? 112 : 14)
+                .padding(.trailing, 14)
             }
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -162,6 +190,6 @@ struct PhotoCard: View {
         let date = store.calendar.date(for: dayKey).map { DayText.long($0, calendar: store.calendar) } ?? label
         let details = checkIn.photoAccessibilityDetails(calendar: store.calendar, dayKey: dayKey, todayKey: todayKey)
         let videoSuffix = hasVideo ? ", video" : ""
-        return "\(date), \(details)\(videoSuffix)"
+        return "\(date), \(details)\(videoSuffix)\(checkIn.cameraAccessibilitySuffix(for: checkIn.coverKind))"
     }
 }

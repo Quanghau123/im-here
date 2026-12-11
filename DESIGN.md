@@ -137,7 +137,7 @@ Tiêu đề `"Cài đặt"` bên trái + pill kính trạng thái bầu trời b
 - Streak: đi lùi từ hôm nay; có mặt +1; ngày nghỉ / không phải ngày làm bỏ qua; hôm nay chưa có mặt chưa đứt; ngày phải làm mà vắng → dừng; tăng ca đã đánh dấu mà vắng → đứt; có mặt ngày không phải ngày làm tự tính.
 - Lưu: JSON `Codable` trong Application Support; ảnh JPEG (chất lượng 0.8, cạnh dài 1600) ở `Documents/checkins/yyyy-MM-dd.jpg`. Lưới lịch sử dùng ảnh thu nhỏ cache trong bộ nhớ.
 - Nhắc: `UNUserNotificationCenter`, đặt lại 14 ngày tới mỗi lần dữ liệu đổi; chỉ ngày phải làm, chưa có mặt, sau thời điểm hiện tại. Nội dung: "Streak 12 ngày đang chờ bạn đó."
-- Camera trước với màn chụp riêng dùng `AVFoundation`. **Simulator không có camera** → bản Debug dùng ảnh và video mô phỏng.
+- Màn chụp dùng `AVFoundation` với các chế độ Trước, Sau và Cả hai theo khả năng thiết bị. Simulator mô phỏng ảnh từ hai camera và bản Debug mô phỏng video.
 - Test (Swift Testing): toàn bộ ca của `src/streak.test.ts` + sớm/muộn + chọn khung trời theo giờ.
 
 ## 6. Accessibility
@@ -194,9 +194,34 @@ Duyệt ngày 2026-12-10. Làm sau đợt audit UI/UX.
 - Lịch sử thêm số "giờ làm trung bình" tháng này.
 
 ## 11. Video ngắn khi có mặt / ra về
-- **Chụp và quay.** Màn chụp riêng dùng camera trước qua `AVFoundation`. Chạm nút chụp để chụp ảnh, giữ để quay video tối đa **5 giây**, thả để dừng sớm. Trong lúc quay, bộ đếm hiển thị thời gian đã quay trên `0:05`. Video xuất `.mp4` H.264 **không tiếng** với khung dọc 7:10. Chiều cao tối đa là 1020 px, hoặc 640 px khi bật "Lưu ảnh nhẹ".
+- **Chụp và quay.** Video quay bằng camera đang chọn ở Trước/Sau và camera trước ở Cả hai. Chạm nút chụp để chụp ảnh, giữ để quay video tối đa **5 giây**, thả để dừng sớm. Trong lúc quay, bộ đếm hiển thị thời gian đã quay trên `0:05`. Video xuất `.mp4` H.264 **không tiếng** với khung dọc 7:10. Chiều cao tối đa là 1020 px, hoặc 640 px khi bật "Lưu ảnh nhẹ".
 - **Xem lại.** Chọn "Chụp lại" để trở về màn chụp, hoặc "Dùng ảnh" / "Dùng video" để lưu cho lượt có mặt hoặc ra về.
 - **Ảnh đại diện & lưu trữ:** luôn trích khung hình ~0,5 giây (`AVAssetImageGenerator` với `appliesPreferredTrackTransform`) và lưu qua đúng đường ảnh hiện có (`<key>.jpg` / `<key>-out.jpg`), cạnh file `<key>.mp4` / `<key>-out.mp4` (`videoFile: String?`). Nhờ vậy lưới Lịch sử, cuộn phim, cache ảnh, streak giữ nguyên. Chụp lại bằng ảnh xoá video cũ; "Tự xoá ảnh cũ" xoá cả video.
 - **Hiển thị & phát:** ô Lịch sử và thẻ cuộn phim có icon `play.fill` nhỏ ở góc trên nền scrim (`accessibilityHidden`, nhãn VoiceOver thêm "video"). Ở Xem lớn (`DayDetail`), thẻ đang trên cùng tự phát **lặp, tắt tiếng** đè lên ảnh đại diện và dừng khi lật thẻ hoặc đóng màn. **Reduce Motion:** không tự phát, hiện nút phát ≥ 44pt để phát một lần.
 
 
+
+## 12. Camera Trước · Sau · Cả hai
+
+Nút 44pt góc trên phải đổi vòng Trước → Sau → Cả hai. Mỗi lần mở, kể cả từ widget, bắt đầu ở Trước nếu máy có camera trước. Máy iOS chỉ có một camera dùng camera đó. iOS chỉ hiện Cả hai nếu `AVCaptureMultiCamSession.isMultiCamSupported` và hỗ trợ cặp camera trước/sau. Ảnh và video camera trước lật gương, camera sau giữ hướng tự nhiên. Cả hai chụp từ hai camera trong cùng một lượt trên iOS. Android dùng hai lượt chụp liên tiếp khi không chụp đồng thời được.
+
+- **Khung ngắm & Xem lại.** PiP rộng 28% thẻ, tỉ lệ 7:10. Chạm PiP đổi camera chính. Kéo từ 10pt thì hiện khung 4 góc, thả hít góc gần nhất theo vị trí dự đoán (quán tính tối đa 120pt). Reduce Motion dùng trượt 0,2 giây và bỏ nhún. Xem lại giữ ảnh chính và góc đã chọn, nâng PiP dưới-trái lên 56pt để né nhãn giờ. Nút Chụp lại trong Xem lại giữ bố cục. Lần mở mới dùng ảnh chính trước và nhớ góc PiP của lần xác nhận ảnh Cả hai gần nhất.
+- **Hôm nay & Cuộn phim.** PiP rộng 30%, dùng góc đã lưu và nâng lề hai góc dưới lên 54pt. Lịch sử đặt PiP góc trên-phải, lề 4pt. Dấu chỉ camera sau dùng `mountain.2.fill` khi ngày có ít nhất một mốc ảnh/video và mọi mốc có media đều là `back`. Mốc chỉ ghi giờ không tham gia luật. Cả hai có ảnh mặt kể cả khi camera sau là ảnh chính.
+- **Xem ngày & chia sẻ.** Mở theo bố cục lưu, có dấu ⇄ ở PiP. Chạm PiP đổi hai ảnh trong phiên xem và cập nhật nhãn `· Cam sau` theo ảnh chính. Chia sẻ xuất một JPEG có ảnh chính và PiP theo đúng thứ tự và góc đang xem. VoiceOver đọc chế độ, camera chính và góc PiP, có thao tác đổi ảnh chính và chọn góc lúc ngắm.
+- **Widget.** Tiếp tục đọc `attendance.json` trong App Group để tính trạng thái và streak, dùng các trường cũ. Widget không cần sao chép ảnh vào App Group.
+
+### Định dạng lưu và sao lưu dùng chung với Android
+
+Mỗi mốc (`checkins[dayKey]` hoặc `checkins[dayKey].checkOut`) dùng cùng tên và giá trị JSON sau. Tên ảnh là tên tệp trong thư mục media, ngày theo khoá địa phương `yyyy-MM-dd`.
+
+| Trường | Giá trị và mặc định |
+|---|---|
+| `photoFile` | JPEG chính `yyyy-MM-dd.jpg` (vào) hoặc `yyyy-MM-dd-out.jpg` (ra). Video dùng cùng tên cho ảnh đại diện. |
+| `secondaryPhotoFile` | JPEG ảnh phụ `yyyy-MM-dd-pip.jpg` (vào) hoặc `yyyy-MM-dd-out-pip.jpg` (ra). Thiếu hoặc `null` nghĩa là một ảnh. |
+| `cameraMode` | `front`, `back`, `dual`. Thiếu hoặc `null` nghĩa là `front`. Video ghi chế độ của camera thực sự quay. |
+| `primaryCamera` | `front` hoặc `back`. Thiếu hoặc `null` mặc định là `front`. Mốc chụp bằng chế độ Sau ghi rõ `back`. Camera của ảnh phụ là camera còn lại. |
+| `pipCorner` | `topLeading`, `topTrailing`, `bottomLeading`, `bottomTrailing`. Thiếu hoặc `null` mặc định `topLeading`. |
+
+Lưu hai JPEG tách biệt với cạnh dài tối đa 1600px và chất lượng 0,8, hoặc 800px và 0,6 khi bật Lưu ảnh nhẹ. Chụp lại bằng ảnh đơn/video bỏ tham chiếu và tệp PiP cũ của mốc đó. Tự xoá ảnh cũ xoá cả JPEG chính, JPEG phụ và video nhưng giữ giờ. Tên ảnh có thể còn trong JSON sau khi dọn, nên bên đọc kiểm tra tệp trước khi vẽ PiP.
+
+`.iminbackup` giữ phiên bản **1**. Cấu trúc byte theo thứ tự là chữ ký UTF-8 `imin-backup\n`, byte phiên bản `0x01`, chiều dài manifest `UInt64` big-endian, manifest JSON UTF-8, JSON chấm công đủ `attendanceSize` byte, nội dung các tệp theo thứ tự `media`, rồi SHA-256 32 byte của toàn bộ phần trước. Manifest có `attendanceSize`, `preferences` (`skyMode`, `companion`) và `media` (danh sách `{name,size}`, `size` tính bằng byte). Ngày giờ trong JSON sao lưu là số giây từ 2001-01-01T00:00:00Z. PiP được đóng gói như các JPEG khác. Bên đọc kiểm tra `secondaryPhotoFile` ở cả hai mốc như các tên media khác và nhận v1 cũ thiếu toàn bộ trường camera. Các bản chưa hiểu trường camera vẫn đọc được ảnh chính, còn việc ghi lại metadata PiP cần bộ đọc/ghi đã cập nhật.

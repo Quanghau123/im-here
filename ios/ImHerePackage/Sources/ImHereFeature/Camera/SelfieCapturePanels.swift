@@ -13,7 +13,7 @@ struct SelfieReview {
     }
 
     let stamp: SelfieCaptureContext.Stamp
-    let image: UIImage
+    let photo: CapturedPhoto
     var video: Video?
 
     static func temporaryMovieURL() -> URL {
@@ -42,7 +42,7 @@ struct SelfieReviewPanel: View {
     var body: some View {
         ZStack {
             Color.clear
-                .overlay { Image(uiImage: review.image).resizable().scaledToFill() }
+                .overlay { Image(uiImage: review.photo.image).resizable().scaledToFill() }
                 .overlay {
                     if let video = review.video {
                         LoopingVideoView(
@@ -82,6 +82,15 @@ struct SelfieReviewPanel: View {
                         .padding(14)
                     }
                 }
+                .overlay {
+                    if let secondary = review.photo.secondary {
+                        PlacedPhotoPiP(style: .review, corner: review.photo.corner) {
+                            Image(uiImage: secondary).resizable().scaledToFill()
+                        }
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
                 .clipped()
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(accessibilityLabel)
@@ -117,6 +126,9 @@ struct SelfieReviewPanel: View {
     private var accessibilityLabel: String {
         if let video = review.video {
             return "Xem trước video \(review.stamp.spokenMilestone), dài \(video.durationText) giây, không tiếng"
+        }
+        if review.photo.secondary != nil {
+            return "Xem trước ảnh cả hai camera \(review.stamp.spokenMilestone), ảnh chính \(review.photo.primaryCamera.label.lowercased())"
         }
         return "Xem trước ảnh \(review.stamp.spokenMilestone)"
     }
@@ -218,7 +230,7 @@ enum SelfieCameraMessage {
         switch self {
         case .denied: "Cần quyền camera"
         case .restricted: "Camera đang bị giới hạn"
-        case .missing: "Thiết bị không có camera trước"
+        case .missing: "Thiết bị không có camera"
         case .failed: "Camera chưa sẵn sàng"
         }
     }
@@ -228,7 +240,7 @@ enum SelfieCameraMessage {
         case .denied:
             "Bật quyền camera cho imin trong Cài đặt để chụp ảnh hoặc quay clip tối đa \(Int(VideoProcessor.maxDurationSeconds)) giây khi có mặt."
         case .restricted: "Thiết bị đang chặn quyền camera trong Thời gian sử dụng hoặc cấu hình quản lý."
-        case .missing: "imin cần camera trước để chụp ảnh chấm công. Hãy mở app trên iPhone có camera trước nhé."
+        case .missing: "Hãy mở imin trên thiết bị có camera để chụp ảnh chấm công."
         case .failed: "Không mở được camera. Thử lại nhé."
         }
     }

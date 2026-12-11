@@ -53,9 +53,9 @@ final class ThumbnailCache {
         }
     }
 
-    func key(dayKey: DayKey, kind: PhotoKind, time: Date, size: Size) -> String {
+    func key(dayKey: DayKey, kind: PhotoKind, time: Date, size: Size, secondary: Bool = false) -> String {
         let rev = revision(for: dayKey, kind: kind)
-        return "\(dayKey)|\(kind.rawValue)|\(time.timeIntervalSince1970)|r\(rev)|\(size.rawValue)"
+        return "\(dayKey)|\(kind.rawValue)|\(time.timeIntervalSince1970)|r\(rev)|\(size.rawValue)\(secondary ? "|pip" : "")"
     }
 
     func cached(_ key: String) -> UIImage? {

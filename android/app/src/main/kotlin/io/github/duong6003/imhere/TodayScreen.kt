@@ -96,6 +96,7 @@ import io.github.duong6003.imhere.core.DayKey
 import io.github.duong6003.imhere.core.DayText
 import io.github.duong6003.imhere.core.HalfDayStatus
 import io.github.duong6003.imhere.core.PhotoKind
+import io.github.duong6003.imhere.core.PiPCorner
 import io.github.duong6003.imhere.core.StreakFlameState
 import io.github.duong6003.imhere.core.StreakRules
 import io.github.duong6003.imhere.core.TodayState
@@ -484,12 +485,17 @@ private fun FilmStrip(
                                     onOpenPhoto(frame.key, if (halfDay == HalfDayStatus.missingIn) PhotoKind.checkOut else PhotoKind.checkIn)
                                 }
                                 .clearAndSetSemantics {
-                                    contentDescription = "$dayName, $details" + if (hasVideo) ", video" else ""
+                                    contentDescription = "$dayName, $details" + (if (hasVideo) ", video" else "") +
+                                        entry.cameraAccessibilitySuffix(entry.coverKind)
                                 }) {
-                                if (halfDay != null) {
-                                    HalfDayBadge(halfDay, 26.dp, 13.dp, Modifier.align(Alignment.TopStart).padding(14.dp))
+                                val pipCorner = entry.corner(entry.coverKind).takeIf { entry.secondaryFile(entry.coverKind) != null }
+                                val halfSide = if (pipCorner == PiPCorner.topLeading) Alignment.TopEnd else Alignment.TopStart
+                                if (halfDay != null) HalfDayBadge(halfDay, 26.dp, 13.dp, Modifier.align(halfSide).padding(14.dp))
+                                if (hasVideo) {
+                                    val videoSide = if (pipCorner == PiPCorner.topTrailing || entry.isBackCameraOnly ||
+                                        (halfDay != null && halfSide == Alignment.TopEnd)) Alignment.BottomEnd else Alignment.TopEnd
+                                    VideoBadge(card = true, Modifier.align(videoSide).padding(14.dp))
                                 }
-                                if (hasVideo) VideoBadge(card = true, Modifier.align(Alignment.TopEnd).padding(14.dp))
                                 PhotoLabel(arrival, Modifier.align(Alignment.BottomCenter), frame.label, endTime = departure)
                             }
                         }
@@ -580,6 +586,8 @@ private fun FilmPhotoStack(
             if (front != null) Image(front, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Text("Không có ảnh", color = Sky.onPhoto, style = SkyText.footnote)
             label()
+            if (front != null) FilmPiP(entry, entry.coverKind, photoFile, pixels)
+            if (entry.isBackCameraOnly) RearCameraBadge(Modifier.align(Alignment.TopEnd).padding(12.dp))
         }
         if (back != null && preview) {
             val blur = if (reduced) Modifier else Modifier.blur((12 * (1f - reveal.value.coerceIn(0f, 1f))).dp)
@@ -594,10 +602,20 @@ private fun FilmPhotoStack(
                 alpha = reveal.value.coerceIn(0f, 1f)
             }.clip(selfieShape).then(blur)) {
                 Image(back, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                if (inFront) label()
+                if (inFront) {
+                    label()
+                    FilmPiP(entry, PhotoKind.checkOut, photoFile, pixels)
+                    if (entry.isBackCameraOnly) RearCameraBadge(Modifier.align(Alignment.TopEnd).padding(12.dp))
+                }
             }
         }
     }
+}
+
+@Composable
+private fun FilmPiP(entry: CheckIn, kind: PhotoKind, photoFile: (String) -> File?, pixels: Int) {
+    val pip = rememberStoredPhoto(entry.secondaryFile(kind)?.let(photoFile), maxDimension = pixels / 3)
+    if (pip != null) CameraPiP(entry.corner(kind), PiPSurface.Film) { PiPImage(pip) }
 }
 
 @Composable
@@ -744,7 +762,8 @@ private fun TodayPhotoCard(
 
     val hasVideo = entry?.videoFile != null || entry?.checkOut?.videoFile != null
     val accessibility = if (entry == null) Modifier else Modifier.clearAndSetSemantics {
-        contentDescription = "Hôm nay, ${entry.photoAccessibilityDetails(day, day, zone)}" + if (hasVideo) ", video" else ""
+        contentDescription = "Hôm nay, ${entry.photoAccessibilityDetails(day, day, zone)}" + (if (hasVideo) ", video" else "") +
+            entry.cameraAccessibilitySuffix(entry.coverKind)
     }
     Box(Modifier.fillMaxSize().then(gesture).then(accessibility).graphicsLayer {
         scaleX = scale.value
@@ -782,7 +801,13 @@ private fun TodayPhotoCard(
                     CardMode.Photo -> if (entry != null) {
                         val checkoutPreview = captureFeedback?.takeIf { it.saved && it.kind == PhotoKind.checkOut }
                         FilmPhotoStack(entry, photoFile, pixels, Modifier.fillMaxSize(), checkoutPreview) {
-                            if (hasVideo) VideoBadge(card = true, Modifier.align(Alignment.TopStart).padding(14.dp))
+                            if (hasVideo) {
+                                val pipOnLeft = entry.secondaryFile(entry.coverKind) != null &&
+                                    entry.corner(entry.coverKind) == PiPCorner.topLeading
+                                val side = if (pipOnLeft) Alignment.TopEnd else Alignment.TopStart
+                                VideoBadge(card = true, Modifier.align(side).padding(start = 14.dp, end = 14.dp,
+                                    top = if (pipOnLeft) 28.dp else 14.dp))
+                            }
                             val checkout = entry.checkOut
                             when {
                                 state.canHoldToCheckOut && state.isNearWorkEnd -> Text("Giữ để ra về",
@@ -859,12 +884,13 @@ internal fun TimeRange(start: String, end: String, style: TextStyle) {
 }
 
 @Composable
-internal fun ViewfinderCorners(color: Color, inset: Dp = 22.dp, stroke: Dp = 3.dp) {
+internal fun ViewfinderCorners(color: Color, inset: Dp = 22.dp, stroke: Dp = 3.dp, omitted: PiPCorner? = null) {
     Canvas(Modifier.fillMaxSize().padding(inset)) {
         val length = 22.dp.toPx().coerceAtMost(size.minDimension / 4)
         val width = stroke.toPx()
         for (horizontal in 0..1) {
             for (vertical in 0..1) {
+                if (omitted != null && omitted.isTrailing == (horizontal == 1) && omitted.isBottom == (vertical == 1)) continue
                 val x = size.width * horizontal
                 val y = size.height * vertical
                 drawLine(color, Offset(x, y), Offset(x + length * (1 - 2 * horizontal), y), width, StrokeCap.Round)

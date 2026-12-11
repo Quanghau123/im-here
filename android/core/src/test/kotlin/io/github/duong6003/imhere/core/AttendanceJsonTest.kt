@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class AttendanceJsonTest {
@@ -133,5 +134,15 @@ class AttendanceJsonTest {
                 AttendanceJson.decode("""{"checkins":{"2001-01-01":$checkIn}}""")
             }
         }
+    }
+    @Test
+    fun `rear badge requires at least one camera milestone and all media to be rear`() {
+        val time = Instant.parse("2026-12-09T02:00:00Z")
+        val rear = CheckIn(time, "in.jpg", cameraMode = CameraCaptureMode.back, primaryCamera = CameraFacing.back)
+        assertTrue(rear.copy(checkOut = CheckOut(time)).isBackCameraOnly)
+        assertFalse(rear.copy(checkOut = CheckOut(time, "legacy.jpg")).isBackCameraOnly)
+        assertFalse(rear.copy(checkOut = CheckOut(time, "out.jpg", cameraMode = CameraCaptureMode.dual,
+            primaryCamera = CameraFacing.back, secondaryPhotoFile = "out-pip.jpg")).isBackCameraOnly)
+        assertFalse(CheckIn(time, "", checkOut = CheckOut(time)).isBackCameraOnly)
     }
 }

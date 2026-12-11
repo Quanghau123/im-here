@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Bốn góc khung ngắm camera.
 struct Viewfinder: Shape {
+    var hiddenCorner: PiPCorner?
+
     func path(in rect: CGRect) -> Path {
         let length: CGFloat = 22
         var path = Path()
@@ -11,7 +13,8 @@ struct Viewfinder: Shape {
             (CGPoint(x: rect.minX, y: rect.maxY), 1, -1),
             (CGPoint(x: rect.maxX, y: rect.maxY), -1, -1),
         ]
-        for (corner, dx, dy) in corners {
+        for (index, (corner, dx, dy)) in corners.enumerated() {
+            guard PiPCorner.allCases[index] != hiddenCorner else { continue }
             path.move(to: CGPoint(x: corner.x, y: corner.y + dy * length))
             path.addLine(to: corner)
             path.addLine(to: CGPoint(x: corner.x + dx * length, y: corner.y))
@@ -183,16 +186,22 @@ struct TodayCard: View {
     }
 
     private func checkInLayer(checkIn: CheckIn) -> some View {
-        Color.clear
+        let kind = checkIn.coverKind
+        return Color.clear
             .overlay {
-                let kind: PhotoKind = checkIn.halfDayStatus == .missingIn ? .checkOut : .checkIn
                 SelfieImage(dayKey: dayKey, kind: kind, checkIn: checkIn, size: .card) { MissingPhoto() }
             }
             .clipped()
+            .savedPhotoPiP(store: store, dayKey: dayKey, kind: kind, checkIn: checkIn, style: .card)
+            .overlay(alignment: .topTrailing) {
+                if checkIn.isBackCameraOnly { BackCameraBadge().padding(14) }
+            }
             .overlay(alignment: .topLeading) {
                 if store.hasVideo(for: dayKey) {
                     VideoBadge(style: .card)
-                        .padding(14)
+                        .padding(.leading, 14)
+                        .padding(.top, checkIn.corner(for: kind) == .topLeading
+                            && store.secondaryPhotoURL(for: dayKey, kind: kind) != nil ? 112 : 14)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -209,6 +218,10 @@ struct TodayCard: View {
                 SelfieImage(dayKey: dayKey, kind: .checkOut, checkIn: checkIn, size: .card) { MissingPhoto() }
             }
             .clipped()
+            .savedPhotoPiP(store: store, dayKey: dayKey, kind: .checkOut, checkIn: checkIn, style: .card)
+            .overlay(alignment: .topTrailing) {
+                if checkIn.isBackCameraOnly { BackCameraBadge().padding(14) }
+            }
             .clipShape(.rect(cornerRadius: Metrics.cardCorner))
             .shadow(color: Sky.shadow.opacity(0.18), radius: 18, y: 10)
             .transition(Motion.revealTransition(reduceMotion: reduceMotion))

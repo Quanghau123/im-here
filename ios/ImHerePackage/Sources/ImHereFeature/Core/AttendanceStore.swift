@@ -90,12 +90,21 @@ public final class AttendanceStore {
     }
 
     public func photoURL(for key: DayKey) -> URL {
-        photosDirectory.appending(path: Self.photoFileName(for: key), directoryHint: .notDirectory)
+        let name = data.checkins[key]?.photoFile
+        return photosDirectory.appending(
+            path: name.flatMap { $0.isEmpty ? nil : $0 } ?? Self.photoFileName(for: key), directoryHint: .notDirectory
+        )
     }
 
     public func checkOutPhotoURL(for key: DayKey) -> URL? {
         guard let fileName = data.checkins[key]?.checkOut?.photoFile, !fileName.isEmpty else { return nil }
         return photosDirectory.appending(path: fileName, directoryHint: .notDirectory)
+    }
+
+    func secondaryPhotoURL(for key: DayKey, kind: PhotoKind) -> URL? {
+        guard let name = data.checkins[key]?.secondaryFile(for: kind), !name.isEmpty else { return nil }
+        let url = photosDirectory.appending(path: name, directoryHint: .notDirectory)
+        return Self.fileExists(url) ? url : nil
     }
 
     /// Đường dẫn file video vào/ra nếu ngày đó có video và file còn tồn tại trên đĩa.
@@ -116,31 +125,11 @@ public final class AttendanceStore {
 
     // MARK: - Hành động
 
-    /// Thu ảnh về cạnh dài tối đa 1600px, JPEG 0.8 (ảnh nhẹ: 800px, 0.6), lưu `<key>.jpg`.
-    /// Có mặt lại trong ngày thì thay ảnh và giữ giờ đến gốc, giữ nguyên thông tin ra về nếu đã có.
-    /// Nếu ngày này trước đó là video thì xoá file video cũ và đặt `videoFile = nil`.
+    /// Chụp lại giữ giờ đến gốc và mốc ra về đã lưu.
     public func checkIn(photo: UIImage, at time: Date = .now) throws {
-        let key = calendar.dayKey(for: time)
-        let fileName = Self.photoFileName(for: key)
-        let previousVideo = data.checkins[key]?.videoFile
-        try writePhoto(photo, fileName: fileName)
-
-        var updated = data
-        // Chụp lại chỉ thay ảnh: giữ giờ đến gốc, nếu không giờ vào có thể muộn hơn giờ ra.
-        updated.checkins[key] = CheckIn(
-            time: data.checkins[key]?.arrivalTime ?? time,
-            photoFile: fileName,
-            videoFile: nil,
-            checkOut: data.checkins[key]?.checkOut
-        )
-        try write(updated)
-        removeVideoFileIfPresent(previousVideo, fallback: Self.videoFileName(for: key))
-        data = updated
-        onChange?(data)
+        try saveMedia(CapturedPhoto(image: photo), kind: .checkIn, at: time)
     }
 
-    /// Xuất video ngắn không tiếng (tối đa 5 giây, `.mp4` H.264) và lưu ảnh đại diện `<key>.jpg` + video `<key>.mp4`.
-    /// Trả về ảnh đại diện để giao diện nạp sẵn cache sau khi lưu thành công.
     @discardableResult
     public func checkIn(video: URL, at time: Date = .now) async throws -> UIImage {
         let prepared = try await prepareVideo(video)
@@ -148,127 +137,149 @@ public final class AttendanceStore {
         return prepared.thumbnail
     }
 
-    /// Ghi nhận ra về cho ngày của `time`. Cần đã có mặt ngày đó và `time` sau giờ vào.
-    /// Thu cạnh dài ảnh, lưu `<key>-out.jpg`. Gọi lại thì thay ảnh/giờ cũ
-    /// và xoá video ra về cũ (nếu có).
     public func checkOut(photo: UIImage, at time: Date = .now) throws {
-        let key = calendar.dayKey(for: time)
-        guard var existing = data.checkins[key] else {
-            throw AttendanceStoreError.notCheckedIn
-        }
-        if let arrival = existing.arrivalTime, time <= arrival {
-            throw AttendanceStoreError.checkOutBeforeCheckIn
-        }
-
-        let previousVideo = existing.checkOut?.videoFile
-        let fileName = Self.checkOutPhotoFileName(for: key)
-        try writePhoto(photo, fileName: fileName)
-        let newCheckOut = CheckOut(time: time, photoFile: fileName)
-
-        var updated = data
-        existing.checkOut = newCheckOut
-        updated.checkins[key] = existing
-        try write(updated)
-        removeVideoFileIfPresent(previousVideo, fallback: Self.checkOutVideoFileName(for: key))
-        data = updated
-        onChange?(data)
+        try saveMedia(CapturedPhoto(image: photo), kind: .checkOut, at: time)
     }
 
-    /// Ghi nhận ra về bằng video ngắn (không tiếng, tối đa 5 giây). Trả về ảnh đại diện.
     @discardableResult
     public func checkOut(video: URL, at time: Date = .now) async throws -> UIImage {
-        let key = calendar.dayKey(for: time)
-        guard let existing = data.checkins[key] else {
-            throw AttendanceStoreError.notCheckedIn
-        }
-        if let arrival = existing.arrivalTime, time <= arrival {
-            throw AttendanceStoreError.checkOutBeforeCheckIn
-        }
-
+        try validateCheckOut(data.checkins[calendar.dayKey(for: time)], at: time)
         let prepared = try await prepareVideo(video)
         try commitCheckOut(prepared: prepared, at: time)
         return prepared.thumbnail
     }
 
-    /// Xuất video ngoài main thread theo cài đặt `compactPhotos` hiện tại.
     func prepareVideo(_ sourceURL: URL) async throws -> VideoProcessor.ExportedVideo {
-        let compact = data.compactPhotos
-        return try await VideoProcessor.export(sourceURL: sourceURL, compact: compact)
+        try await VideoProcessor.export(sourceURL: sourceURL, compact: data.compactPhotos)
     }
 
-    /// Ghi file video/ảnh đại diện đã xuất xuống đĩa và cập nhật JSON đồng bộ (dùng được trong `withAnimation`).
-    func commitCheckIn(prepared: VideoProcessor.ExportedVideo, at time: Date = .now) throws {
+    func commitCheckIn(
+        prepared: VideoProcessor.ExportedVideo, at time: Date = .now, camera: CameraFacing = .front
+    ) throws {
         defer { try? FileManager.default.removeItem(at: prepared.tempURL) }
-        let key = calendar.dayKey(for: time)
-        let photoFile = Self.photoFileName(for: key)
-        let videoFile = Self.videoFileName(for: key)
-        let hadPriorCheckIn = data.checkins[key] != nil
-        let hadPriorVideo = data.checkins[key]?.videoFile != nil
-
-        let videoDest = photosDirectory.appending(path: videoFile, directoryHint: .notDirectory)
-        let photoDest = photosDirectory.appending(path: photoFile, directoryHint: .notDirectory)
-        do {
-            try writePhoto(prepared.thumbnail, fileName: photoFile)
-            try moveTempVideo(prepared.tempURL, to: videoDest)
-
-            var updated = data
-            updated.checkins[key] = CheckIn(
-                time: data.checkins[key]?.arrivalTime ?? time,
-                photoFile: photoFile,
-                videoFile: videoFile,
-                checkOut: data.checkins[key]?.checkOut
-            )
-            try write(updated)
-            data = updated
-            onChange?(data)
-        } catch {
-            if !hadPriorVideo {
-                try? FileManager.default.removeItem(at: videoDest)
-            }
-            if !hadPriorCheckIn {
-                try? FileManager.default.removeItem(at: photoDest)
-            }
-            throw error
-        }
+        let poster = CapturedPhoto(image: prepared.thumbnail, primaryCamera: camera)
+        try saveMedia(poster, kind: .checkIn, at: time, video: prepared.tempURL)
     }
 
-    /// Ghi file video/ảnh đại diện ra về đã xuất xuống đĩa và cập nhật JSON đồng bộ.
-    func commitCheckOut(prepared: VideoProcessor.ExportedVideo, at time: Date = .now) throws {
+    func commitCheckOut(
+        prepared: VideoProcessor.ExportedVideo, at time: Date = .now, camera: CameraFacing = .front
+    ) throws {
         defer { try? FileManager.default.removeItem(at: prepared.tempURL) }
-        let key = calendar.dayKey(for: time)
-        guard var existing = data.checkins[key] else {
-            throw AttendanceStoreError.notCheckedIn
-        }
+        let poster = CapturedPhoto(image: prepared.thumbnail, primaryCamera: camera)
+        try saveMedia(poster, kind: .checkOut, at: time, video: prepared.tempURL)
+    }
+
+    private func validateCheckOut(_ existing: CheckIn?, at time: Date) throws {
+        guard let existing else { throw AttendanceStoreError.notCheckedIn }
         if let arrival = existing.arrivalTime, time <= arrival {
             throw AttendanceStoreError.checkOutBeforeCheckIn
         }
+    }
 
-        let photoFile = Self.checkOutPhotoFileName(for: key)
-        let videoFile = Self.checkOutVideoFileName(for: key)
-        let hadPriorOutPhoto = existing.checkOut?.photoFile != nil
-        let hadPriorOutVideo = existing.checkOut?.videoFile != nil
+    func saveMedia(_ photo: CapturedPhoto, kind: PhotoKind, at time: Date, video: URL? = nil) throws {
+        let key = calendar.dayKey(for: time)
+        let previous = data.checkins[key]
+        if kind == .checkOut { try validateCheckOut(previous, at: time) }
 
-        let videoDest = photosDirectory.appending(path: videoFile, directoryHint: .notDirectory)
-        let photoDest = photosDirectory.appending(path: photoFile, directoryHint: .notDirectory)
+        let base = kind == .checkIn ? key : "\(key)-out"
+        let photoName = "\(base).jpg"
+        let secondaryName = photo.secondary.map { _ in "\(base)-pip.jpg" }
+        let videoName = video.map { _ in "\(base).mp4" }
+        let corner = secondaryName == nil ? nil : photo.corner
+        let mode: CameraCaptureMode? = photo.mode == .front ? nil : photo.mode
+        let facing: CameraFacing? = mode == nil ? nil : photo.primaryCamera
+        var updated = data
+        switch kind {
+        case .checkIn:
+            updated.checkins[key] = CheckIn(
+                time: previous?.arrivalTime ?? time, photoFile: photoName, videoFile: videoName,
+                checkOut: previous?.checkOut, secondaryPhotoFile: secondaryName,
+                cameraMode: mode, primaryCamera: facing, pipCorner: corner
+            )
+        case .checkOut:
+            updated.checkins[key]?.checkOut = CheckOut(
+                time: time, photoFile: photoName, videoFile: videoName, secondaryPhotoFile: secondaryName,
+                cameraMode: mode, primaryCamera: facing, pipCorner: corner
+            )
+        }
+
+        var jpegFiles = [photoName: try Self.jpegData(from: photo.image, compact: data.compactPhotos)]
+        if let secondaryName, let secondary = photo.secondary {
+            jpegFiles[secondaryName] = try Self.jpegData(from: secondary, compact: data.compactPhotos)
+        }
+        try commitMedia(jpegFiles, video: video, videoName: videoName, updated: updated)
+
+        let previousVideo = kind == .checkIn ? previous?.videoFile : previous?.checkOut?.videoFile
+        let previousPhoto = kind == .checkIn ? previous?.photoFile : previous?.checkOut?.photoFile
+        let obsolete = [previousPhoto, previousVideo, previous?.secondaryFile(for: kind),
+                        "\(base).mp4", "\(base)-pip.jpg"]
+        let retained = Set([photoName, secondaryName, videoName].compactMap { $0 })
+        for name in Set(obsolete.compactMap({ $0 })).subtracting(retained) where !name.isEmpty {
+            // Imported backups can reference the same media from both milestones.
+            guard !mediaNames(for: updated.checkins[key]).contains(name) else { continue }
+            removeMediaIfPresent(name)
+        }
+        data = updated
+        onChange?(data)
+    }
+
+    private func commitMedia(
+        _ photos: [String: Data], video: URL?, videoName: String?, updated: AttendanceData
+    ) throws {
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: photosDirectory, withIntermediateDirectories: true)
+        let staging = photosDirectory.appending(path: ".capture-\(UUID())", directoryHint: .isDirectory)
+        try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+        var keepRecoveryFiles = false
+        defer { if !keepRecoveryFiles { try? fileManager.removeItem(at: staging) } }
+
+        var names = photos.keys.sorted()
+        for (name, bytes) in photos { try bytes.write(to: staging.appending(component: name)) }
+        if let video, let videoName {
+            try fileManager.copyItem(at: video, to: staging.appending(component: videoName))
+            names.append(videoName)
+        }
+
+        let rollback = staging.appending(component: "previous", directoryHint: .isDirectory)
+        try fileManager.createDirectory(at: rollback, withIntermediateDirectories: false)
+        var replaced: [String] = []
+        mediaRevision &+= 1
         do {
-            try writePhoto(prepared.thumbnail, fileName: photoFile)
-            try moveTempVideo(prepared.tempURL, to: videoDest)
-
-            var updated = data
-            existing.checkOut = CheckOut(time: time, photoFile: photoFile, videoFile: videoFile)
-            updated.checkins[key] = existing
-            try write(updated)
-            data = updated
-            onChange?(data)
-        } catch {
-            if !hadPriorOutVideo {
-                try? FileManager.default.removeItem(at: videoDest)
+            for name in names {
+                let destination = photosDirectory.appending(component: name)
+                if Self.fileExists(destination) {
+                    try fileManager.linkItem(at: destination, to: rollback.appending(component: name))
+                }
+                try Self.renameMedia(staging.appending(component: name), to: destination)
+                replaced.append(name)
             }
-            if !hadPriorOutPhoto {
-                try? FileManager.default.removeItem(at: photoDest)
+            try write(updated)
+        } catch {
+            for name in replaced {
+                let destination = photosDirectory.appending(component: name)
+                let saved = rollback.appending(component: name)
+                do {
+                    if Self.fileExists(saved) {
+                        try Self.renameMedia(saved, to: destination)
+                    } else {
+                        try fileManager.removeItem(at: destination)
+                    }
+                } catch {
+                    keepRecoveryFiles = true
+                    Self.logger.error("Không khôi phục được tệp sau khi lưu ảnh: \(error.localizedDescription, privacy: .public)")
+                }
             }
             throw error
         }
+    }
+
+    private static func renameMedia(_ source: URL, to destination: URL) throws {
+        let result = source.withUnsafeFileSystemRepresentation { from in
+            destination.withUnsafeFileSystemRepresentation { to in
+                Darwin.rename(from, to)
+            }
+        }
+        guard result == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
     }
 
     /// Bật/tắt ngày nghỉ. Bật nghỉ thì bỏ tăng ca của ngày đó.
@@ -403,46 +414,28 @@ public final class AttendanceStore {
         return expired
     }
 
+    private func mediaNames(for checkIn: CheckIn?) -> [String] {
+        [checkIn?.photoFile, checkIn?.videoFile, checkIn?.secondaryPhotoFile,
+         checkIn?.checkOut?.photoFile, checkIn?.checkOut?.videoFile, checkIn?.checkOut?.secondaryPhotoFile]
+            .compactMap { $0 }.filter { !$0.isEmpty }
+    }
+
     private func mediaFileURLs(for key: DayKey) -> [URL] {
-        var names = [
-            Self.photoFileName(for: key),
-            Self.checkOutPhotoFileName(for: key),
-            Self.videoFileName(for: key),
-            Self.checkOutVideoFileName(for: key),
-        ]
-        if let customIn = data.checkins[key]?.videoFile, !customIn.isEmpty, !names.contains(customIn) {
-            names.append(customIn)
-        }
-        if let customOut = data.checkins[key]?.checkOut?.videoFile, !customOut.isEmpty, !names.contains(customOut) {
-            names.append(customOut)
-        }
+        let names = Set(mediaNames(for: data.checkins[key])).union([
+            Self.photoFileName(for: key), "\(key)-out.jpg",
+            "\(key).mp4", "\(key)-out.mp4", "\(key)-pip.jpg", "\(key)-out-pip.jpg",
+        ])
         return names.map { photosDirectory.appending(path: $0, directoryHint: .notDirectory) }
     }
 
-    private func removeVideoFileIfPresent(_ recordedName: String?, fallback: String) {
-        var candidates = [fallback]
-        if let recordedName, !recordedName.isEmpty, recordedName != fallback {
-            candidates.append(recordedName)
-        }
-        for name in candidates {
-            let url = photosDirectory.appending(path: name, directoryHint: .notDirectory)
-            guard Self.fileExists(url) else { continue }
-            mediaRevision &+= 1
-            do {
-                try FileManager.default.removeItem(at: url)
-            } catch {
-                Self.logger.error("Không xoá được video cũ: \(error.localizedDescription, privacy: .public)")
-            }
-        }
-    }
-
-    private func moveTempVideo(_ tempURL: URL, to destinationURL: URL) throws {
-        let fileManager = FileManager.default
-        try fileManager.createDirectory(at: photosDirectory, withIntermediateDirectories: true)
-        if Self.fileExists(destinationURL) {
-            _ = try fileManager.replaceItemAt(destinationURL, withItemAt: tempURL)
-        } else {
-            try fileManager.moveItem(at: tempURL, to: destinationURL)
+    private func removeMediaIfPresent(_ name: String) {
+        let url = photosDirectory.appending(path: name, directoryHint: .notDirectory)
+        guard Self.fileExists(url) else { return }
+        mediaRevision &+= 1
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            Self.logger.error("Không xoá được tệp cũ: \(error.localizedDescription, privacy: .public)")
         }
     }
 
@@ -521,20 +514,7 @@ public final class AttendanceStore {
         return fileManager.temporaryDirectory
     }
 
-    private func writePhoto(_ photo: UIImage, fileName: String) throws {
-        let jpeg = try Self.jpegData(from: photo, compact: data.compactPhotos)
-        mediaRevision &+= 1
-        try FileManager.default.createDirectory(at: photosDirectory, withIntermediateDirectories: true)
-        try jpeg.write(to: photosDirectory.appending(path: fileName, directoryHint: .notDirectory), options: .atomic)
-    }
-
     private static func photoFileName(for key: DayKey) -> String { "\(key).jpg" }
-
-    private static func checkOutPhotoFileName(for key: DayKey) -> String { "\(key)-out.jpg" }
-
-    private static func videoFileName(for key: DayKey) -> String { "\(key).mp4" }
-
-    private static func checkOutVideoFileName(for key: DayKey) -> String { "\(key)-out.mp4" }
 
     static func jpegData(from photo: UIImage, compact: Bool = false) throws -> Data {
         // `size` tính bằng point; đổi sang pixel thật rồi thu về cạnh dài tối đa (1600px, hoặc 800px khi ảnh nhẹ).

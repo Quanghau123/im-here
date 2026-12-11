@@ -4,6 +4,9 @@ import io.github.duong6003.imhere.core.AttendanceData
 import io.github.duong6003.imhere.core.CheckIn
 import io.github.duong6003.imhere.core.CheckOut
 import io.github.duong6003.imhere.core.PhotoKind
+import io.github.duong6003.imhere.core.CameraCaptureMode
+import io.github.duong6003.imhere.core.CameraFacing
+import io.github.duong6003.imhere.core.PiPCorner
 import io.github.duong6003.imhere.core.TodayState
 import java.io.File
 import java.io.IOException
@@ -301,7 +304,7 @@ class AttendanceStoreTest {
         val draft = File(directory, "draft.jpg").apply { writeText("new poster") }
         val receipt = File(directory, "receipt")
         val clip = File(directory, "export.mp4").apply { writeText("new video") }
-        assertThrows(CaptureDayChanged::class.java) { store.saveCapture(target, draft, receipt, clip, times::next) }
+        assertThrows(CaptureDayChanged::class.java) { store.saveCapture(target, draft, receipt, clip, now = times::next) }
         assertEquals(saved, store.open().data)
         assertEquals("original", store.photo("$day.mp4")?.readText())
         assertEquals(1, store.photo("$day.jpg")?.readBytes()?.single()?.toInt())
@@ -347,5 +350,50 @@ class AttendanceStoreTest {
         assertNull(store.photo("2026-12-10-out.jpg"))
         assertTrue(store.photo("2026-12-11.jpg")?.exists() == true)
         assertEquals(saved, AttendanceStore(directory).read())
+    }
+    @Test
+    fun `dual retake preserves the old pair on failure and removes it on success`() {
+        val day = "2026-12-10"
+        val store = AttendanceStore(directory)
+        val pip = File(directory, "secondary.jpg").apply { writeText("secondary") }
+        store.record(PhotoKind.checkIn, arrival, zone, secondary = pip,
+            layout = CaptureLayout(CameraFacing.back, PiPCorner.bottomTrailing)) { output, _ -> output.write(1) }
+        val saved = store.read().checkins.getValue(day)
+        assertEquals("$day-pip.jpg", saved.secondaryPhotoFile)
+        assertFalse(saved.isBackCameraOnly)
+
+        val target = CaptureTarget(PhotoKind.checkIn, day, arrival, zone, retake = true)
+        val draft = File(directory, "retake.jpg").apply { writeText("rear") }
+        val receipt = File(directory, "receipt")
+        var clockReads = 0
+        assertThrows(CaptureDayChanged::class.java) {
+            store.saveCapture(target, draft, receipt, null, layout = CaptureLayout(CameraFacing.back)) {
+                if (clockReads++ == 0) arrival else arrival.plusSeconds(86_400)
+            }
+        }
+        assertEquals(saved, store.read().checkins.getValue(day))
+        assertEquals("secondary", store.photo("$day-pip.jpg")?.readText())
+        val updated = store.saveCapture(target, draft, receipt, null, layout = CaptureLayout(CameraFacing.back)) {
+            arrival
+        }.checkins.getValue(day)
+        assertEquals(CameraCaptureMode.back, updated.cameraMode)
+        assertTrue(updated.isBackCameraOnly)
+        assertNull(updated.secondaryPhotoFile)
+        assertNull(store.photo("$day-pip.jpg"))
+        assertEquals("rear", store.photo(updated.photoFile)?.readText())
+    }
+
+    @Test
+    fun `expiry deletes both dual photos and keeps the attendance metadata`() {
+        val day = "2026-12-10"
+        val store = AttendanceStore(directory)
+        val pip = File(directory, "secondary.jpg").apply { writeText("secondary") }
+        store.record(PhotoKind.checkIn, arrival, zone, secondary = pip,
+            layout = CaptureLayout(CameraFacing.front, PiPCorner.topLeading)) { output, _ -> output.write(1) }
+        val saved = store.updateSettings { it.copy(photoRetentionDays = 7) }
+        assertTrue(store.pruneExpiredPhotos(arrival.plusSeconds(8 * 86_400), zone))
+        assertEquals(saved, store.read())
+        assertNull(store.photo("$day.jpg"))
+        assertNull(store.photo("$day-pip.jpg"))
     }
 }

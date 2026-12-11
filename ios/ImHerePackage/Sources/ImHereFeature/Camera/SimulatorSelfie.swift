@@ -74,4 +74,53 @@ enum SimulatorSelfie {
             UIBezierPath(roundedRect: shoulders, cornerRadius: 330).fill()
         }
     }
+
+    static func makeRearScene() -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            func fill(_ rgb: UInt32, _ rect: CGRect, radius: CGFloat = 0) {
+                UIColor(
+                    red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
+                    blue: CGFloat(rgb & 255) / 255, alpha: 1
+                ).setFill()
+                UIBezierPath(roundedRect: rect, cornerRadius: radius).fill()
+            }
+
+            fill(0xE7DFD0, CGRect(origin: .zero, size: size))
+            fill(0xFBF7EE, CGRect(x: 90, y: 132, width: 494, height: 606), radius: 27)
+            fill(0x8DC1EB, CGRect(x: 114, y: 156, width: 446, height: 558), radius: 15)
+            UIColor(red: 0.81, green: 0.89, blue: 0.96, alpha: 1).setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 148, y: 245, width: 220, height: 77))
+            context.cgContext.fillEllipse(in: CGRect(x: 320, y: 460, width: 190, height: 62))
+            fill(0xFBF7EE, CGRect(x: 325, y: 151, width: 22, height: 566))
+            fill(0xFBF7EE, CGRect(x: 113, y: 401, width: 448, height: 21))
+            fill(0xC8BBA6, CGRect(x: 632, y: 275, width: 164, height: 249), radius: 16)
+            fill(0xF8F1E6, CGRect(x: 646, y: 289, width: 136, height: 221), radius: 9)
+            UIColor(red: 0.95, green: 0.67, blue: 0.52, alpha: 1).setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 680, y: 334, width: 67, height: 67))
+            let mountain = UIBezierPath()
+            mountain.move(to: CGPoint(x: 650, y: 482))
+            mountain.addLine(to: CGPoint(x: 700, y: 415))
+            mountain.addLine(to: CGPoint(x: 733, y: 448))
+            mountain.addLine(to: CGPoint(x: 761, y: 420))
+            mountain.addLine(to: CGPoint(x: 777, y: 482))
+            mountain.close()
+            UIColor(red: 0.44, green: 0.59, blue: 0.44, alpha: 1).setFill()
+            mountain.fill()
+            fill(0xC89E75, CGRect(x: 0, y: 813, width: size.width, height: 387))
+            fill(0xB5845F, CGRect(x: 0, y: 1090, width: size.width, height: 110))
+            fill(0x30354D, CGRect(x: 200, y: 590, width: 432, height: 285), radius: 28)
+            fill(0x474F6B, CGRect(x: 222, y: 612, width: 388, height: 238), radius: 14)
+            fill(0xB6BCD0, CGRect(x: 174, y: 868, width: 484, height: 21), radius: 10)
+            fill(0x8DB8E9, CGRect(x: 250, y: 654, width: 155, height: 15), radius: 7)
+            fill(0xD3A48D, CGRect(x: 250, y: 694, width: 251, height: 15), radius: 7)
+            fill(0x8BB79A, CGRect(x: 250, y: 734, width: 187, height: 15), radius: 7)
+            fill(0xF6EDD9, CGRect(x: 176, y: 964, width: 274, height: 117), radius: 18)
+            fill(0xD8CDB9, CGRect(x: 207, y: 1004, width: 187, height: 10), radius: 5)
+            fill(0xF7F1E4, CGRect(x: 654, y: 875, width: 125, height: 108), radius: 22)
+            fill(0x79503A, CGRect(x: 662, y: 880, width: 109, height: 24), radius: 12)
+        }
+    }
 }

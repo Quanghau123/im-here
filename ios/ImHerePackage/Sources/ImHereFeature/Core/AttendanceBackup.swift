@@ -272,7 +272,10 @@ actor AttendanceBackupArchive {
 
         // Photo retention can leave names in JSON after their files are deleted.
         for checkIn in data.checkins.values {
-            let names = [checkIn.photoFile, checkIn.videoFile, checkIn.checkOut?.photoFile, checkIn.checkOut?.videoFile]
+            let names = [
+                checkIn.photoFile, checkIn.videoFile, checkIn.secondaryPhotoFile,
+                checkIn.checkOut?.photoFile, checkIn.checkOut?.videoFile, checkIn.checkOut?.secondaryPhotoFile,
+            ]
             guard names.compactMap({ $0 }).allSatisfy({ $0.isEmpty || isFilename($0) }) else {
                 throw AttendanceBackupError.damagedBackup
             }

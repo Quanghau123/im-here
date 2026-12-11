@@ -1,6 +1,7 @@
 package io.github.duong6003.imhere
 
 import androidx.compose.ui.geometry.Offset
+import io.github.duong6003.imhere.core.PiPCorner
 import io.github.duong6003.imhere.ui.VisualMotion
 import io.github.duong6003.imhere.ui.companionHop
 import io.github.duong6003.imhere.ui.numericValue
@@ -72,5 +73,15 @@ class MotionTest {
         assertTrue(shouldFlip(0f, -301f, reduced = true))
         assertEquals(5f, flipRotation(100f))
         assertEquals(-12f, flipRotation(-360f))
+    }
+    @Test
+    fun `viewfinder snaps to all four corners and detail raises bottom left above its label`() {
+        assertEquals(PiPCorner.topLeading, nearestPiPCorner(99f, 149f, 200f, 300f))
+        assertEquals(PiPCorner.topTrailing, nearestPiPCorner(101f, 149f, 200f, 300f))
+        assertEquals(PiPCorner.bottomLeading, nearestPiPCorner(99f, 151f, 200f, 300f))
+        assertEquals(PiPCorner.bottomTrailing, nearestPiPCorner(101f, 151f, 200f, 300f))
+        assertEquals(56, PiPSurface.Detail.bottomInset(PiPCorner.bottomLeading))
+        assertEquals(14, PiPSurface.Detail.bottomInset(PiPCorner.bottomTrailing))
+        assertEquals(54, PiPSurface.Film.bottomInset(PiPCorner.bottomTrailing))
     }
 }

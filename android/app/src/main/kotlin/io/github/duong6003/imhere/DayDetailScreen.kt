@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -58,6 +59,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -67,6 +72,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import io.github.duong6003.imhere.core.AttendanceData
+import io.github.duong6003.imhere.core.CameraFacing
+import io.github.duong6003.imhere.core.PiPCorner
 import io.github.duong6003.imhere.core.DayKey
 import io.github.duong6003.imhere.core.DayText
 import io.github.duong6003.imhere.core.HalfDayStatus
@@ -91,6 +98,7 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlin.math.abs
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -111,13 +119,20 @@ internal fun DayDetailScreen(
 ) {
     val sky = LocalSky.current
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    var sharing by remember(day) { mutableStateOf(false) }
+    var shareError by remember(day) { mutableStateOf(false) }
     val entry = data.checkins[day]
+    var swapped by remember(day, entry) { mutableStateOf(emptySet<PhotoKind>()) }
     val checkout = entry?.checkOut
     val outName = checkout?.photoFile
     val halfDay = entry?.halfDayStatus
     val hasTwoPhotos = entry != null && halfDay == null
     val showingOut = halfDay == HalfDayStatus.missingIn || (selectedPhoto == PhotoKind.checkOut && hasTwoPhotos)
+    val displayedKind = if (showingOut) PhotoKind.checkOut else PhotoKind.checkIn
     val file = (if (showingOut) outName else entry?.photoFile)?.let(photoFile)
+    val secondary = entry?.secondaryFile(displayedKind)?.let(photoFile)
     val videoPath = (if (showingOut) checkout?.videoFile else entry?.videoFile)?.let(photoFile)
     val revision = LocalMediaRevision.current
     val availableVideo by produceState<File?>(null, videoPath, revision) {
@@ -130,6 +145,12 @@ internal fun DayDetailScreen(
         val frameWidth = minOf(maxWidth - 64.dp, (maxHeight - 220.dp).coerceAtLeast(140.dp) * selfieRatio, 350.dp)
         val photoPixels = with(LocalDensity.current) { (frameWidth.toPx() / selfieRatio).roundToInt().coerceIn(1, 1600) }
         val photo = rememberStoredPhoto(file, maxDimension = photoPixels)
+        val pip = rememberPhotoThumbnail(secondary, maxDimension = photoPixels)
+        val swappedNow = displayedKind in swapped
+        fun swap() {
+            swapped = if (swappedNow) swapped - displayedKind else swapped + displayedKind
+            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+        }
         Column(
             Modifier.widthIn(max = 480.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -141,37 +162,67 @@ internal fun DayDetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(title, Modifier.weight(1f).semantics { heading() }, style = SkyText.headline)
-                val shareFile = video ?: file?.takeIf { photo != null }
+                val shareFile = video ?: file?.takeIf { photo != null && pip.loaded }
                 if (shareFile != null) {
                     val type = if (video != null) "video" else "ảnh"
                     val shareLabel = "Chia sẻ $type"
                     GlassAction(shareLabel, {
-                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.photos", shareFile)
-                        val intent = Intent(Intent.ACTION_SEND).apply {
-                            this.type = if (video != null) "video/mp4" else "image/jpeg"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            clipData = ClipData.newUri(context.contentResolver, "Tệp chấm công", uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        val dual = video == null && secondary != null && pip.image != null
+                        val corner = entry?.corner(displayedKind) ?: PiPCorner.topLeading
+                        sharing = true
+                        shareError = false
+                        scope.launch {
+                            try {
+                                val output = if (dual) withContext(Dispatchers.IO) {
+                                    shareDualPhoto(File(context.cacheDir, "shared-photos"),
+                                        if (swappedNow) secondary else shareFile,
+                                        if (swappedNow) shareFile else secondary, corner, frameWidth.value)
+                                } else shareFile
+                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.photos", output)
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    this.type = if (video != null) "video/mp4" else "image/jpeg"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    clipData = ClipData.newUri(context.contentResolver, "Tệp chấm công", uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, shareLabel))
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                shareError = true
+                            } finally {
+                                sharing = false
+                            }
                         }
-                        context.startActivity(Intent.createChooser(intent, shareLabel))
-                    }, icon = R.drawable.ic_share, iconOnly = true)
+                    }, enabled = active && !sharing, icon = R.drawable.ic_share, iconOnly = true, loading = sharing)
                 }
                 GlassAction("Đóng", onClose, icon = R.drawable.ic_close, iconOnly = true)
             }
 
+            if (shareError) Text("Không chia sẻ được ảnh hoặc video. Thử lại nhé.",
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = SkyText.footnote)
             if (entry != null && frameWidth > 0.dp) {
                 val arrival = entry.arrivalTime?.let { DayText.clock(it, zone) } ?: "—"
                 val departure = checkout?.takeUnless { halfDay == HalfDayStatus.missingOut }
                     ?.let { DayText.clock(it.time, zone) } ?: "—"
                 key(day, LocalReduceMotion.current) {
-                    DetailPhotoStack(
-                        day, showingOut, hasTwoPhotos,
-                        rememberStoredPhoto(entry.photoFile.takeUnless { halfDay == HalfDayStatus.missingIn }
-                            ?.let(photoFile), maxDimension = photoPixels),
-                        rememberStoredPhoto(outName?.let(photoFile), maxDimension = photoPixels),
+                    val arrivalImage = rememberStoredPhoto(entry.photoFile.takeUnless { halfDay == HalfDayStatus.missingIn }
+                        ?.let(photoFile), maxDimension = photoPixels)
+                    val departureImage = rememberStoredPhoto(outName?.let(photoFile), maxDimension = photoPixels)
+                    val arrivalPiP = rememberStoredPhoto(entry.secondaryPhotoFile?.let(photoFile), maxDimension = photoPixels)
+                    val departurePiP = rememberStoredPhoto(checkout?.secondaryPhotoFile?.let(photoFile), maxDimension = photoPixels)
+                    fun media(kind: PhotoKind, base: ImageBitmap?, pip: ImageBitmap?): DetailMedia {
+                        val original = entry.facing(kind)
+                        val inverted = kind in swapped && base != null && pip != null
+                        return DetailMedia(if (inverted) pip else base, if (inverted) base else pip,
+                            if (inverted) original.other else original, entry.corner(kind))
+                    }
+                    DetailPhotoStack(day, showingOut, hasTwoPhotos,
+                        media(PhotoKind.checkIn, arrivalImage, arrivalPiP),
+                        media(PhotoKind.checkOut, departureImage, departurePiP),
                         arrival, departure, Modifier.width(frameWidth).aspectRatio(selfieRatio),
-                        video = video, active = active,
-                        onFlip = { onSelectPhoto(if (showingOut) PhotoKind.checkIn else PhotoKind.checkOut) },
+                        video = video, active = active, onSwap = { swap() },
+                        onFlip = { onSelectPhoto(displayedKind.other) },
                     )
                 }
                 if (hasTwoPhotos) {
@@ -224,18 +275,26 @@ internal fun shouldFlip(dragDp: Float, velocityDp: Float, reduced: Boolean): Boo
 
 internal fun flipRotation(dragDp: Float): Float = (dragDp / 20f).coerceIn(-12f, 12f)
 
+private data class DetailMedia(
+    val main: ImageBitmap?,
+    val pip: ImageBitmap?,
+    val facing: CameraFacing,
+    val corner: PiPCorner,
+)
+
 @Composable
 private fun DetailPhotoStack(
     day: DayKey,
     showingOut: Boolean,
     hasTwoPhotos: Boolean,
-    arrival: ImageBitmap?,
-    departure: ImageBitmap?,
+    arrival: DetailMedia,
+    departure: DetailMedia,
     arrivalTime: String,
     departureTime: String,
     modifier: Modifier,
     video: File?,
     active: Boolean,
+    onSwap: () -> Unit,
     onFlip: () -> Unit,
 ) {
     val reduced = LocalReduceMotion.current
@@ -302,9 +361,14 @@ private fun DetailPhotoStack(
                 }
             }
         }
+    val viewed = if (showingOut) departure else arrival
+    val hasPiP = viewed.main != null && viewed.pip != null
     Box(modifier.photoBounds(day, selfieShape).then(gesture).semantics(mergeDescendants = true) {
         val index = if (!hasTwoPhotos) "" else if (showingOut) " 2 trên 2" else " 1 trên 2"
-        contentDescription = (if (video == null) "Ảnh" else "Video") + index
+        contentDescription = (if (video == null) "Ảnh" else "Video") + index +
+            (if (hasPiP) ", cả hai camera" else "") +
+            ", ảnh chính ${viewed.facing.label.lowercase()}"
+        if (hasPiP && active) customActions = listOf(CustomAccessibilityAction("Đổi ảnh chính") { onSwap(); true })
     }) {
         if (reduced) {
             AnimatedContent(showingOut, Modifier.matchParentSize(), transitionSpec = {
@@ -312,7 +376,8 @@ private fun DetailPhotoStack(
                 fadeIn(fade) togetherWith fadeOut(fade)
             }, label = "Đổi ảnh") { out ->
                 DetailPhoto(if (out) departure else arrival, if (out) "Ra $departureTime" else "Vào $arrivalTime",
-                    Modifier.fillMaxSize(), video?.takeIf { out == showingOut && active })
+                    Modifier.fillMaxSize(), video?.takeIf { out == showingOut && active },
+                    onSwap.takeIf { out == showingOut && active })
             }
         } else {
             for (out in if (hasTwoPhotos) listOf(false, true) else listOf(showingOut)) {
@@ -334,6 +399,7 @@ private fun DetailPhotoStack(
                         scaleY = scaleX
                     },
                     video?.takeIf { top && active },
+                    onSwap.takeIf { top && active },
                 )
             }
         }
@@ -341,12 +407,25 @@ private fun DetailPhotoStack(
 }
 
 @Composable
-private fun DetailPhoto(image: ImageBitmap?, label: String?, modifier: Modifier, video: File?) {
+private fun DetailPhoto(media: DetailMedia, label: String?, modifier: Modifier, video: File?, onSwap: (() -> Unit)?) {
+    val reduced = LocalReduceMotion.current
     Box(modifier.shadow(12.dp, selfieShape).clip(selfieShape).background(LocalSky.current.viewfinderBottom),
         contentAlignment = Alignment.Center) {
-        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        else Text("Không có ảnh", color = Sky.onPhoto, style = SkyText.footnote)
+        val photo = media.main
+        val inset = media.pip
+        if (photo != null) {
+            if (inset != null) Crossfade(photo, Modifier.fillMaxSize(), animationSpec = tween(if (reduced) 180 else 220),
+                label = "Ảnh chính") { PiPImage(it) }
+            else PiPImage(photo)
+        } else Text("Không có ảnh", color = Sky.onPhoto, style = SkyText.footnote)
         if (video != null) SelfieVideoPlayback(video, active = true)
-        if (label != null) PhotoLabel(label, Modifier.align(Alignment.BottomCenter))
+        if (label != null) {
+            PhotoLabel(label + if (media.facing == CameraFacing.back) " · Cam sau" else "",
+                Modifier.align(Alignment.BottomStart).semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        if (photo != null && inset != null) {
+            CameraPiP(media.corner, PiPSurface.Detail, description = "Ô nhỏ: Ảnh ${media.facing.other.label.lowercase()}",
+                onSwap = onSwap, swapTrigger = media.facing.takeIf { onSwap != null }) { PiPImage(inset, swapAnimated = true) }
+        }
     }
 }

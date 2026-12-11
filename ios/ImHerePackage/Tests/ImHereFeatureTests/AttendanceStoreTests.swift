@@ -64,6 +64,86 @@ final class AttendanceStoreTests {
         #expect(FileManager.default.fileExists(atPath: path("attendance.json")))
     }
 
+    @Test func dualMediaStoresBothOriginalsWithTheirLayoutAndCompactSizing() throws {
+        let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        store.setCompactPhotos(true)
+        let photo = CapturedPhoto(
+            image: makeImage(width: 700, height: 1000), secondary: makeImage(width: 1000, height: 700),
+            primaryCamera: .back, corner: .bottomTrailing
+        )
+        let key = "2026-12-09"
+        let out = wed.addingTimeInterval(3600)
+        try store.saveMedia(photo, kind: .checkIn, at: wed)
+        try store.saveMedia(photo, kind: .checkOut, at: out)
+
+        let reloaded = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        let entry = try #require(reloaded.data.checkins[key])
+        #expect(entry.photoFile == "\(key).jpg")
+        #expect(entry.checkOut?.photoFile == "\(key)-out.jpg")
+        #expect(entry.secondaryPhotoFile == "\(key)-pip.jpg")
+        #expect(entry.checkOut?.secondaryPhotoFile == "\(key)-out-pip.jpg")
+        for kind in [PhotoKind.checkIn, .checkOut] {
+            #expect(entry.mode(for: kind) == .dual)
+            #expect(entry.facing(for: kind) == .back)
+            #expect(entry.corner(for: kind) == .bottomTrailing)
+            let url = try #require(reloaded.secondaryPhotoURL(for: key, kind: kind))
+            let saved = try #require(UIImage(contentsOfFile: url.path))
+            #expect(saved.size == CGSize(width: 800, height: 560))
+        }
+        let main = try #require(UIImage(contentsOfFile: reloaded.photoURL(for: key).path))
+        #expect(main.size == CGSize(width: 560, height: 800))
+    }
+
+    @Test func retakeAndRetentionRemoveTheCorrespondingSecondaryFiles() throws {
+        let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        let image = makeImage(width: 140, height: 200)
+        let dual = CapturedPhoto(image: image, secondary: image)
+        let key = "2026-12-09"
+        let checkout = wed.addingTimeInterval(3600)
+        try store.saveMedia(dual, kind: .checkIn, at: wed)
+        try store.saveMedia(dual, kind: .checkOut, at: checkout)
+        let arrivalPiP = try #require(store.secondaryPhotoURL(for: key, kind: .checkIn))
+        let departurePiP = try #require(store.secondaryPhotoURL(for: key, kind: .checkOut))
+
+        try store.saveMedia(CapturedPhoto(image: image, primaryCamera: .back), kind: .checkIn, at: wed)
+        #expect(!FileManager.default.fileExists(atPath: arrivalPiP.path))
+        #expect(store.data.checkins[key]?.secondaryPhotoFile == nil)
+        #expect(store.data.checkins[key]?.mode(for: .checkIn) == .back)
+        #expect(store.secondaryPhotoURL(for: key, kind: .checkOut) == departurePiP)
+        #expect(store.data.checkins[key]?.isBackCameraOnly == false)
+
+        store.setPhotoRetentionDays(2)
+        let expired = store.pruneExpiredPhotos(today: date(2026, 12, 13))
+        #expect(expired == [key])
+        #expect(!FileManager.default.fileExists(atPath: departurePiP.path))
+        #expect(store.secondaryPhotoURL(for: key, kind: .checkOut) == nil)
+        #expect(store.data.checkins[key]?.checkOut?.time == checkout)
+    }
+
+    @Test func failedRetakeRestoresBothPhotos() throws {
+        let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
+        let image = makeImage(width: 140, height: 200)
+        try store.saveMedia(CapturedPhoto(image: image, secondary: image), kind: .checkIn, at: wed)
+        let key = "2026-12-09"
+        let urls = [store.photoURL(for: key), try #require(store.secondaryPhotoURL(for: key, kind: .checkIn))]
+        let originalBytes = try urls.map { try Data(contentsOf: $0) }
+        let original = store.data
+        let json = rootURL.appending(path: "attendance.json")
+        try FileManager.default.removeItem(at: json)
+        try FileManager.default.createDirectory(at: json, withIntermediateDirectories: false)
+        try Data([1]).write(to: json.appending(path: "marker"))
+
+        let replacement = makeImage(width: 210, height: 300)
+        #expect(throws: (any Error).self) {
+            try store.saveMedia(
+                CapturedPhoto(image: replacement, secondary: replacement, primaryCamera: .back),
+                kind: .checkIn, at: wed
+            )
+        }
+        #expect(store.data == original)
+        #expect(try urls.map { try Data(contentsOf: $0) } == originalBytes)
+    }
+
     @Test func checkInDownscalesLargePhoto() throws {
         let store = AttendanceStore(rootDirectory: rootURL, calendar: calendar)
         try store.checkIn(photo: makeImage(width: 3200, height: 2000), at: wed)

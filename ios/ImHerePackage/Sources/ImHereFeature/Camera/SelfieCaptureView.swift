@@ -17,7 +17,17 @@ struct SelfieCaptureView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @AccessibilityFocusState private var reviewFocused: Bool
 
-    @State private var camera = SelfieCameraSession(preview: SelfieCameraPreviewSource())
+    @State private var camera = SelfieCameraSession(preview: .init(mode: .front), mode: .front)
+    @State private var modes = SelfieCameraSession.availableModes()
+    @State private var mode: CameraCaptureMode = .front
+    @State private var dualPrimary: CameraFacing = .front
+    @AppStorage("cameraPiPCorner") private var preferredPiPCorner: PiPCorner = .topLeading
+    @State private var pipCorner: PiPCorner = .topLeading
+    @State private var draggingPiP = false
+    @State private var cameraNotice: String?
+    @State private var noticeRevision = 0
+    @State private var modeChanges = 0
+    @State private var primarySwaps = 0
     @State private var flow = SelfieCaptureState()
     @State private var review: SelfieReview?
     @State private var sessionReady = false
@@ -43,11 +53,20 @@ struct SelfieCaptureView: View {
     private var wantsSession: Bool {
         !closing && !flow.isReview && scenePhase != .background && flow.phase != .unavailable(.sessionFailed)
     }
-    private var canCapture: Bool { sessionReady && !interrupted && !closing && scenePhase == .active }
+    private var canCapture: Bool { sessionReady && !interrupted && !closing && !draggingPiP && scenePhase == .active }
+    private var primary: CameraFacing { mode == .dual ? dualPrimary : videoFacing }
+    private var videoFacing: CameraFacing { mode == .back ? .back : .front }
+    private var viewfinderFacing: CameraFacing { isRecording ? videoFacing : primary }
+    private var showsPiP: Bool { mode == .dual && !isRecording }
+    private var nextMode: CameraCaptureMode {
+        guard let index = modes.firstIndex(of: mode) else { return modes.first ?? .front }
+        return modes[(index + 1) % modes.count]
+    }
     private var isRecording: Bool { flow.recording != nil }
     private var isBusy: Bool { operation != nil || isRecording }
     #if targetEnvironment(simulator)
     @State private var simulatorImage: UIImage?
+    @State private var simulatorScene: UIImage?
     #endif
 
     var body: some View {
@@ -72,6 +91,13 @@ struct SelfieCaptureView: View {
         .interactiveDismissDisabled()
         .accessibilityAction(.escape) { if !exporting && !isRecording { close() } }
         .task(id: SessionDemand(runs: wantsSession, revision: sessionRevision)) { await updateSession() }
+        .task(id: noticeRevision) {
+            guard cameraNotice != nil else { return }
+            do {
+                try await Task.sleep(for: .seconds(1.2))
+                withAnimation(.easeOut(duration: 0.15)) { cameraNotice = nil }
+            } catch {}
+        }
         .task(id: flow.recording?.startedAt) { await finishSimulatedRecordingAtLimit() }
         .task(id: focusPoint) {
             guard focusPoint != nil else { return }
@@ -89,17 +115,18 @@ struct SelfieCaptureView: View {
                 sessionRevision += 1
             }
         }
-        .onReceive(sessionNotifications(AVCaptureSession.wasInterruptedNotification)) { _ in
-            guard wantsSession else { return }
+        .onReceive(sessionNotifications(AVCaptureSession.wasInterruptedNotification)) { notification in
+            guard wantsSession, isCurrentSession(notification) else { return }
             interrupted = true
             abandonCapture()
         }
-        .onReceive(sessionNotifications(AVCaptureSession.interruptionEndedNotification)) { _ in
+        .onReceive(sessionNotifications(AVCaptureSession.interruptionEndedNotification)) { notification in
+            guard isCurrentSession(notification) else { return }
             interrupted = false
             if wantsSession { sessionRevision += 1 }
         }
         .onReceive(sessionNotifications(AVCaptureSession.runtimeErrorNotification)) { notification in
-            handleRuntimeError(notification)
+            if isCurrentSession(notification) { handleRuntimeError(notification) }
         }
         .onDisappear(perform: shutDown)
         .sensoryFeedback(.impact(weight: .medium), trigger: shotCount)
@@ -107,6 +134,8 @@ struct SelfieCaptureView: View {
         .sensoryFeedback(.impact(weight: .medium), trigger: finishedCount)
         .sensoryFeedback(.impact(weight: .medium), trigger: acceptedCount)
         .sensoryFeedback(.selection, trigger: retakeCount)
+        .sensoryFeedback(.selection, trigger: modeChanges)
+        .sensoryFeedback(.impact(flexibility: .soft), trigger: primarySwaps)
     }
 
     private struct SessionDemand: Equatable {
@@ -117,6 +146,11 @@ struct SelfieCaptureView: View {
     private func sessionNotifications(_ name: Notification.Name) -> some Publisher<Notification, Never> {
         NotificationCenter.default.publisher(for: name, object: camera.preview.notificationSource)
             .receive(on: RunLoop.main)
+    }
+
+    private func isCurrentSession(_ notification: Notification) -> Bool {
+        guard let source = notification.object as? AVCaptureSession else { return false }
+        return source === camera.preview.notificationSource && camera.mode == mode
     }
 
     private var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: Metrics.cardCorner) }
@@ -160,9 +194,64 @@ struct SelfieCaptureView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+            if modes.count > 1, flow.phase == .idle || isRecording {
+                modeButton
+            } else {
+                Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, 20)
+    }
+
+    private var modeButton: some View {
+        Button(action: switchMode) {
+            Image(systemName: mode.symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
+                .foregroundStyle(sky.ink)
+                .frame(width: 44, height: 44)
+                .glassPill(interactive: true)
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .disabled(isBusy || draggingPiP || exporting || !sessionReady)
+        .opacity(isBusy || draggingPiP || exporting || !sessionReady ? 0.35 : 1)
+        .accessibilityLabel("Chế độ camera: \(mode.shortLabel)")
+        .accessibilityHint("Chạm để đổi sang \(nextMode == .dual ? "chế độ cả hai" : nextMode.label.lowercased())")
+        .accessibilityInputLabels(["Đổi camera", "Chế độ camera"])
+        .accessibilityIdentifier("selfie.cameraMode")
+    }
+
+    private func switchMode() {
+        guard !isBusy, !draggingPiP, sessionReady else { return }
+        let selected = nextMode
+        focusPoint = nil
+        error = nil
+        if selected == .dual { pipCorner = preferredPiPCorner }
+        withAnimation(.easeInOut(duration: reduceMotion ? 0.15 : 0.22)) {
+            #if !targetEnvironment(simulator)
+            sessionReady = false
+            #endif
+            mode = selected
+            dualPrimary = .front
+        }
+        sessionRevision += 1
+        modeChanges += 1
+        showCameraNotice(selected.label)
+        AccessibilityNotification.Announcement("Đã chuyển sang \(selected.label.lowercased())").post()
+    }
+
+    private func swapPrimary() {
+        guard canCapture, !isBusy, mode == .dual else { return }
+        focusPoint = nil
+        withAnimation(.easeInOut(duration: reduceMotion ? 0.18 : 0.22)) { dualPrimary = dualPrimary.other }
+        primarySwaps += 1
+        showCameraNotice("Ảnh chính: \(dualPrimary.label)")
+        AccessibilityNotification.Announcement("Đã đặt \(dualPrimary.label.lowercased()) làm ảnh chính").post()
+    }
+
+    private func showCameraNotice(_ text: String) {
+        withAnimation(.easeInOut(duration: 0.15)) { cameraNotice = text }
+        noticeRevision += 1
     }
 
     private func pill(_ title: String, dotOpacity: Double = 1) -> some View {
@@ -206,39 +295,17 @@ struct SelfieCaptureView: View {
 
     private var viewfinder: some View {
         ZStack {
-            if sky.isDark {
-                sky.viewfinderGlass
-            } else {
-                RadialGradient(colors: [sky.viewfinderTop, sky.viewfinderBottom],
-                               center: .center, startRadius: 0, endRadius: 300)
-            }
-
-            #if targetEnvironment(simulator)
-            if let simulatorImage {
-                Color.clear
-                    .overlay { Image(uiImage: simulatorImage).resizable().scaledToFill() }
-                    .clipped()
-            }
-            #else
-            SelfieCameraPreview(source: camera.preview) { point, devicePoint in
-                guard canCapture && !isBusy else { return }
-                focusPoint = point
-                Task { await camera.focus(at: devicePoint) }
-            }
-            .opacity(sessionReady ? 1 : 0)
-            #endif
-
-            Viewfinder()
-                .stroke(Sky.viewfinderInk.opacity(isRecording ? 0.15 : 0.35), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                .padding(20)
-                .allowsHitTesting(false)
-
-            if let focusPoint {
-                Circle()
-                    .strokeBorder(Sky.onPhoto.opacity(0.85), lineWidth: 1.5)
-                    .frame(width: 56, height: 56)
-                    .position(focusPoint)
-                    .allowsHitTesting(false)
+            mainViewfinder
+            if showsPiP {
+                CameraPiP(facing: primary.other, corner: $pipCorner, isDragging: $draggingPiP,
+                          isEnabled: sessionReady && !isBusy && !interrupted, swap: swapPrimary) {
+                    cameraImage(primary.other, interactive: false)
+                        .allowsHitTesting(false)
+                }
+                .opacity(sessionReady ? 1 : 0)
+                .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.22), value: sessionReady)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.88)))
+                .zIndex(1)
             }
 
             cardShape.strokeBorder(
@@ -246,15 +313,26 @@ struct SelfieCaptureView: View {
                 lineWidth: isRecording ? 2.5 : 1
             )
             .allowsHitTesting(false)
+            .accessibilityHidden(true)
 
-            Sky.onPhoto.opacity(flash).allowsHitTesting(false)
+            Sky.onPhoto.opacity(flash).allowsHitTesting(false).accessibilityHidden(true).zIndex(2)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(isRecording ? "Khung ngắm camera trước, đang ghi hình" : "Khung ngắm camera trước")
-        .accessibilityHint("Chạm để lấy nét")
-        .accessibilityAction(named: "Lấy nét giữa khung") {
-            guard canCapture && !isBusy else { return }
-            Task { await camera.focus(at: CGPoint(x: 0.5, y: 0.5)) }
+        .overlay(alignment: .top) {
+            if let cameraNotice, !isRecording, !draggingPiP {
+                Text(cameraNotice)
+                    .font(.system(.caption, design: .rounded, weight: .semibold))
+                    .foregroundStyle(Sky.onPhoto)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Sky.photoScrim.opacity(0.72), in: .capsule)
+                    .padding(.top, 14)
+                    .padding(.horizontal, showsPiP ? 24 : 14)
+                    .frame(maxWidth: .infinity, alignment: showsPiP && !pipCorner.isBottom
+                           ? (pipCorner.isTrailing ? .leading : .trailing) : .center)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         .overlay {
             if interrupted {
@@ -267,6 +345,82 @@ struct SelfieCaptureView: View {
                     .padding(16)
             }
         }
+    }
+
+    private var mainViewfinder: some View {
+        let facing = viewfinderFacing
+        let animatesBlur = !reduceMotion && modeChanges > 0
+        return ZStack {
+            if sky.isDark {
+                sky.viewfinderGlass
+            } else {
+                RadialGradient(colors: [sky.viewfinderTop, sky.viewfinderBottom],
+                               center: .center, startRadius: 0, endRadius: 300)
+            }
+
+            cameraImage(facing, interactive: true)
+                .keyframeAnimator(initialValue: CGFloat(0), trigger: modeChanges * 2 + (sessionReady ? 1 : 0)) { view, blur in
+                    view.blur(radius: animatesBlur ? blur : 0)
+                } keyframes: { _ in
+                    MoveKeyframe(2.5)
+                    CubicKeyframe(0, duration: 0.22)
+                }
+                .opacity(sessionReady ? 1 : 0)
+                .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.22), value: sessionReady)
+
+            Viewfinder(hiddenCorner: showsPiP && !draggingPiP ? pipCorner : nil)
+                .stroke(Sky.viewfinderInk.opacity(isRecording ? 0.15 : 0.35),
+                        style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .padding(20)
+                .allowsHitTesting(false)
+
+            if let focusPoint {
+                Circle()
+                    .strokeBorder(Sky.onPhoto.opacity(0.85), lineWidth: 1.5)
+                    .frame(width: 56, height: 56)
+                    .position(focusPoint)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(viewfinderAccessibilityLabel)
+        .accessibilityHint("Chạm để lấy nét")
+        .accessibilityAction(named: "Lấy nét giữa khung") {
+            guard canCapture && !isBusy else { return }
+            Task { await camera.focus(at: CGPoint(x: 0.5, y: 0.5), facing: facing) }
+        }
+    }
+
+    private var viewfinderAccessibilityLabel: String {
+        let facing = viewfinderFacing.label.lowercased()
+        let label = mode == .dual ? "Khung ngắm cả hai camera, ảnh chính là \(facing)" : "Khung ngắm \(facing)"
+        return isRecording ? label + ", đang ghi hình" : label
+    }
+
+    @ViewBuilder
+    private func cameraImage(_ facing: CameraFacing, interactive: Bool) -> some View {
+        #if targetEnvironment(simulator)
+        if let image = facing == .front ? simulatorImage : simulatorScene {
+            Color.clear
+                .overlay {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .id(facing)
+                        .transition(.opacity)
+                }
+                .clipped()
+        }
+        #else
+        SelfieCameraPreview(
+            source: camera.preview, facing: facing, fadeDuration: reduceMotion ? 0.18 : 0.22,
+            onFocus: interactive ? { point, devicePoint in
+                guard canCapture && !isBusy else { return }
+                focusPoint = point
+                Task { await camera.focus(at: devicePoint, facing: facing) }
+            } : nil
+        )
+        #endif
     }
 
     private var controls: some View {
@@ -297,7 +451,7 @@ struct SelfieCaptureView: View {
     private var shutterDock: some View {
         VStack(spacing: 14) {
             Text(flow.recording.map { $0.handsFree ? "Chạm nút dừng để kết thúc sớm" : "Thả tay để dừng" }
-                 ?? "Chạm chụp · Giữ quay \(secondsLimit) giây")
+                 ?? shutterInstruction)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(sky.inkSecondary)
                 .multilineTextAlignment(.center)
@@ -316,6 +470,7 @@ struct SelfieCaptureView: View {
                     isEnabled: canCapture,
                     isRecording: isRecording,
                     secondsLimit: secondsLimit,
+                    isDual: mode == .dual,
                     onTap: shutterTap,
                     onHold: { beginRecording(handsFree: false) },
                     onRelease: { if flow.recording?.handsFree == false { endRecording() } },
@@ -325,6 +480,13 @@ struct SelfieCaptureView: View {
             .frame(width: 88, height: 88)
             .opacity(canCapture ? 1 : 0.45)
         }
+    }
+
+    private var shutterInstruction: String {
+        if draggingPiP { return "Thả tay để hít vào góc gần nhất" }
+        return mode == .dual
+            ? "Chạm chụp cả hai · Giữ quay cam trước"
+            : "Chạm chụp · Giữ quay \(secondsLimit) giây"
     }
 
     private func reviewActions(_ review: SelfieReview) -> some View {
@@ -394,6 +556,18 @@ extension SelfieCaptureView {
             CameraDiagnostics.log("Restarting session after mediaServicesWereReset", level: .info)
             sessionRevision += 1
         } else {
+            handleSessionFailure()
+        }
+    }
+
+    private func handleSessionFailure() {
+        if mode == .dual, let fallback = modes.first {
+            modes.removeAll { $0 == .dual }
+            mode = fallback
+            sessionRevision += 1
+            showCameraNotice("Cả hai camera chưa sẵn sàng")
+            AccessibilityNotification.Announcement("Cả hai camera chưa sẵn sàng").post()
+        } else {
             flow.makeUnavailable(.sessionFailed)
         }
     }
@@ -408,6 +582,7 @@ extension SelfieCaptureView {
         #if targetEnvironment(simulator)
         if simulatorImage == nil {
             simulatorImage = SimulatorSelfie.make(isCheckOut: context.isCheckOut)
+            simulatorScene = SimulatorSelfie.makeRearScene()
         }
         sessionReady = true
         #else
@@ -417,7 +592,7 @@ extension SelfieCaptureView {
             flow.makeUnavailable(.restricted)
             return
         }
-        guard SelfieCameraSession.hasFrontCamera() else {
+        guard let defaultMode = modes.first else {
             flow.makeUnavailable(.missingCamera)
             return
         }
@@ -429,13 +604,19 @@ extension SelfieCaptureView {
         switch authorization {
         case .authorized:
             do {
+                if !modes.contains(mode) { mode = defaultMode }
+                if camera.mode != mode {
+                    await camera.stop()
+                    guard !Task.isCancelled, wantsSession, revision == sessionRevision else { return }
+                    camera = SelfieCameraSession(preview: .init(mode: mode), mode: mode)
+                }
                 let isRunning = try await camera.start()
                 guard !Task.isCancelled, wantsSession, revision == sessionRevision else { return }
                 if !isBusy { flow.reset() }
                 if isRunning, flow.finishSessionRecovery() {
                     CameraDiagnostics.log("Session restarted after mediaServicesWereReset", level: .info)
                 }
-                sessionReady = isRunning
+                withAnimation(.easeInOut(duration: reduceMotion ? 0.15 : 0.22)) { sessionReady = isRunning }
             } catch is CancellationError {
                 return
             } catch {
@@ -447,7 +628,7 @@ extension SelfieCaptureView {
                     try? await Task.sleep(for: .seconds(1))
                     guard !Task.isCancelled, wantsSession, revision == sessionRevision else { return }
                 }
-                flow.makeUnavailable(.sessionFailed)
+                handleSessionFailure()
             }
         case .denied, .notDetermined:
             flow.deny()
@@ -533,15 +714,24 @@ extension SelfieCaptureView {
         try await Task.sleep(for: .milliseconds(24))
         withAnimation(.easeOut(duration: reduceMotion ? 0.15 : 0.18)) { flash = 0 }
 
-        let image: UIImage
+        let photo: CapturedPhoto
         #if targetEnvironment(simulator)
-        image = SelfieFraming.cropPhoto(SimulatorSelfie.make(at: stamp.time, isCheckOut: stamp.isCheckOut))
+        func image(_ facing: CameraFacing) -> UIImage {
+            let source = facing == .front
+                ? SimulatorSelfie.make(at: stamp.time, isCheckOut: stamp.isCheckOut)
+                : simulatorScene ?? SimulatorSelfie.makeRearScene()
+            return SelfieFraming.cropPhoto(source)
+        }
+        photo = CapturedPhoto(
+            image: image(primary), secondary: mode == .dual ? image(primary.other) : nil,
+            primaryCamera: primary, corner: pipCorner
+        )
         try await Task.sleep(for: .milliseconds(180))
         #else
-        image = try await camera.takePhoto()
+        photo = try await camera.takePhoto(primary: primary, corner: pipCorner)
         #endif
         try Task.checkCancellation()
-        showReview(SelfieReview(stamp: stamp, image: image))
+        showReview(SelfieReview(stamp: stamp, photo: photo))
     }
 
     #if !targetEnvironment(simulator)
@@ -584,7 +774,8 @@ extension SelfieCaptureView {
         try await SimulatorVideo.makeClip(
             to: url,
             durationSeconds: duration / .seconds(1),
-            palette: stamp.isCheckOut ? SimulatorVideo.eveningIndigo : SimulatorVideo.warmMorning
+            palette: stamp.isCheckOut ? SimulatorVideo.eveningIndigo : SimulatorVideo.warmMorning,
+            stillImage: videoFacing == .back ? simulatorScene?.cgImage : nil
         )
         try await showMovie(url, duration: SelfieReview.movieDuration(url), stamp: stamp)
         #else
@@ -597,7 +788,8 @@ extension SelfieCaptureView {
         let image = try await VideoProcessor.generateThumbnail(from: url)
         try Task.checkCancellation()
         finishedCount += 1
-        showReview(SelfieReview(stamp: stamp, image: image, video: .init(url: url, duration: duration)))
+        let poster = CapturedPhoto(image: SelfieFraming.cropPhoto(image), primaryCamera: videoFacing)
+        showReview(SelfieReview(stamp: stamp, photo: poster, video: .init(url: url, duration: duration)))
         AccessibilityNotification.Announcement("Đã quay xong, xem lại video").post()
     }
 
@@ -615,7 +807,8 @@ extension SelfieCaptureView {
         acceptedCount += 1
         guard let video = item.video else {
             closing = true
-            onConfirm(ConfirmedSelfie(media: .photo(item.image), stamp: item.stamp, preparedVideo: nil))
+            if item.photo.secondary != nil { preferredPiPCorner = item.photo.corner }
+            onConfirm(ConfirmedSelfie(media: .photo(item.photo), stamp: item.stamp, preparedVideo: nil))
             return
         }
 
@@ -635,7 +828,10 @@ extension SelfieCaptureView {
                     return
                 }
                 closing = true
-                onConfirm(ConfirmedSelfie(media: .video(prepared.tempURL), stamp: item.stamp, preparedVideo: prepared))
+                onConfirm(ConfirmedSelfie(
+                    media: .video(prepared.tempURL), stamp: item.stamp,
+                    preparedVideo: prepared, videoCamera: item.photo.primaryCamera
+                ))
             } catch {
                 guard !Task.isCancelled, !closing else { return }
                 CameraDiagnostics.log("Export captured video", error: error)
@@ -667,6 +863,7 @@ extension SelfieCaptureView {
 
     private func abandonCapture() {
         operation?.cancel()
+        draggingPiP = false
         if isRecording { flow.reset() }
         Task { await camera.stopMovie() }
     }
@@ -684,5 +881,31 @@ extension SelfieCaptureView {
         operation?.cancel()
         if !exporting { clearReview() }
         Task { await camera.stop() }
+    }
+}
+
+private extension CameraCaptureMode {
+    var shortLabel: String {
+        switch self {
+        case .front: "Trước"
+        case .back: "Sau"
+        case .dual: "Cả hai"
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .front: CameraFacing.front.label
+        case .back: CameraFacing.back.label
+        case .dual: shortLabel
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .front: "person.fill.viewfinder"
+        case .back: "camera.viewfinder"
+        case .dual: "inset.filled.topleft.rectangle.portrait"
+        }
     }
 }

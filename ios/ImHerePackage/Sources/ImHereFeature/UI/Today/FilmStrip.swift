@@ -162,24 +162,26 @@ struct FilmStrip: View {
     }
 
     private var todayAccessibilityLabel: String {
-        let videoSuffix = store.hasVideo(for: todayKey) ? ", video" : ""
+        let kind = checkOutPhotoOnTop ? .checkOut : todayCheckIn?.coverKind ?? .checkIn
+        let mediaSuffix = (store.hasVideo(for: todayKey) ? ", video" : "")
+            + (todayCheckIn?.cameraAccessibilitySuffix(for: kind) ?? "")
         switch todayState.kind {
         case .checkedOut:
             if let checkIn = todayCheckIn, let checkOut = checkIn.checkOut {
                 let outClock = DayText.clock(checkOut.time, calendar: store.calendar)
                 guard let arrival = checkIn.arrivalTime else {
-                    return "Hôm nay, \(HalfDayStatus.missingIn.label), ra \(outClock)\(videoSuffix)"
+                    return "Hôm nay, \(HalfDayStatus.missingIn.label), ra \(outClock)\(mediaSuffix)"
                 }
                 let inClock = DayText.clock(arrival, calendar: store.calendar)
                 let photoSuffix = checkOut.photoFile != nil ? ", 2 ảnh" : ""
-                return "Hôm nay, vào \(inClock), ra \(outClock)\(photoSuffix)\(videoSuffix)"
+                return "Hôm nay, vào \(inClock), ra \(outClock)\(photoSuffix)\(mediaSuffix)"
             }
-            return "Hôm nay, đã ra về\(videoSuffix)"
+            return "Hôm nay, đã ra về\(mediaSuffix)"
         case .checkedIn:
             if let arrival = todayCheckIn?.arrivalTime {
-                return "Hôm nay, đã có mặt lúc \(DayText.clock(arrival, calendar: store.calendar))\(videoSuffix)"
+                return "Hôm nay, đã có mặt lúc \(DayText.clock(arrival, calendar: store.calendar))\(mediaSuffix)"
             }
-            return "Hôm nay, đã có mặt\(videoSuffix)"
+            return "Hôm nay, đã có mặt\(mediaSuffix)"
         case .notWorkDay:
             return "Hôm nay được nghỉ, giữ để có mặt tăng ca"
         default:

@@ -1915,5 +1915,52 @@
         ]
       }
     }
+  ],
+  "cameraBadgeCases": [
+    {
+      "id": "back-only-both-milestones",
+      "checkIn": {
+        "time": "2026-12-09T01:12:00Z", "photoFile": "2026-12-09.jpg", "cameraMode": "back", "primaryCamera": "back",
+        "checkOut": {"time": "2026-12-09T10:45:00Z", "photoFile": "2026-12-09-out.jpg", "cameraMode": "back", "primaryCamera": "back"}
+      },
+      "showsBackCameraBadge": true
+    },
+    {
+      "id": "back-only-with-time-only-checkout",
+      "checkIn": {
+        "time": "2026-12-09T01:12:00Z", "photoFile": "2026-12-09.jpg", "cameraMode": "back", "primaryCamera": "back",
+        "checkOut": {"time": "2026-12-09T10:45:00Z"}
+      },
+      "showsBackCameraBadge": true
+    },
+    {
+      "id": "back-only-checkout-video-without-arrival",
+      "checkIn": {
+        "checkOut": {"time": "2026-12-09T10:45:00Z", "videoFile": "2026-12-09-out.mp4", "cameraMode": "back", "primaryCamera": "back"}
+      },
+      "showsBackCameraBadge": true
+    },
+    {
+      "id": "rear-primary-dual-includes-a-face",
+      "checkIn": {
+        "time": "2026-12-09T01:12:00Z", "photoFile": "2026-12-09.jpg", "cameraMode": "dual", "primaryCamera": "back",
+        "secondaryPhotoFile": "2026-12-09-pip.jpg", "pipCorner": "bottomTrailing",
+        "checkOut": {"time": "2026-12-09T10:45:00Z", "photoFile": "2026-12-09-out.jpg", "cameraMode": "back", "primaryCamera": "back"}
+      },
+      "showsBackCameraBadge": false
+    },
+    {
+      "id": "back-arrival-and-legacy-front-checkout",
+      "checkIn": {
+        "time": "2026-12-09T01:12:00Z", "photoFile": "2026-12-09.jpg", "cameraMode": "back", "primaryCamera": "back",
+        "checkOut": {"time": "2026-12-09T10:45:00Z", "photoFile": "2026-12-09-out.jpg"}
+      },
+      "showsBackCameraBadge": false
+    },
+    {
+      "id": "time-only-day-has-no-camera",
+      "checkIn": {"checkOut": {"time": "2026-12-09T10:45:00Z"}},
+      "showsBackCameraBadge": false
+    }
   ]
 }

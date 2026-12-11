@@ -1,6 +1,9 @@
 package io.github.duong6003.imhere
 
 import io.github.duong6003.imhere.core.AttendanceData
+import io.github.duong6003.imhere.core.CameraCaptureMode
+import io.github.duong6003.imhere.core.CameraFacing
+import io.github.duong6003.imhere.core.PiPCorner
 import io.github.duong6003.imhere.core.CheckIn
 import io.github.duong6003.imhere.core.CheckOut
 import io.github.duong6003.imhere.core.PhotoKind
@@ -71,6 +74,9 @@ class ReminderAndWidgetTest {
         assertEquals("Kịp trước nửa đêm", home(settings, "18:00").detail)
         assertEquals(HomeWidgetContent.Destination.Today, home(checkedIn, "17:59").destination)
         assertEquals(HomeWidgetContent.Destination.CheckOut, home(checkedIn, "18:00").destination)
+        val dual = arrival.copy(secondaryPhotoFile = "$day-pip.jpg", cameraMode = CameraCaptureMode.dual,
+            primaryCamera = CameraFacing.back, pipCorner = PiPCorner.bottomLeading)
+        assertEquals(home(checkedIn, "18:00"), home(checkedIn.copy(checkins = mapOf(day to dual)), "18:00"))
         assertEquals("9:02 → 18:04", home(checkedOut, "18:04").detail)
         assertEquals(CompanionMood.Sleeping, home(checkedOut, "20:00", Sky.Night).mood)
         assertTrue(home(settings.copy(offDays = setOf(day)), "10:00").isRestDay)

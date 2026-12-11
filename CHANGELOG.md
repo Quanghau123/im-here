@@ -6,6 +6,10 @@ All notable changes to imin are documented here. This project follows [Keep a Ch
 
 ### Added
 
+- iOS front, rear, and supported dual-camera capture, with movable PiP, separate photos for both cameras, and one composite JPEG when sharing a dual capture.
+- Show dual-camera photos and rear-only days in Today, the film strip, History, and day details. Include secondary photos in v1 backups, compact storage, and automatic cleanup.
+
+- Android front, rear, and dual-camera photos, with CameraX concurrent capture or a sequential fallback, movable PiP, rear-only badges, composite sharing, and iOS-compatible dual-camera backups.
 - Android check-in and check-out reminders with repeat alarms, permission controls, and rescheduling after reboot or clock changes.
 - Android backup and restore with iOS-compatible `.iminbackup` files for attendance, photos, video clips and their cover photos, and settings.
 - Android Today home-screen widget with streaks, attendance status, and shortcuts to Today or the camera.

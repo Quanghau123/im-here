@@ -174,86 +174,55 @@ struct DayCell: View {
     }
 
     private func photoCell(checkIn: CheckIn) -> some View {
-        let showsVideoBadge = hasVideo
-        return Color.clear
+        Color.clear
             .aspectRatio(3 / 4, contentMode: .fit)
             .overlay {
                 if checkIn.halfDayStatus == nil {
-                    // Thẻ xếp chồng gọn trong ô: ảnh vào co 3pt mỗi cạnh, tấm ra scale 0.9, xoay 6°, offset (2,-2).
                     ZStack {
-                        Color.clear
-                            .overlay {
-                                SelfieImage(dayKey: day.key, kind: .checkOut, checkIn: checkIn, size: .cell) {
-                                    MissingPhoto()
-                                }
-                            }
-                            .clipped()
+                        cellImage(checkIn: checkIn, kind: .checkOut)
                             .clipShape(.rect(cornerRadius: Metrics.cellCorner - 2))
                             .scaleEffect(Metrics.stackCellBackScale)
                             .rotationEffect(.degrees(reduceMotion ? 0 : Metrics.stackCellBackRotation))
                             .offset(Metrics.stackCellBackOffset)
                             .shadow(color: Sky.shadow.opacity(0.22), radius: 2, y: 1)
 
-                        Color.clear
-                            .overlay {
-                                SelfieImage(dayKey: day.key, kind: .checkIn, checkIn: checkIn, size: .cell) {
-                                    MissingPhoto()
-                                }
-                            }
-                            .clipped()
-                            .overlay(
-                                LinearGradient(
-                                    colors: [Sky.photoScrim.opacity(0.55), .clear],
-                                    startPoint: .top,
-                                    endPoint: .center
-                                )
-                            )
-                            .overlay(alignment: .topLeading) {
-                                number(inset: 4)
-                            }
-                            .overlay(alignment: .bottomTrailing) {
-                                if showsVideoBadge {
-                                    VideoBadge(style: .cell)
-                                        .padding(4)
-                                }
-                            }
+                        numberedPhoto(checkIn: checkIn, inset: 4)
                             .clipShape(.rect(cornerRadius: Metrics.cellCorner - 2))
                             .shadow(color: Sky.shadow.opacity(0.24), radius: 2, y: 1)
                             .padding(Metrics.stackCellInset)
                     }
                     .compositingGroup()
                 } else {
-                    Color.clear
-                        .overlay {
-                            let kind: PhotoKind = checkIn.halfDayStatus == .missingIn ? .checkOut : .checkIn
-                            SelfieImage(dayKey: day.key, kind: kind, checkIn: checkIn, size: .cell) {
-                                MissingPhoto()
-                            }
-                        }
-                        .clipped()
-                        .overlay(
-                            LinearGradient(
-                                colors: [Sky.photoScrim.opacity(0.55), .clear],
-                                startPoint: .top,
-                                endPoint: .center
-                            )
-                        )
-                        .overlay(alignment: .topLeading) {
-                            number(inset: 5)
-                        }
-                        .overlay(alignment: .bottomTrailing) {
-                            if showsVideoBadge {
-                                VideoBadge(style: .cell)
-                                    .padding(4)
-                            }
-                        }
-                        .overlay(alignment: .bottomLeading) {
-                            if let status = checkIn.halfDayStatus, day.key < todayKey || status == .missingIn {
-                                HalfDayBadge(status: status, style: .cell)
-                                    .padding(4)
-                            }
-                        }
+                    numberedPhoto(checkIn: checkIn, inset: 5)
                         .clipShape(.rect(cornerRadius: Metrics.cellCorner))
+                }
+            }
+    }
+
+    private func cellImage(checkIn: CheckIn, kind: PhotoKind) -> some View {
+        Color.clear
+            .overlay {
+                SelfieImage(dayKey: day.key, kind: kind, checkIn: checkIn, size: .cell) { MissingPhoto() }
+            }
+            .clipped()
+    }
+
+    private func numberedPhoto(checkIn: CheckIn, inset: CGFloat) -> some View {
+        cellImage(checkIn: checkIn, kind: checkIn.coverKind)
+            .overlay {
+                LinearGradient(colors: [Sky.photoScrim.opacity(0.55), .clear], startPoint: .top, endPoint: .center)
+            }
+            .savedPhotoPiP(store: store, dayKey: day.key, kind: checkIn.coverKind, checkIn: checkIn, style: .cell)
+            .overlay(alignment: .topLeading) { number(inset: inset) }
+            .overlay(alignment: .topTrailing) {
+                if checkIn.isBackCameraOnly { BackCameraBadge(small: true).padding(4) }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if hasVideo { VideoBadge(style: .cell).padding(4) }
+            }
+            .overlay(alignment: .bottomLeading) {
+                if let status = checkIn.halfDayStatus, day.key < todayKey || status == .missingIn {
+                    HalfDayBadge(status: status, style: .cell).padding(4)
                 }
             }
     }
@@ -309,7 +278,7 @@ struct DayCell: View {
         case let .photo(checkIn):
             let details = checkIn.photoAccessibilityDetails(calendar: store.calendar, dayKey: day.key, todayKey: todayKey)
             let videoSuffix = hasVideo ? ", video" : ""
-            return "\(dayName), \(details)\(videoSuffix)"
+            return "\(dayName), \(details)\(videoSuffix)\(checkIn.cameraAccessibilitySuffix(for: checkIn.coverKind))"
         case .off:
             return "\(dayName), nghỉ"
         case .missed:

@@ -1,6 +1,7 @@
 package io.github.duong6003.imhere
 
 import android.Manifest
+import android.graphics.Bitmap
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -11,6 +12,7 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.ImageCapture
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoRecordEvent
@@ -55,6 +57,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -62,12 +66,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -78,6 +85,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -87,6 +95,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import io.github.duong6003.imhere.core.CameraCaptureMode
+import io.github.duong6003.imhere.core.CameraFacing
+import io.github.duong6003.imhere.core.PiPCorner
 import io.github.duong6003.imhere.core.DayText
 import io.github.duong6003.imhere.core.PhotoKind
 import io.github.duong6003.imhere.ui.GlassAction
@@ -102,7 +113,14 @@ import java.time.Instant
 import java.io.File
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 internal fun SelfieScreen(
@@ -113,6 +131,7 @@ internal fun SelfieScreen(
 ) {
     val context = LocalContext.current
     val sky = LocalSky.current
+    val scope = rememberCoroutineScope()
     val owner = LocalLifecycleOwner.current
     val reduced = LocalReduceMotion.current
     val haptic = LocalHapticFeedback.current
@@ -132,6 +151,31 @@ internal fun SelfieScreen(
     val onClose = attendance::cancelCapture
     val permission = Manifest.permission.CAMERA
     val frontCamera = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_FRONT) }
+    val backCamera = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA) }
+    val hasCamera = frontCamera || backCamera
+    val bothCameras = frontCamera && backCamera
+    val initialFacing = if (frontCamera) CameraFacing.front else CameraFacing.back
+    var mode by rememberSaveable { mutableStateOf(if (frontCamera) CameraCaptureMode.front else CameraCaptureMode.back) }
+    var primary by rememberSaveable { mutableStateOf(initialFacing) }
+    var corner by rememberSaveable { mutableStateOf(attendance.preferredPiPCorner) }
+    var forcedFacing by remember { mutableStateOf<CameraFacing?>(null) }
+    var videoOnly by remember { mutableStateOf(false) }
+    var parallelAvailable by remember { mutableStateOf(true) }
+    var dragging by remember { mutableStateOf(false) }
+    var previewSnapshot by remember { mutableStateOf<(() -> Bitmap?)?>(null) }
+    var outgoingPreview by remember { mutableStateOf<ImageBitmap?>(null) }
+    var swapCount by remember { mutableIntStateOf(0) }
+    val previewFade = remember { Animatable(0f) }
+    val dual = mode == CameraCaptureMode.dual
+    val main = forcedFacing ?: primary
+    val concurrent = dual && parallelAvailable && forcedFacing == null
+    var announcement by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(announcement) {
+        if (announcement != null) {
+            delay(1_200)
+            announcement = null
+        }
+    }
     fun hasPermission() = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
     fun cameraDisabled(): Boolean = try {
         context.getSystemService(DevicePolicyManager::class.java)?.getCameraDisabled(null) == true
@@ -159,18 +203,24 @@ internal fun SelfieScreen(
     }
     var lastPhoto by remember { mutableStateOf<File?>(null) }
     var lastVideo by remember { mutableStateOf<SelfieVideo?>(null) }
+    var lastSecondary by remember { mutableStateOf<File?>(null) }
+    var lastLayout by remember { mutableStateOf(CaptureLayout()) }
     val currentPhoto = attendance.review
     val receivedPhoto = active && currentPhoto != null && lastPhoto != currentPhoto
     val photo = if (active) currentPhoto else lastPhoto
     val video = if (active && photo != null) attendance.reviewVideo else lastVideo
+    val secondary = if (active && photo != null) attendance.reviewSecondary(target) else lastSecondary
+    val layout = if (active && photo != null) attendance.reviewLayout else lastLayout
     SideEffect {
         if (currentPhoto != null) {
             lastPhoto = currentPhoto
             lastVideo = attendance.reviewVideo
+            lastSecondary = attendance.reviewSecondary(target)
+            lastLayout = attendance.reviewLayout
         }
     }
-    LaunchedEffect(active, frontCamera, restricted, photo) {
-        if (active && photo == null && frontCamera && !restricted && !hasPermission() && !requested) {
+    LaunchedEffect(active, hasCamera, restricted, photo) {
+        if (active && photo == null && hasCamera && !restricted && !hasPermission() && !requested) {
             requested = true
             requesting = true
             request.launch(permission)
@@ -179,6 +229,15 @@ internal fun SelfieScreen(
 
     var status by remember { mutableStateOf(CameraStatus.loading) }
     var capture by remember { mutableStateOf<SelfieUseCases?>(null) }
+    LaunchedEffect(outgoingPreview, status, reduced) {
+        if (outgoingPreview != null) {
+            previewFade.snapTo(1f)
+            if (status == CameraStatus.ready) {
+                previewFade.animateTo(0f, tween(if (reduced) 180 else 220))
+                outgoingPreview = null
+            } else if (status != CameraStatus.loading) outgoingPreview = null
+        }
+    }
     var recording by remember(target.id) { mutableStateOf<Recording?>(null) }
     var stopping by remember(target.id) { mutableStateOf(false) }
     var discardRecording by remember(target.id) { mutableStateOf(false) }
@@ -186,44 +245,152 @@ internal fun SelfieScreen(
     var elapsedMs by remember(target.id) { mutableLongStateOf(0L) }
     val elapsedSeconds by remember(target.id) { derivedStateOf { (elapsedMs / 1_000).toInt() } }
     var handsFree by remember(target.id) { mutableStateOf(false) }
-    val recordingUi = recording != null && !stopping
-    val cameraBusy = recording != null || attendance.takingPhoto
+    var pendingRecording by remember(target.id) { mutableStateOf<Job?>(null) }
+    var frozenSelfie by remember { mutableStateOf<ImageBitmap?>(null) }
+    var frozenRearPreview by remember { mutableStateOf<ImageBitmap?>(null) }
+    val switchProgress = remember { Animatable(0f) }
+    LaunchedEffect(frozenSelfie, reduced) {
+        if (frozenSelfie != null && !reduced) {
+            switchProgress.snapTo(0f)
+            switchProgress.animateTo(1f, tween(1_000))
+        }
+    }
+    val recordingUi = (recording != null || pendingRecording != null) && !stopping
+    val cameraBusy = recording != null || pendingRecording != null || attendance.takingPhoto
     val takingPhoto = attendance.takingPhoto
     val captureError = attendance.captureError
     var retry by remember { mutableIntStateOf(0) }
     val tag = if (target.kind == PhotoKind.checkIn) "Vào" else "Ra"
     val clock = DayText.clock(originalTime ?: target.time, target.zone)
-    val noCamera = !frontCamera || status == CameraStatus.noCamera
+    val noCamera = !hasCamera || status == CameraStatus.noCamera
     val cameraRestricted = restricted || status == CameraStatus.restricted
     val denied = !allowed && requested && !requesting
     val largeText = LocalDensity.current.fontScale >= 1.4f
-    val canCapture = active && resumed && photo == null && allowed && status == CameraStatus.ready && !cameraBusy && !saving
+    val canCapture = active && resumed && photo == null && allowed && status == CameraStatus.ready && !cameraBusy && !saving && !dragging
     val captureReady by rememberUpdatedState(canCapture)
     val latestCapture by rememberUpdatedState(capture)
 
+    fun selectMode() {
+        outgoingPreview = previewSnapshot?.invoke()?.asImageBitmap()
+        mode = CameraCaptureMode.entries[(mode.ordinal + 1) % CameraCaptureMode.entries.size]
+        primary = if (mode == CameraCaptureMode.back) CameraFacing.back else CameraFacing.front
+        capture = null
+        status = CameraStatus.loading
+        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        announcement = if (mode == CameraCaptureMode.dual) "Cả hai" else primary.label
+    }
+
+    fun swapPiP() {
+        outgoingPreview = previewSnapshot?.invoke()?.asImageBitmap()
+        swapCount++
+        primary = primary.other
+        if (!parallelAvailable) {
+            capture = null
+            status = CameraStatus.loading
+        }
+        haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+        announcement = "Ảnh chính · ${primary.label}"
+    }
+
+    fun switchLens(facing: CameraFacing?) {
+        val next = facing ?: primary
+        if (next != (forcedFacing ?: primary) || concurrent) {
+            capture = null
+            status = CameraStatus.loading
+        }
+        forcedFacing = facing
+        if (facing == null) videoOnly = false
+    }
+
+    suspend fun awaitCamera(facing: CameraFacing): SelfieUseCases? = withTimeoutOrNull(4_000) {
+        snapshotFlow { capture to status }.first { (useCases, next) ->
+            useCases?.cameras?.containsKey(facing) == true || next == CameraStatus.unavailable ||
+                next == CameraStatus.restricted || next == CameraStatus.noCamera
+        }.first
+    }
+
     fun takePhoto() {
         if (!activeNow || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-        val useCase = latestCapture?.photo ?: return
         if (!hasPermission()) {
             allowed = false
             return
         }
+        val useCases = latestCapture ?: return
         val shot = attendance.beginPhoto() ?: return
+        val selected = primary
+        val selectedCorner = corner
+        val executor = ContextCompat.getMainExecutor(context)
         flashTrigger++
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        useCase.takeSelfie(ContextCompat.getMainExecutor(context), shot) { attendance.receivePhoto(shot, it) }
+        scope.launch {
+            var front: Bitmap? = null
+            var back: Bitmap? = null
+            var delivered = false
+            suspend fun snap(facing: CameraFacing, useCase: ImageCapture?): Bitmap? = withTimeoutOrNull(4_000) {
+                if (useCase == null) return@withTimeoutOrNull null
+                suspendCancellableCoroutine<Bitmap?> { result ->
+                    try {
+                        useCase.takeSelfie(executor, facing, shot) { photo ->
+                            result.resume(photo.getOrNull()) { _, bitmap, _ -> bitmap?.recycle() }
+                        }
+                    } catch (_: IllegalStateException) {
+                        result.resume(null) { _, _, _ -> }
+                    }
+                }
+            }
+            try {
+                if (!dual) {
+                    val bitmap = snap(selected, useCases.cameras[selected])
+                    attendance.receivePhoto(shot, bitmap, layout = CaptureLayout(selected))
+                } else {
+                    if (useCases.cameras.size == 2) {
+                        coroutineScope {
+                            val selfie = async { snap(CameraFacing.front, useCases.cameras[CameraFacing.front]) }
+                            back = snap(CameraFacing.back, useCases.cameras[CameraFacing.back])
+                            front = selfie.await()
+                        }
+                    } else {
+                        if (selected == CameraFacing.back) frozenRearPreview = previewSnapshot?.invoke()?.asImageBitmap()
+                        switchLens(CameraFacing.front)
+                        front = snap(CameraFacing.front, awaitCamera(CameraFacing.front)?.cameras?.get(CameraFacing.front))
+                        frozenSelfie = front?.copy(Bitmap.Config.ARGB_8888, false)?.asImageBitmap()
+                        switchLens(CameraFacing.back)
+                        back = snap(CameraFacing.back, awaitCamera(CameraFacing.back)?.cameras?.get(CameraFacing.back))
+                    }
+                    val layout = when {
+                        front != null && back != null -> CaptureLayout(selected, selectedCorner)
+                        back != null -> CaptureLayout(CameraFacing.back)
+                        else -> CaptureLayout(CameraFacing.front)
+                    }
+                    val first = if (layout.primary == CameraFacing.front) front else back
+                    val second = if (layout.corner == null) null else if (layout.primary == CameraFacing.front) back else front
+                    attendance.receivePhoto(shot, first, second, layout, warning = second == null)
+                    front = null
+                    back = null
+                }
+                delivered = true
+            } finally {
+                frozenSelfie = null
+                frozenRearPreview = null
+                if (forcedFacing != null) switchLens(null)
+                front?.recycle()
+                back?.recycle()
+                if (!delivered) attendance.receivePhoto(shot, null)
+            }
+        }
     }
 
     fun stopRecording() {
+        pendingRecording?.cancel()
+        pendingRecording = null
         val current = recording ?: return
         if (stopping) return
         stopping = true
         current.stop()
     }
 
-    fun startRecording(free: Boolean): Boolean {
-        val useCase = latestCapture?.video ?: return false
-        if (!captureReady || recording != null || !hasPermission()) return false
+    fun recordVideo(cases: SelfieUseCases, free: Boolean): Boolean {
+        val useCase = cases.video ?: return false
         var temporary: File? = null
         try {
             val raw = File.createTempFile("selfie-raw-", ".mp4", context.cacheDir)
@@ -236,6 +403,7 @@ internal fun SelfieScreen(
             recording = useCase.output.prepareRecording(context, options)
                 .start(ContextCompat.getMainExecutor(context)) { event ->
                     when (event) {
+                        is VideoRecordEvent.Start -> startedAt = SystemClock.elapsedRealtime()
                         is VideoRecordEvent.Status -> {
                             startedAt = SystemClock.elapsedRealtime() - event.recordingStats.recordedDurationNanos / 1_000_000
                         }
@@ -246,10 +414,10 @@ internal fun SelfieScreen(
                             if (discardRecording || !activeNow || attendance.capture?.id != target.id) {
                                 raw.delete()
                             } else when (outcome) {
-                                RecordingOutcome.Video -> attendance.receiveVideo(raw)
+                                RecordingOutcome.Video -> attendance.receiveVideo(raw, cases.videoFacing)
                                 RecordingOutcome.Photo -> {
                                     raw.delete()
-                                    takePhoto()
+                                    if (forcedFacing == null) takePhoto()
                                 }
                                 RecordingOutcome.Retry -> {
                                     raw.delete()
@@ -257,6 +425,7 @@ internal fun SelfieScreen(
                                     attendance.reportError("Không quay được video. Thử lại nhé.")
                                 }
                             }
+                            if (forcedFacing != null) switchLens(null)
                         }
                     }
                 }
@@ -268,6 +437,30 @@ internal fun SelfieScreen(
             attendance.reportError("Không quay được video. Thử lại nhé.")
             return false
         }
+    }
+
+    fun startRecording(free: Boolean): Boolean {
+        if (!captureReady || !hasPermission()) return false
+        val useCases = latestCapture ?: return false
+        val facing = if (dual) CameraFacing.front else primary
+        if (useCases.videoFacing == facing && useCases.video != null) return recordVideo(useCases, free)
+        handsFree = free
+        switchLens(facing)
+        videoOnly = true
+        capture = null
+        status = CameraStatus.loading
+        pendingRecording = scope.launch {
+            try {
+                val camera = awaitCamera(facing)
+                if (camera == null || !recordVideo(camera, free)) {
+                    attendance.reportError("Không quay được video. Thử lại nhé.")
+                }
+            } finally {
+                pendingRecording = null
+                if (recording == null) switchLens(null)
+            }
+        }
+        return true
     }
 
     LaunchedEffect(recordingUi) {
@@ -283,10 +476,8 @@ internal fun SelfieScreen(
     }
     DisposableEffect(owner, target.id) {
         fun cancelRecording() {
-            if (recording != null) {
-                discardRecording = true
-                stopRecording()
-            }
+            discardRecording = true
+            stopRecording()
         }
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) cancelRecording() }
         owner.lifecycle.addObserver(observer)
@@ -298,7 +489,8 @@ internal fun SelfieScreen(
 
     LaunchedEffect(currentPhoto, active) {
         if (receivedPhoto) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            val feedback = if (secondary != null) HapticFeedbackType.SegmentTick else HapticFeedbackType.LongPress
+            haptic.performHapticFeedback(feedback)
         }
     }
 
@@ -311,7 +503,7 @@ internal fun SelfieScreen(
         attendance.discardReview()
     }
     BackHandler(enabled = active) {
-        if (recording == null) {
+        if (recording == null && pendingRecording == null) {
             if (photo != null) retake() else onClose()
         }
     }
@@ -321,7 +513,18 @@ internal fun SelfieScreen(
     ) {
         Box(Modifier.widthIn(max = 440.dp).fillMaxWidth().heightIn(min = 48.dp)) {
             GlassAction("Đóng camera", onClose, Modifier.align(Alignment.CenterStart).alpha(if (recordingUi) .35f else 1f),
-                enabled = active && !saving && recording == null, icon = R.drawable.ic_close, iconOnly = true)
+                enabled = active && !saving && recording == null && pendingRecording == null, icon = R.drawable.ic_close, iconOnly = true)
+            if (bothCameras && photo == null && allowed && !cameraRestricted) {
+                val enabled = active && !cameraBusy && !dragging && !saving
+                val (name, hint, icon) = when (mode) {
+                    CameraCaptureMode.front -> Triple("Trước", "đổi sang camera sau", R.drawable.ic_camera_front)
+                    CameraCaptureMode.back -> Triple("Sau", "đổi sang chế độ cả hai", R.drawable.ic_camera_back)
+                    CameraCaptureMode.dual -> Triple("Cả hai", "đổi sang camera trước", R.drawable.ic_camera_dual)
+                }
+                GlassAction("Chế độ camera · $name", { selectMode() },
+                    Modifier.align(Alignment.CenterEnd).alpha(if (enabled) 1f else .35f),
+                    enabled = enabled, icon = icon, iconOnly = true, accessibilityAction = hint)
+            }
             Row(
                 Modifier.align(Alignment.Center).skyPill().padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -353,22 +556,33 @@ internal fun SelfieScreen(
                     AnimatedContent(photo != null, Modifier.fillMaxSize(), transitionSpec = { reviewFade(reduced).using(null) }, label = "Xem lại ảnh") { review ->
                         when {
                             review -> {
-                                Box(Modifier.fillMaxSize()) {
-                                    val image = rememberStoredPhoto(photo ?: lastPhoto, maxDimension = 1600)
-                                    val label = if (video != null) "video" else "ảnh"
-                                    if (image != null) Image(image, null, Modifier.fillMaxSize().semantics {
-                                        contentDescription = "Xem trước $label ${tag.lowercase()} lúc $clock"
-                                        liveRegion = LiveRegionMode.Polite
-                                    }, contentScale = ContentScale.Crop)
+                                val image = rememberStoredPhoto(photo ?: lastPhoto, maxDimension = 1600)
+                                val label = if (video != null) "video" else "ảnh"
+                                Box(Modifier.fillMaxSize().semantics(mergeDescendants = true) {
+                                    contentDescription = "Xem trước $label ${tag.lowercase()} lúc $clock" +
+                                        (if (layout.corner != null) ", ảnh cả hai camera" else "") +
+                                        (if (layout.corner != null || layout.primary == CameraFacing.back) ", ảnh chính ${layout.primary.label.lowercase()}" else "")
+                                    liveRegion = LiveRegionMode.Polite
+                                }) {
+                                    if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                                     else CircularProgressIndicator()
                                     if (video != null) {
                                         SelfieVideoPlayback(video.file, active && photo != null)
                                         VideoDurationPill(video.durationMs, Modifier.align(Alignment.TopStart).padding(14.dp))
                                     }
-                                    PhotoLabel("$tag $clock", Modifier.align(Alignment.BottomCenter))
+                                    PhotoLabel("$tag $clock" + if (layout.primary == CameraFacing.back) " · Cam sau" else "",
+                                        Modifier.align(Alignment.BottomStart).padding(start = 10.dp))
+                                    val pipImage = rememberStoredPhoto(secondary, maxDimension = 512)
+                                    val pipCorner = layout.corner
+                                    if (pipImage != null && pipCorner != null) {
+                                        CameraPiP(pipCorner, PiPSurface.Detail) { PiPImage(pipImage) }
+                                    }
+                                    if (attendance.reviewWarning) {
+                                        CameraStatusPill("Không chụp được camera còn lại, giữ ảnh đã chụp nhé", Modifier.align(Alignment.TopCenter))
+                                    }
                                 }
                             }
-                            noCamera -> CameraMessage("Thiết bị không có camera", "imin cần camera trước để chụp ảnh chấm công.")
+                            noCamera -> CameraMessage("Thiết bị không có camera", "imin cần một camera để chụp ảnh chấm công.")
                             cameraRestricted -> CameraMessage("Camera đang bị giới hạn", "Thiết bị đang chặn quyền camera trong cấu hình quản lý.")
                             denied -> CameraMessage(
                                 "Cần quyền camera",
@@ -378,19 +592,64 @@ internal fun SelfieScreen(
                             !allowed -> CircularProgressIndicator()
                             else -> {
                                 key(retry) {
-                                    SelfieCamera(focusEnabled = !cameraBusy) { next, useCase ->
-                                        status = next
-                                        capture = useCase
+                                    SelfieCamera(if (dual && recordingUi) CameraFacing.front else main, concurrent,
+                                        allowVideo = !(takingPhoto && forcedFacing == CameraFacing.back),
+                                        videoOnly = videoOnly,
+                                        focusEnabled = !cameraBusy && !dragging,
+                                        description = if (dual) "Khung ngắm cả hai camera, ảnh chính là ${primary.label.lowercase()}" +
+                                            if (recordingUi) ", đang ghi hình" else "" else "Khung ngắm ${main.label.lowercase()}",
+                                        onConcurrentUnavailable = { parallelAvailable = false; capture = null; status = CameraStatus.loading },
+                                        onStatus = { next, useCase -> status = next; capture = useCase },
+                                        onSnapshot = { previewSnapshot = it },
+                                    ) { preview ->
+                                        val frozen = frozenSelfie
+                                        val outgoing = outgoingPreview
+                                        if (outgoing != null && !cameraBusy) {
+                                            Image(outgoing, null, Modifier.fillMaxSize()
+                                                .graphicsLayer { alpha = previewFade.value }
+                                                .then(if (reduced) Modifier else Modifier.blur(2.dp)), contentScale = ContentScale.Crop)
+                                        }
+                                        val frozenPrimary = frozenRearPreview ?: frozen?.takeIf { primary == CameraFacing.front }
+                                        if (frozenPrimary != null) PiPImage(frozenPrimary)
+                                        if (dual && !recordingUi) {
+                                            val locked = cameraBusy || saving || !active
+                                            CameraPiP(corner, PiPSurface.Finder,
+                                                description = "Ô nhỏ: ${primary.other.label}, góc ${corner.spoken}",
+                                                dashed = preview == null && frozen == null,
+                                                activeProgress = if (frozen != null && !reduced) ({ switchProgress.value }) else null,
+                                                onSwap = if (locked) null else ({ swapPiP() }),
+                                                onMove = if (locked) null else ({ next -> corner = next; announcement = "Ô nhỏ · Góc ${next.spoken}" }),
+                                                onDrag = { dragging = it },
+                                                swapTrigger = swapCount.takeIf { it > 0 },
+                                            ) {
+                                                when {
+                                                    preview != null -> preview()
+                                                    frozen != null && primary == CameraFacing.back -> PiPImage(frozen)
+                                                    else -> Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f)),
+                                                        contentAlignment = Alignment.Center) {
+                                                        Text(if (primary == CameraFacing.front) "Sau" else "Trước",
+                                                            Modifier.semantics { hideFromAccessibility() },
+                                                            color = Color.White, style = SkyText.caption)
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            // Keep the second surface attached while the concurrent front recorder runs.
+                                            if (preview != null) Box(Modifier.size(1.dp).alpha(0f)) { preview() }
+                                        }
                                     }
                                 }
-                                if (status == CameraStatus.unavailable) {
+                                if (status == CameraStatus.unavailable && frozenSelfie == null) {
                                     CameraMessage("Camera chưa sẵn sàng", "Kiểm tra quyền truy cập camera rồi thử lại nhé.")
                                 } else {
                                     Box(Modifier.fillMaxSize().border(if (recordingUi) 2.5.dp else 1.dp,
                                         if (recordingUi) sky.accent.copy(alpha = .85f) else Color.White.copy(alpha = .25f),
                                         selfieShape))
-                                    ViewfinderCorners(Color.White.copy(alpha = if (recordingUi) .15f else .45f), inset = 19.dp, stroke = 2.dp)
-                                    if (status == CameraStatus.loading) CircularProgressIndicator()
+                                    ViewfinderCorners(Color.White.copy(alpha = if (recordingUi) .15f else .45f),
+                                        inset = 19.dp, stroke = 2.dp, omitted = corner.takeIf { dual && !recordingUi })
+                                    if (status == CameraStatus.loading && !cameraBusy) CircularProgressIndicator()
+                                    val notice = if (frozenSelfie != null) "Đang chụp camera còn lại…" else announcement
+                                    if (notice != null) CameraStatusPill(notice, Modifier.align(Alignment.TopCenter))
                                 }
                             }
                         }
@@ -432,17 +691,20 @@ internal fun SelfieScreen(
                         Text(
                             when {
                                 captureError -> "Không lưu được ảnh hoặc video. Thử lại nhé."
+                                pendingRecording != null -> "Đang mở ${(forcedFacing ?: main).label.lowercase()}…"
                                 recordingUi && handsFree -> "Chạm nút dừng để kết thúc sớm"
                                 recordingUi -> "Thả tay để dừng"
-                                capture?.video != null -> "Chạm chụp · Giữ quay 5 giây"
-                                else -> "Chạm chụp"
+                                dragging -> "Thả tay để hít vào góc gần nhất"
+                                dual -> "Chạm chụp cả hai · Giữ quay cam trước"
+                                else -> "Chạm chụp · Giữ quay 5 giây"
                             },
                             Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             style = SkyText.caption, fontWeight = FontWeight.Medium, color = sky.inkSecondary,
                             textAlign = TextAlign.Center,
                         )
                         SelfieShutter(
-                            canCapture, capture?.video != null, takingPhoto || stopping, recordingUi,
+                            canCapture, takingPhoto || stopping, recordingUi,
+                            dual = dual,
                             elapsedMs = { elapsedMs }, onTap = { takePhoto() },
                             onStart = { startRecording(it) }, onStop = { stopRecording() },
                         )
@@ -451,6 +713,15 @@ internal fun SelfieScreen(
             }
         }
     }
+}
+
+@Composable
+private fun CameraStatusPill(label: String, modifier: Modifier) {
+    Text(label, modifier.padding(top = 14.dp, start = 14.dp, end = 14.dp)
+        .background(Color.Black.copy(alpha = .65f), CircleShape)
+        .padding(horizontal = 10.dp, vertical = 6.dp)
+        .semantics { liveRegion = LiveRegionMode.Polite },
+        color = Color.White, style = SkyText.caption, textAlign = TextAlign.Center)
 }
 
 private fun reviewFade(reduced: Boolean): ContentTransform {

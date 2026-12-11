@@ -34,6 +34,6 @@ INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationLand
 // AI agents can modify Config/ImHere.entitlements to add capabilities
 CODE_SIGN_ENTITLEMENTS = Config/ImHere.entitlements
 
-INFOPLIST_KEY_NSCameraUsageDescription = imin cần camera để chụp selfie chấm công.
+INFOPLIST_KEY_NSCameraUsageDescription = imin dùng camera trước và sau để chụp ảnh hoặc quay video chấm công.
 INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = imin lưu ảnh và video có mặt vào thư viện Ảnh khi bạn chọn Lưu.
 INFOPLIST_KEY_CFBundleDisplayName = imin

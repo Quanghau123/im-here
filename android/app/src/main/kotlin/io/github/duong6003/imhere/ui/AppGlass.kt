@@ -77,11 +77,12 @@ internal fun GlassAction(
     icon: Int? = null,
     iconOnly: Boolean = false,
     loading: Boolean = false,
+    accessibilityAction: String? = null,
 ) {
     val sky = LocalSky.current
     val color = if (primary) sky.inkInverse else sky.ink
     Row(
-        modifier.motionClick(enabled, onClick = onClick).defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clip(CircleShape)
+        modifier.motionClick(enabled, label = accessibilityAction, onClick = onClick).defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clip(CircleShape)
             .then(if (primary) Modifier.background(sky.ink) else Modifier.skyPill())
 
             .padding(horizontal = if (iconOnly) 12.dp else 18.dp, vertical = 7.dp),

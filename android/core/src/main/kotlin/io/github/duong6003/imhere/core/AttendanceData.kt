@@ -21,10 +21,34 @@ enum class PhotoKind {
 }
 
 @Serializable
+enum class CameraCaptureMode { front, back, dual }
+
+@Serializable
+enum class CameraFacing {
+    front, back;
+
+    val other get() = if (this == front) back else front
+    val label get() = if (this == front) "Camera trước" else "Camera sau"
+}
+
+@Serializable
+enum class PiPCorner {
+    topLeading, topTrailing, bottomLeading, bottomTrailing;
+
+    val isBottom get() = this == bottomLeading || this == bottomTrailing
+    val isTrailing get() = this == topTrailing || this == bottomTrailing
+    val spoken get() = "${if (isBottom) "dưới" else "trên"} ${if (isTrailing) "phải" else "trái"}"
+}
+
+@Serializable
 data class CheckOut(
     val time: Instant,
     val photoFile: String? = null,
     val videoFile: String? = null,
+    val secondaryPhotoFile: String? = null,
+    val cameraMode: CameraCaptureMode? = null,
+    val primaryCamera: CameraFacing? = null,
+    val pipCorner: PiPCorner? = null,
 )
 
 enum class HalfDayStatus { missingOut, missingIn }
@@ -35,6 +59,10 @@ data class CheckIn(
     val photoFile: String,
     val videoFile: String? = null,
     val checkOut: CheckOut? = null,
+    val secondaryPhotoFile: String? = null,
+    val cameraMode: CameraCaptureMode? = null,
+    val primaryCamera: CameraFacing? = null,
+    val pipCorner: PiPCorner? = null,
 ) {
     val arrivalTime: Instant?
         get() = if (checkOut != null && photoFile.isEmpty() && videoFile == null) null else time
@@ -45,6 +73,41 @@ data class CheckIn(
             checkOut?.photoFile == null -> HalfDayStatus.missingOut
             else -> null
         }
+
+    val coverKind get() = if (halfDayStatus == HalfDayStatus.missingIn) PhotoKind.checkOut else PhotoKind.checkIn
+
+    val isBackCameraOnly: Boolean
+        get() {
+            val modes = buildList {
+                if (photoFile.isNotEmpty() || videoFile != null) add(mode(PhotoKind.checkIn))
+                if (!checkOut?.photoFile.isNullOrEmpty() || checkOut?.videoFile != null) add(mode(PhotoKind.checkOut))
+            }
+            return modes.isNotEmpty() && modes.all { it == CameraCaptureMode.back }
+        }
+
+    fun mode(kind: PhotoKind) =
+        (if (kind == PhotoKind.checkIn) cameraMode else checkOut?.cameraMode) ?: CameraCaptureMode.front
+
+    fun facing(kind: PhotoKind) =
+        (if (kind == PhotoKind.checkIn) primaryCamera else checkOut?.primaryCamera) ?: CameraFacing.front
+
+    fun corner(kind: PhotoKind) =
+        (if (kind == PhotoKind.checkIn) pipCorner else checkOut?.pipCorner) ?: PiPCorner.topLeading
+
+    fun secondaryFile(kind: PhotoKind) =
+        if (kind == PhotoKind.checkIn) secondaryPhotoFile else checkOut?.secondaryPhotoFile
+
+    fun cameraAccessibilitySuffix(kind: PhotoKind): String = when {
+        mode(kind) == CameraCaptureMode.dual -> ", ảnh cả hai camera" +
+            if (facing(kind) == CameraFacing.back) ", ảnh chính camera sau" else ""
+        isBackCameraOnly -> ", chỉ camera sau"
+        else -> ""
+    }
+
+    fun mediaNames() = listOfNotNull(
+        photoFile, videoFile, secondaryPhotoFile, checkOut?.photoFile, checkOut?.videoFile, checkOut?.secondaryPhotoFile,
+    )
+
 }
 
 internal object CheckInSerializer : KSerializer<CheckIn> {
@@ -54,6 +117,10 @@ internal object CheckInSerializer : KSerializer<CheckIn> {
         val photoFile: String? = null,
         val videoFile: String? = null,
         val checkOut: CheckOut? = null,
+        val secondaryPhotoFile: String? = null,
+        val cameraMode: CameraCaptureMode? = null,
+        val primaryCamera: CameraFacing? = null,
+        val pipCorner: PiPCorner? = null,
     )
 
     private val fields = Fields.serializer()
@@ -64,11 +131,17 @@ internal object CheckInSerializer : KSerializer<CheckIn> {
         if (entry.checkOut == null && (entry.time == null || entry.photoFile == null)) {
             throw SerializationException("Check-in without checkout requires time and photoFile")
         }
-        return CheckIn(entry.time, entry.photoFile.orEmpty(), entry.videoFile, entry.checkOut)
+        return CheckIn(
+            entry.time, entry.photoFile.orEmpty(), entry.videoFile, entry.checkOut,
+            entry.secondaryPhotoFile, entry.cameraMode, entry.primaryCamera, entry.pipCorner,
+        )
     }
 
     override fun serialize(encoder: Encoder, value: CheckIn) {
-        encoder.encodeSerializableValue(fields, Fields(value.time, value.photoFile, value.videoFile, value.checkOut))
+        encoder.encodeSerializableValue(fields, Fields(
+            value.time, value.photoFile, value.videoFile, value.checkOut,
+            value.secondaryPhotoFile, value.cameraMode, value.primaryCamera, value.pipCorner,
+        ))
     }
 }
 

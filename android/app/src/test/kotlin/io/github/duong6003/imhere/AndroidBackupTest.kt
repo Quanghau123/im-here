@@ -5,7 +5,13 @@ import io.github.duong6003.imhere.core.AttendanceData
 import io.github.duong6003.imhere.core.AttendanceJson
 import io.github.duong6003.imhere.core.BackupException
 import io.github.duong6003.imhere.core.BackupPreferences
+import io.github.duong6003.imhere.core.CameraCaptureMode
+import io.github.duong6003.imhere.core.CameraFacing
+import io.github.duong6003.imhere.core.PiPCorner
 import io.github.duong6003.imhere.core.PhotoKind
+import io.github.duong6003.imhere.core.CheckIn
+import io.github.duong6003.imhere.core.CheckOut
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.time.Instant
@@ -97,6 +103,47 @@ class AndroidBackupTest {
         assertEquals("arrival clip", reopened.photo(requireNotNull(entry.videoFile))?.readText())
         assertEquals("departure cover", reopened.photo(requireNotNull(checkout.photoFile))?.readText())
         assertEquals("departure clip", reopened.photo(requireNotNull(checkout.videoFile))?.readText())
+    }
+
+    @Test
+    fun `Swift v1 dual camera archive restores both milestones and Android re-exports them`() {
+        val bytes = checkNotNull(javaClass.getResourceAsStream("/ios-dual-v1.iminbackup")).use { it.readBytes() }
+        val store = AttendanceStore(directory)
+        val restored = store.restoreBackup(AttendanceBackup.inspect(bytes.inputStream()), oldVisual, bytes::inputStream)
+        val entry = restored.data.checkins.getValue("2026-12-09")
+        assertEquals(CameraCaptureMode.dual, entry.mode(PhotoKind.checkIn))
+        assertEquals(CameraFacing.back, entry.facing(PhotoKind.checkIn))
+        assertEquals(PiPCorner.bottomLeading, entry.corner(PhotoKind.checkIn))
+        assertEquals(CameraCaptureMode.dual, entry.mode(PhotoKind.checkOut))
+        assertEquals(CameraFacing.front, entry.facing(PhotoKind.checkOut))
+        assertEquals(PiPCorner.topTrailing, entry.corner(PhotoKind.checkOut))
+        assertFalse(entry.isBackCameraOnly)
+        assertEquals(2, store.photo(requireNotNull(entry.secondaryPhotoFile))?.readBytes()?.single()?.toInt())
+        assertEquals(4, store.photo(requireNotNull(entry.checkOut?.secondaryPhotoFile))?.readBytes()?.single()?.toInt())
+
+        val exported = File(directory, "dual.iminbackup")
+        store.createBackup(exported, restored.preferences)
+        assertEquals(1, exported.readBytes()["imin-backup\n".length].toInt())
+        val reopened = AttendanceStore(File(directory, "reopened").apply { mkdir() })
+        assertEquals(restored, reopened.restoreBackup(
+            exported.inputStream().use(AttendanceBackup::inspect), oldVisual, exported::inputStream,
+        ))
+        assertArrayEquals(byteArrayOf(2), reopened.photo("2026-12-09-pip.jpg")?.readBytes())
+        assertArrayEquals(byteArrayOf(4), reopened.photo("2026-12-09-out-pip.jpg")?.readBytes())
+    }
+
+    @Test
+    fun `invalid secondary filenames are rejected for both milestones`() {
+        val base = CheckIn(oldArrival, "in.jpg", checkOut = CheckOut(oldArrival.plusSeconds(3600), "out.jpg"))
+        val incoming = base.copy(secondaryPhotoFile = "../outside.jpg")
+        val leaving = base.copy(checkOut = base.checkOut?.copy(secondaryPhotoFile = "folder/out.jpg"))
+        for (entry in listOf(incoming, leaving)) {
+            val error = assertThrows(BackupException::class.java) {
+                AttendanceBackup.write(ByteArrayOutputStream(), AttendanceData(checkins = mapOf("2026-12-02" to entry)),
+                    oldVisual, directory)
+            }
+            assertEquals(BackupException.Reason.CannotCreate, error.reason)
+        }
     }
 
     @Test

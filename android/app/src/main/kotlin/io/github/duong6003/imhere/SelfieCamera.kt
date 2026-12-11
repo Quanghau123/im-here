@@ -7,9 +7,11 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Size
 import android.util.Log
+import android.view.View
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
+import androidx.camera.core.ConcurrentCamera
 import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -34,8 +36,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,14 +53,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.duong6003.imhere.ui.Motion
+import io.github.duong6003.imhere.ui.LocalReduceMotion
+import io.github.duong6003.imhere.core.CameraFacing
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
@@ -65,41 +71,76 @@ import kotlinx.coroutines.delay
 
 internal enum class CameraStatus { loading, ready, noCamera, restricted, unavailable }
 
-internal data class SelfieUseCases(val photo: ImageCapture, val video: VideoCapture<Recorder>?)
+internal data class SelfieUseCases(
+    val cameras: Map<CameraFacing, ImageCapture>,
+    val video: VideoCapture<Recorder>?,
+    val videoFacing: CameraFacing,
+)
+
+private val CameraFacing.selector
+    get() = if (this == CameraFacing.front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
 
 @Composable
-internal fun SelfieCamera(focusEnabled: Boolean, onStatus: (CameraStatus, SelfieUseCases?) -> Unit) {
+internal fun SelfieCamera(
+    main: CameraFacing,
+    concurrent: Boolean,
+    allowVideo: Boolean,
+    videoOnly: Boolean,
+    focusEnabled: Boolean,
+    description: String,
+    onConcurrentUnavailable: () -> Unit,
+    onStatus: (CameraStatus, SelfieUseCases?) -> Unit,
+    onSnapshot: (() -> Bitmap?) -> Unit,
+    pip: @Composable (preview: (@Composable () -> Unit)?) -> Unit,
+) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
+    val reduced = LocalReduceMotion.current
     val report by rememberUpdatedState(onStatus)
+    val fallback by rememberUpdatedState(onConcurrentUnavailable)
     val canFocus by rememberUpdatedState(focusEnabled)
-    val view = remember(context) {
-        PreviewView(context).apply {
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            scaleType = PreviewView.ScaleType.FILL_CENTER
+    val lenses = if (concurrent) CameraFacing.entries else listOf(main)
+    val views = remember(context, lenses) {
+        lenses.associateWith {
+            PreviewView(context).apply {
+                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                scaleType = PreviewView.ScaleType.FILL_CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
         }
     }
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    var camera by remember { mutableStateOf<Camera?>(null) }
+    val surfaces = remember(views) {
+        views.mapValues { (_, view) -> movableContentOf { AndroidView({ view }, Modifier.fillMaxSize()) } }
+    }
+    var frameReady by remember { mutableStateOf(false) }
+    var cameras by remember(views) { mutableStateOf<Map<CameraFacing, Camera>>(emptyMap()) }
     var focus by remember { mutableStateOf<Offset?>(null) }
     var focusTrigger by remember { mutableIntStateOf(0) }
     val focusOpacity = remember { Animatable(0f) }
 
-    Box(Modifier.fillMaxSize()) {
-        AndroidView({ view }, Modifier.fillMaxSize().onSizeChanged { size = it })
+    SideEffect { onSnapshot { views.getValue(main).bitmap } }
+    fun focusAt(position: Offset): Boolean {
+        val camera = cameras[main] ?: return false
+        val view = views.getValue(main)
+        val point = view.meteringPointFactory.createPoint(position.x, position.y)
+        camera.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
+        focus = position
+        focusTrigger++
+        return true
+    }
+    Box(Modifier.fillMaxSize().onSizeChanged { frameReady = it.width > 0 && it.height > 0 }) {
+        surfaces.getValue(main)()
         Canvas(
             Modifier.fillMaxSize()
-                .semantics { contentDescription = "Khung ngắm camera trước" }
-                .pointerInput(view, camera, focusEnabled) {
-                    if (!focusEnabled) return@pointerInput
-                    detectTapGestures { position ->
-                        camera?.let {
-                            val point = view.meteringPointFactory.createPoint(position.x, position.y)
-                            it.cameraControl.startFocusAndMetering(FocusMeteringAction.Builder(point).build())
-                            focus = position
-                            focusTrigger++
-                        }
+                .semantics {
+                    contentDescription = description
+                    if (focusEnabled && cameras[main] != null) onClick("Lấy nét ở giữa khung ngắm") {
+                        val view = views.getValue(main)
+                        focusAt(Offset(view.width / 2f, view.height / 2f))
                     }
+                }
+                .pointerInput(views, main, cameras, focusEnabled) {
+                    if (focusEnabled) detectTapGestures { focusAt(it) }
                 },
         ) {
             focus?.let {
@@ -107,54 +148,67 @@ internal fun SelfieCamera(focusEnabled: Boolean, onStatus: (CameraStatus, Selfie
                     it, style = Stroke(1.5.dp.toPx()))
             }
         }
+        pip(surfaces[main.other])
     }
 
-    LaunchedEffect(focusTrigger) {
+    LaunchedEffect(focusTrigger, main) {
         if (focus != null) {
             focusOpacity.snapTo(1f)
             delay(800)
-            focusOpacity.animateTo(0f, tween(150, easing = Motion.easeOut))
+            if (!reduced) focusOpacity.animateTo(0f, tween(150, easing = Motion.easeOut))
             focus = null
         }
     }
 
-    if (size.width > 0 && size.height > 0) {
-        DisposableEffect(view, owner, size) {
+    if (frameReady) {
+        var streaming by remember(views) { mutableStateOf(false) }
+        if (concurrent && !streaming) LaunchedEffect(views) {
+            delay(3_500)
+            fallback()
+        }
+        DisposableEffect(views, owner, allowVideo, videoOnly) {
+            report(CameraStatus.loading, null)
             val executor = ContextCompat.getMainExecutor(context)
             val future = ProcessCameraProvider.getInstance(context)
-            val preview = Preview.Builder().build()
-            val capture = ImageCapture.Builder()
-                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
-                    ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER),
-                ).build())
-                .build()
+            var provider: ProcessCameraProvider? = null
+            var disposed = false
+            val captures = lenses.associateWith {
+                ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(
+                        ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER),
+                    ).build())
+                    .build()
+            }
+            val previews = views.mapValues { (_, view) ->
+                Preview.Builder().build().apply { surfaceProvider = view.surfaceProvider }
+            }
             val recorder = Recorder.Builder().setQualitySelector(
                 QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)),
             ).build()
             val video = VideoCapture.Builder(recorder).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
-            var useCases = SelfieUseCases(capture, video)
+            val videoFacing = if (concurrent) CameraFacing.front else main
+            var recordingSupported = allowVideo
             val displays = context.getSystemService(DisplayManager::class.java)
             val rotationListener = object : DisplayManager.DisplayListener {
                 override fun onDisplayAdded(displayId: Int) = Unit
                 override fun onDisplayRemoved(displayId: Int) = Unit
                 override fun onDisplayChanged(displayId: Int) {
-                    view.display?.takeIf { it.displayId == displayId }?.let {
-                        capture.targetRotation = it.rotation
+                    views.getValue(videoFacing).display?.takeIf { it.displayId == displayId }?.let {
+                        captures.values.forEach { capture -> capture.targetRotation = it.rotation }
                         if (canFocus) video.targetRotation = it.rotation
                     }
                 }
             }
             displays.registerDisplayListener(rotationListener, Handler(Looper.getMainLooper()))
-            var provider: ProcessCameraProvider? = null
-            var boundCamera: Camera? = null
-            var disposed = false
             fun updateStatus() {
-                val error = boundCamera?.cameraInfo?.cameraState?.value?.error
+                val error = cameras.values.firstNotNullOfOrNull { it.cameraInfo.cameraState.value?.error }
+                streaming = views.values.all { it.previewStreamState.value == PreviewView.StreamState.STREAMING }
                 when {
                     error?.code == CameraState.ERROR_CAMERA_DISABLED -> report(CameraStatus.restricted, null)
+                    error != null && concurrent && !streaming -> fallback()
                     error != null -> report(CameraStatus.unavailable, null)
-                    view.previewStreamState.value == PreviewView.StreamState.STREAMING -> report(CameraStatus.ready, useCases)
+                    streaming -> report(CameraStatus.ready, SelfieUseCases(captures, video.takeIf { recordingSupported }, videoFacing))
                     else -> report(CameraStatus.loading, null)
                 }
             }
@@ -166,41 +220,64 @@ internal fun SelfieCamera(focusEnabled: Boolean, onStatus: (CameraStatus, Selfie
                 try {
                     val current = future.get()
                     provider = current
-                    val selector = CameraSelector.DEFAULT_FRONT_CAMERA
-                    if (!current.hasCamera(selector)) {
+                    if (!concurrent && !current.hasCamera(main.selector)) {
                         report(CameraStatus.noCamera, null)
                         return@addListener
                     }
-                    val viewport = checkNotNull(view.viewPort)
-                    capture.targetRotation = view.display.rotation
-                    video.targetRotation = view.display.rotation
-                    preview.surfaceProvider = view.surfaceProvider
-                    fun group() = UseCaseGroup.Builder().setViewPort(viewport).addUseCase(preview).addUseCase(capture)
-                    val bound = try {
-                        current.bindToLifecycle(owner, selector, group().addUseCase(video).build())
-                    } catch (error: IllegalArgumentException) {
-                        Log.w("SelfieCamera", "Front camera does not support simultaneous photo and video", error)
-                        useCases = SelfieUseCases(capture, null)
-                        current.unbind(preview, capture, video)
-                        current.bindToLifecycle(owner, selector, group().build())
+                    val rotation = checkNotNull(views.getValue(main).display).rotation
+                    captures.values.forEach { it.targetRotation = rotation }
+                    video.targetRotation = rotation
+                    fun group(lens: CameraFacing) = UseCaseGroup.Builder()
+                        .addUseCase(previews.getValue(lens))
+                        .apply {
+                            if (!videoOnly) addUseCase(captures.getValue(lens))
+                            views.getValue(lens).viewPort?.let(::setViewPort)
+                            if (recordingSupported && lens == videoFacing) addUseCase(video)
+                        }.build()
+                    val pair = if (concurrent) current.availableConcurrentCameraInfos.firstOrNull { infos ->
+                        infos.any { it.lensFacing == CameraSelector.LENS_FACING_FRONT } &&
+                            infos.any { it.lensFacing == CameraSelector.LENS_FACING_BACK }
+                    } else null
+                    if (concurrent && pair == null) {
+                        fallback()
+                        return@addListener
                     }
-                    boundCamera = bound
-                    camera = bound
-                    bound.cameraInfo.cameraState.observe(owner, stateObserver)
-                    view.previewStreamState.observe(owner, streamObserver)
+                    fun bind(): Map<CameraFacing, Camera> {
+                        if (pair == null) return mapOf(main to current.bindToLifecycle(owner, main.selector, group(main)))
+                        val configs = lenses.map { lens ->
+                            val facing = if (lens == CameraFacing.front) CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+                            val selector = pair.first { it.lensFacing == facing }.cameraSelector
+                            ConcurrentCamera.SingleCameraConfig(selector, group(lens), owner)
+                        }
+                        return current.bindToLifecycle(configs).cameras.associateBy {
+                            if (it.cameraInfo.lensFacing == CameraSelector.LENS_FACING_FRONT) CameraFacing.front else CameraFacing.back
+                        }
+                    }
+                    cameras = try {
+                        bind()
+                    } catch (error: IllegalArgumentException) {
+                        if (!recordingSupported || videoOnly) throw error
+                        Log.w("SelfieCamera", "Camera combination with video unavailable", error)
+                        recordingSupported = false
+                        current.unbindAll()
+                        bind()
+                    }
+                    cameras.values.forEach { it.cameraInfo.cameraState.observe(owner, stateObserver) }
+                    views.values.forEach { it.previewStreamState.observe(owner, streamObserver) }
                 } catch (error: Exception) {
-                    Log.w("SelfieCamera", "Could not start front camera", error)
-                    report(CameraStatus.unavailable, null)
+                    Log.w("SelfieCamera", "Could not start camera", error)
+                    if (concurrent) fallback() else report(CameraStatus.unavailable, null)
                 }
             }, executor)
 
             onDispose {
                 disposed = true
                 displays.unregisterDisplayListener(rotationListener)
-                view.previewStreamState.removeObserver(streamObserver)
-                boundCamera?.cameraInfo?.cameraState?.removeObserver(stateObserver)
-                provider?.unbind(preview, capture, video)
-                camera = null
+                views.values.forEach { it.previewStreamState.removeObserver(streamObserver) }
+                cameras.values.forEach { it.cameraInfo.cameraState.removeObserver(stateObserver) }
+                // CameraX requires unbindAll before switching out of concurrent mode.
+                provider?.unbindAll()
+                cameras = emptyMap()
             }
         }
     }
@@ -208,6 +285,7 @@ internal fun SelfieCamera(focusEnabled: Boolean, onStatus: (CameraStatus, Selfie
 
 internal fun ImageCapture.takeSelfie(
     mainExecutor: Executor,
+    facing: CameraFacing,
     active: AtomicBoolean,
     onResult: (Result<Bitmap>) -> Unit,
 ) {
@@ -215,7 +293,7 @@ internal fun ImageCapture.takeSelfie(
         override fun onCaptureSuccess(image: ImageProxy) {
             image.use {
                 if (!active.get()) return
-                val result = runCatching { image.toPortrait() }
+                val result = runCatching { image.toPortrait(facing == CameraFacing.front) }
                 deliver(result)
             }
         }
@@ -230,7 +308,7 @@ internal fun ImageCapture.takeSelfie(
     })
 }
 
-private fun ImageProxy.toPortrait(): Bitmap {
+private fun ImageProxy.toPortrait(mirror: Boolean): Bitmap {
     val rotation = imageInfo.rotationDegrees
     val sideways = rotation == 90 || rotation == 270
     val crop = cropRect
@@ -243,14 +321,15 @@ private fun ImageProxy.toPortrait(): Bitmap {
     val scale = minOf(1f, 160f / units)
     val transform = Matrix().apply {
         postRotate(rotation.toFloat())
-        postScale(-scale, scale)
+        postScale(if (mirror) -scale else scale, scale)
     }
     val source = toBitmap()
+    var portrait: Bitmap? = null
     return try {
         val left = crop.left + (crop.width() - width) / 2
         val top = crop.top + (crop.height() - height) / 2
-        Bitmap.createBitmap(source, left, top, width, height, transform, true)
+        Bitmap.createBitmap(source, left, top, width, height, transform, true).also { portrait = it }
     } finally {
-        source.recycle()
+        if (portrait !== source) source.recycle()
     }
 }

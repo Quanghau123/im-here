@@ -462,15 +462,15 @@ struct TodayView: View {
                 switch media {
                 case let .photo(photo):
                     try withAnimation(Motion.reveal(reduceMotion: reduceMotion)) {
-                        try store.checkIn(photo: photo, at: captureTime)
+                        try store.saveMedia(photo, kind: .checkIn, at: captureTime)
                     }
-                    poster = photo
+                    poster = photo.image
                 case .video:
                     guard let preparedVideo = result.preparedVideo else {
                         throw AttendanceStoreError.videoExportFailed
                     }
                     try withAnimation(Motion.reveal(reduceMotion: reduceMotion)) {
-                        try store.commitCheckIn(prepared: preparedVideo, at: captureTime)
+                        try store.commitCheckIn(prepared: preparedVideo, at: captureTime, camera: result.videoCamera)
                     }
                     poster = preparedVideo.thumbnail
                 }
@@ -549,15 +549,15 @@ struct TodayView: View {
                 switch media {
                 case let .photo(photo):
                     try withAnimation(Motion.reveal(reduceMotion: reduceMotion)) {
-                        try store.checkOut(photo: photo, at: captureTime)
+                        try store.saveMedia(photo, kind: .checkOut, at: captureTime)
                     }
-                    poster = photo
+                    poster = photo.image
                 case .video:
                     guard let preparedVideo = result.preparedVideo else {
                         throw AttendanceStoreError.videoExportFailed
                     }
                     try withAnimation(Motion.reveal(reduceMotion: reduceMotion)) {
-                        try store.commitCheckOut(prepared: preparedVideo, at: captureTime)
+                        try store.commitCheckOut(prepared: preparedVideo, at: captureTime, camera: result.videoCamera)
                     }
                     poster = preparedVideo.thumbnail
                 }

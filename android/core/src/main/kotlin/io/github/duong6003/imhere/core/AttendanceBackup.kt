@@ -202,8 +202,7 @@ object AttendanceBackup {
         ) throw damaged()
         // Photo retention intentionally leaves references to media that are no longer on disk.
         for (entry in data.checkins.values) {
-            val names = listOfNotNull(entry.photoFile, entry.videoFile, entry.checkOut?.photoFile, entry.checkOut?.videoFile)
-            if (names.any { it.isNotEmpty() && !isFilename(it) }) throw damaged()
+            if (entry.mediaNames().any { it.isNotEmpty() && !isFilename(it) }) throw damaged()
         }
     }
 

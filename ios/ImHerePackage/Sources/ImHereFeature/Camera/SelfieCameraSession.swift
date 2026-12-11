@@ -5,13 +5,18 @@ import UIKit
 /// AVFoundation owns the preview connection on the session executor. UIKit only hosts and sizes the layer.
 final class SelfieCameraPreviewSource: @unchecked Sendable {
     fileprivate let session: AVCaptureSession
-    fileprivate let layer: AVCaptureVideoPreviewLayer
+    private let front = AVCaptureVideoPreviewLayer()
+    private let back = AVCaptureVideoPreviewLayer()
 
     @MainActor
-    init() {
-        session = AVCaptureSession()
-        layer = AVCaptureVideoPreviewLayer()
-        layer.videoGravity = .resizeAspectFill
+    init(mode: CameraCaptureMode) {
+        session = mode == .dual ? AVCaptureMultiCamSession() : AVCaptureSession()
+        front.videoGravity = .resizeAspectFill
+        back.videoGravity = .resizeAspectFill
+    }
+
+    fileprivate func layer(for facing: CameraFacing) -> AVCaptureVideoPreviewLayer {
+        facing == .front ? front : back
     }
 
     var notificationSource: AnyObject { session }
@@ -19,18 +24,21 @@ final class SelfieCameraPreviewSource: @unchecked Sendable {
 
 struct SelfieCameraPreview: UIViewRepresentable {
     let source: SelfieCameraPreviewSource
-    let onFocus: (CGPoint, CGPoint) -> Void
+    let facing: CameraFacing
+    let fadeDuration: Double
+    let onFocus: ((CGPoint, CGPoint) -> Void)?
 
     func makeUIView(context: Context) -> PreviewView {
-        PreviewView(layer: source.layer)
+        PreviewView(layer: source.layer(for: facing))
     }
 
     func updateUIView(_ view: PreviewView, context: Context) {
+        view.setPreviewLayer(source.layer(for: facing), fadeDuration: fadeDuration)
         view.onFocus = onFocus
     }
 
     final class PreviewView: UIView {
-        private let previewLayer: AVCaptureVideoPreviewLayer
+        private var previewLayer: AVCaptureVideoPreviewLayer
         var onFocus: ((CGPoint, CGPoint) -> Void)?
 
         init(layer: AVCaptureVideoPreviewLayer) {
@@ -40,11 +48,27 @@ struct SelfieCameraPreview: UIViewRepresentable {
             addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(focus(_:))))
         }
 
+        func setPreviewLayer(_ preview: AVCaptureVideoPreviewLayer, fadeDuration: Double) {
+            guard previewLayer !== preview || preview.superlayer !== layer else { return }
+            if previewLayer !== preview {
+                let fade = CATransition()
+                fade.type = .fade
+                fade.duration = fadeDuration
+                fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                layer.add(fade, forKey: "camera-switch")
+                if previewLayer.superlayer === layer { previewLayer.removeFromSuperlayer() }
+                previewLayer = preview
+            }
+            layer.addSublayer(preview)
+            setNeedsLayout()
+        }
+
         @available(*, unavailable)
         required init?(coder: NSCoder) { nil }
 
         override func layoutSubviews() {
             super.layoutSubviews()
+            guard previewLayer.superlayer === layer else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             previewLayer.frame = bounds
@@ -81,30 +105,71 @@ actor SelfieCameraSession {
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
     nonisolated let preview: SelfieCameraPreviewSource
+    nonisolated let mode: CameraCaptureMode
     private var session: AVCaptureSession { preview.session }
-    private let photos = AVCapturePhotoOutput()
     private let movies = AVCaptureMovieFileOutput()
-    private var device: AVCaptureDevice?
-    private var rotation: AVCaptureDevice.RotationCoordinator?
-    private var rotationObservation: NSKeyValueObservation?
-    private var desiredRotation: CGFloat = 90
-    private var photoDelegate: PhotoDelegate?
+    private var cameras: [CameraFacing: Camera] = [:]
+    private var capturingPhoto = false
     private var movieDelegate: MovieDelegate?
 
-    init(preview: SelfieCameraPreviewSource) {
-        self.preview = preview
+    private final class Camera {
+        let device: AVCaptureDevice
+        let layer: AVCaptureVideoPreviewLayer
+        let photos = AVCapturePhotoOutput()
+        var rotation: AVCaptureDevice.RotationCoordinator?
+        var observation: NSKeyValueObservation?
+        var desiredRotation: CGFloat = 90
+
+        init(device: AVCaptureDevice, layer: AVCaptureVideoPreviewLayer) {
+            self.device = device
+            self.layer = layer
+        }
     }
 
-    static func hasFrontCamera() -> Bool { frontCamera() != nil }
+    init(preview: SelfieCameraPreviewSource, mode: CameraCaptureMode) {
+        self.preview = preview
+        self.mode = mode
+    }
 
-    private static func frontCamera() -> AVCaptureDevice? {
-        AVCaptureDevice.default(.builtInTrueDepthCamera, for: .video, position: .front)
-            ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+    static func availableModes() -> [CameraCaptureMode] {
+        #if targetEnvironment(simulator)
+        return [.front, .back, .dual]
+        #else
+        let hasFront = device(for: .front) != nil
+        let hasBack = device(for: .back) != nil
+        var modes: [CameraCaptureMode] = []
+        if hasFront { modes.append(.front) }
+        if hasBack { modes.append(.back) }
+        if AVCaptureMultiCamSession.isMultiCamSupported, dualDevices() != nil { modes.append(.dual) }
+        return modes
+        #endif
+    }
+
+    private static func device(for facing: CameraFacing) -> AVCaptureDevice? {
+        if facing == .front {
+            return AVCaptureDevice.default(.builtInTrueDepthCamera, for: .video, position: .front)
+                ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+        }
+        return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
+    }
+
+    private static func dualDevices() -> (front: AVCaptureDevice, back: AVCaptureDevice)? {
+        let discovery = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.builtInWideAngleCamera, .builtInTrueDepthCamera], mediaType: .video, position: .unspecified
+        )
+        guard let back = device(for: .back) else { return nil }
+        let fronts = [device(for: .front), AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)]
+        for front in fronts.compactMap({ $0 }) {
+            if discovery.supportedMultiCamDeviceSets.contains(where: { $0.contains(front) && $0.contains(back) }) {
+                return (front, back)
+            }
+        }
+        return nil
     }
 
     func start() throws -> Bool {
         try Task.checkCancellation()
-        if device == nil { try configure() }
+        if cameras.isEmpty { try configure() }
         try Task.checkCancellation()
         if !session.isRunning { session.startRunning() }
         let isRunning = session.isRunning
@@ -118,65 +183,59 @@ actor SelfieCameraSession {
     }
 
     private func configure() throws {
-        guard let camera = Self.frontCamera() else { throw Failure.missingCamera }
-        let input: AVCaptureDeviceInput
-        do {
-            input = try AVCaptureDeviceInput(device: camera)
-        } catch {
-            CameraDiagnostics.log("configure AVCaptureDeviceInput (\(camera.deviceType.rawValue))", error: error)
-            throw error
-        }
-        try configureGraph(input: input)
-
-        preview.layer.session = session
-        guard let previewConnection = preview.layer.connection else {
-            preview.layer.session = nil
-            session.beginConfiguration()
-            clearGraph()
-            session.commitConfiguration()
-            throw Failure.configuration("preview connection missing")
-        }
-        for connection in [previewConnection, photos.connection(with: .video), movies.connection(with: .video)].compactMap({ $0 }) {
-            if connection.isVideoMirroringSupported {
-                connection.automaticallyAdjustsVideoMirroring = false
-                connection.isVideoMirrored = true
+        let movieFacing: CameraFacing = mode == .back ? .back : .front
+        try configureGraph(movieFacing: movieFacing)
+        if mode != .dual, let camera = cameras[movieFacing] {
+            // The single-camera preview uses AVFoundation's implicit connection after commit.
+            camera.layer.session = session
+            guard let previewConnection = camera.layer.connection else {
+                session.beginConfiguration()
+                clearGraph()
+                session.commitConfiguration()
+                throw Failure.configuration("preview connection missing")
             }
-            if connection.isVideoStabilizationSupported {
-                connection.preferredVideoStabilizationMode = .off
-            }
+            let connections = [previewConnection, camera.photos.connection(with: .video), movies.connection(with: .video)]
+            for connection in connections.compactMap({ $0 }) { configure(connection, facing: movieFacing) }
         }
-
-        movies.maxRecordedDuration = CMTime(seconds: VideoProcessor.maxDurationSeconds, preferredTimescale: 600)
         if let connection = movies.connection(with: .video),
            movies.supportedOutputSettingsKeys(for: connection).contains(AVVideoCodecKey),
            movies.availableVideoCodecTypes.contains(.h264) {
             movies.setOutputSettings([AVVideoCodecKey: AVVideoCodecType.h264], for: connection)
         }
+        movies.maxRecordedDuration = CMTime(seconds: VideoProcessor.maxDurationSeconds, preferredTimescale: 600)
 
-        device = camera
-        let coordinator = AVCaptureDevice.RotationCoordinator(device: camera, previewLayer: preview.layer)
-        rotation = coordinator
-        rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) {
-            [weak self] _, change in
-            guard let angle = change.newValue else { return }
-            Task { await self?.updateRotation(angle: angle) }
+        for (facing, camera) in cameras {
+            let coordinator = AVCaptureDevice.RotationCoordinator(device: camera.device, previewLayer: camera.layer)
+            camera.rotation = coordinator
+            camera.observation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) {
+                [weak self] _, change in
+                guard let angle = change.newValue else { return }
+                Task { await self?.updateRotation(angle: angle, facing: facing) }
+            }
+            updateRotation(angle: coordinator.videoRotationAngleForHorizonLevelPreview, facing: facing)
         }
-        updateRotation(angle: coordinator.videoRotationAngleForHorizonLevelPreview)
     }
 
-    private func configureGraph(input: AVCaptureDeviceInput) throws {
+    private func configureGraph(movieFacing: CameraFacing) throws {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
 
-        if session.canSetSessionPreset(.high) { session.sessionPreset = .high }
-        guard session.canAddInput(input) else { throw Failure.configuration("canAddInput") }
-        session.addInput(input)
-
         do {
-            guard session.canAddOutput(photos) else { throw Failure.configuration("canAddOutput(photos)") }
-            session.addOutput(photos)
-            guard session.canAddOutput(movies) else { throw Failure.configuration("canAddOutput(movies)") }
-            session.addOutput(movies)
+            if let multiCam = session as? AVCaptureMultiCamSession {
+                guard let devices = Self.dualDevices() else { throw Failure.missingCamera }
+                try addMultiCamCamera(devices.front, facing: .front)
+                try addMultiCamCamera(devices.back, facing: .back)
+                if multiCam.hardwareCost > 1 {
+                    for input in session.inputs.compactMap({ $0 as? AVCaptureDeviceInput }) {
+                        try setMultiCamFormat(for: input, maxWidth: 1280, maxHeight: 960)
+                    }
+                }
+                guard multiCam.hardwareCost <= 1 else { throw Failure.configuration("MultiCam hardware budget") }
+            } else {
+                guard let device = Self.device(for: movieFacing) else { throw Failure.missingCamera }
+                if session.canSetSessionPreset(.high) { session.sessionPreset = .high }
+                try addSingleCamera(device, facing: movieFacing)
+            }
         } catch {
             clearGraph()
             throw error
@@ -184,22 +243,99 @@ actor SelfieCameraSession {
     }
 
     private func clearGraph() {
+        for facing in [CameraFacing.front, .back] { preview.layer(for: facing).session = nil }
+        for connection in session.connections { session.removeConnection(connection) }
         for output in session.outputs { session.removeOutput(output) }
         for input in session.inputs { session.removeInput(input) }
+        cameras.removeAll()
     }
 
-    private func updateRotation(angle: CGFloat) {
-        desiredRotation = angle
-        guard photoDelegate == nil, movieDelegate == nil else { return }
-        // The saved image uses the same right-angle orientation as the visible viewfinder.
+    private func addSingleCamera(_ device: AVCaptureDevice, facing: CameraFacing) throws {
+        let camera = Camera(device: device, layer: preview.layer(for: facing))
+        let input = try AVCaptureDeviceInput(device: device)
+        guard session.canAddInput(input) else { throw Failure.configuration("canAddInput") }
+        session.addInput(input)
+        guard session.canAddOutput(camera.photos) else { throw Failure.configuration("canAddOutput(photos)") }
+        session.addOutput(camera.photos)
+        guard session.canAddOutput(movies) else { throw Failure.configuration("canAddOutput(movies)") }
+        session.addOutput(movies)
+        cameras[facing] = camera
+    }
+
+    private func addMultiCamCamera(_ device: AVCaptureDevice, facing: CameraFacing) throws {
+        let camera = Camera(device: device, layer: preview.layer(for: facing))
+        let input = try AVCaptureDeviceInput(device: device)
+        try setMultiCamFormat(for: input, maxWidth: 1920, maxHeight: 1440)
+        guard session.canAddInput(input) else { throw Failure.configuration("canAddInput") }
+        session.addInputWithNoConnections(input)
+        guard let port = input.ports.first(where: { $0.mediaType == .video }) else {
+            throw Failure.configuration("video port")
+        }
+        camera.layer.setSessionWithNoConnection(session)
+        try connect(AVCaptureConnection(inputPort: port, videoPreviewLayer: camera.layer), facing: facing)
+        try addOutput(camera.photos, port: port, facing: facing)
+        if facing == .front { try addOutput(movies, port: port, facing: facing) }
+        cameras[facing] = camera
+    }
+
+    private func setMultiCamFormat(for input: AVCaptureDeviceInput, maxWidth: Int32, maxHeight: Int32) throws {
+        let device = input.device
+        let candidates = device.formats.filter { format in
+            let size = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
+            return format.isMultiCamSupported && size.width <= maxWidth && size.height <= maxHeight
+                && format.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= 30 && $0.maxFrameRate >= 30 }
+        }
+        let binned = candidates.filter(\.isVideoBinned)
+        let formats = maxWidth <= 1280 && !binned.isEmpty ? binned : candidates
+        guard let format = formats.max(by: { lhs, rhs in
+            let left = CMVideoFormatDescriptionGetDimensions(lhs.formatDescription)
+            let right = CMVideoFormatDescriptionGetDimensions(rhs.formatDescription)
+            return left.width * left.height < right.width * right.height
+        }) else {
+            throw Failure.configuration("MultiCam format")
+        }
+        try device.lockForConfiguration()
+        device.activeFormat = format
+        device.unlockForConfiguration()
+        input.videoMinFrameDurationOverride = CMTime(value: 1, timescale: 30)
+    }
+
+    private func addOutput(_ output: AVCaptureOutput, port: AVCaptureInput.Port, facing: CameraFacing) throws {
+        guard session.canAddOutput(output) else { throw Failure.configuration("canAddOutput") }
+        session.addOutputWithNoConnections(output)
+        try connect(AVCaptureConnection(inputPorts: [port], output: output), facing: facing)
+    }
+
+    private func connect(_ connection: AVCaptureConnection, facing: CameraFacing) throws {
+        guard session.canAddConnection(connection) else { throw Failure.configuration("canAddConnection") }
+        session.addConnection(connection)
+        configure(connection, facing: facing)
+    }
+
+    private func configure(_ connection: AVCaptureConnection, facing: CameraFacing) {
+        if connection.isVideoMirroringSupported {
+            connection.automaticallyAdjustsVideoMirroring = false
+            connection.isVideoMirrored = facing == .front
+        }
+        if connection.isVideoStabilizationSupported {
+            connection.preferredVideoStabilizationMode = .off
+        }
+    }
+
+    private func updateRotation(angle: CGFloat, facing: CameraFacing) {
+        guard let camera = cameras[facing] else { return }
+        camera.desiredRotation = angle
+        guard !capturingPhoto, movieDelegate == nil else { return }
         let angle = ((angle / 90).rounded() * 90).truncatingRemainder(dividingBy: 360)
-        for connection in [preview.layer.connection, photos.connection(with: .video), movies.connection(with: .video)].compactMap({ $0 }) {
+        let movie = facing == (mode == .back ? .back : .front) ? movies.connection(with: .video) : nil
+        for connection in [camera.layer.connection, camera.photos.connection(with: .video), movie].compactMap({ $0 }) {
             if connection.isVideoRotationAngleSupported(angle) { connection.videoRotationAngle = angle }
         }
     }
 
-    func focus(at point: CGPoint) {
-        guard let device, session.isRunning, (0...1).contains(point.x), (0...1).contains(point.y) else { return }
+    func focus(at point: CGPoint, facing: CameraFacing) {
+        guard let device = cameras[facing]?.device, session.isRunning,
+              (0...1).contains(point.x), (0...1).contains(point.y) else { return }
         do {
             try device.lockForConfiguration()
             defer { device.unlockForConfiguration() }
@@ -216,30 +352,64 @@ actor SelfieCameraSession {
         }
     }
 
-    func takePhoto() async throws -> UIImage {
+    func takePhoto(primary: CameraFacing, corner: PiPCorner) async throws -> CapturedPhoto {
         try Task.checkCancellation()
-        _ = try captureConnection(for: photos, inFlight: photoDelegate != nil, event: "takePhoto preflight")
+        let facings = mode == .dual ? [primary, primary.other] : [primary]
+        let outputs = try facings.map { facing in
+            guard let output = cameras[facing]?.photos else { throw Failure.missingCamera }
+            _ = try captureConnection(for: output, inFlight: capturingPhoto, event: "takePhoto preflight")
+            return output
+        }
+
+        capturingPhoto = true
         defer {
-            photoDelegate = nil
-            updateRotation(angle: desiredRotation)
+            capturingPhoto = false
+            refreshRotation()
         }
-        let data = try await withCheckedThrowingContinuation { continuation in
-            let delegate = PhotoDelegate(continuation)
-            photoDelegate = delegate
-            photos.capturePhoto(with: AVCapturePhotoSettings(), delegate: delegate)
+        let (results, continuation) = AsyncStream<(CameraFacing, Result<Data, any Error>)>.makeStream()
+        let delegates = facings.map { facing in
+            PhotoDelegate { result in continuation.yield((facing, result)) }
         }
-        guard let image = UIImage(data: data) else {
-            let failure = Failure.capture("UIImage could not decode photo data")
-            CameraDiagnostics.log("takePhoto", error: failure)
-            throw failure
+        // Submit both shutters on the session executor before awaiting either result.
+        for (output, delegate) in zip(outputs, delegates) {
+            let settings = AVCapturePhotoSettings()
+            if mode == .dual { settings.photoQualityPrioritization = .speed }
+            output.capturePhoto(with: settings, delegate: delegate)
         }
-        return SelfieFraming.cropPhoto(image)
+
+        // Keep draining callbacks if the UI cancels so a retake cannot overlap a pending shutter.
+        let count = outputs.count
+        let images = await Task {
+            var received: [CameraFacing: Result<Data, any Error>] = [:]
+            for await (facing, result) in results {
+                received[facing] = result
+                if received.count == count { break }
+            }
+            return received
+        }.value
+        withExtendedLifetime(delegates) { continuation.finish() }
+        try Task.checkCancellation()
+
+        func image(for facing: CameraFacing) throws -> UIImage {
+            guard let result = images[facing], let image = UIImage(data: try result.get()) else {
+                throw Failure.capture("photo data missing or unreadable")
+            }
+            return SelfieFraming.cropPhoto(image)
+        }
+        return try CapturedPhoto(
+            image: image(for: primary), secondary: mode == .dual ? image(for: primary.other) : nil,
+            primaryCamera: primary, corner: corner
+        )
+    }
+
+    private func refreshRotation() {
+        for (facing, camera) in cameras { updateRotation(angle: camera.desiredRotation, facing: facing) }
     }
 
     func record(to url: URL, started: @escaping @Sendable () -> Void) async throws {
         try Task.checkCancellation()
         let connection = try captureConnection(for: movies, inFlight: movieDelegate != nil, event: "record preflight")
-        let cameraType = device?.deviceType.rawValue ?? "unknown"
+        let cameraType = cameras[mode == .back ? .back : .front]?.device.deviceType.rawValue ?? "unknown"
         let codec = movies.outputSettings(for: connection)[AVVideoCodecKey] as? String ?? "default"
         CameraDiagnostics.log(
             "record startRecording device=\(cameraType) preset=\(session.sessionPreset.rawValue) "
@@ -248,7 +418,7 @@ actor SelfieCameraSession {
         )
         defer {
             movieDelegate = nil
-            updateRotation(angle: desiredRotation)
+            refreshRotation()
         }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
             let delegate = MovieDelegate(continuation, started: started)
@@ -280,11 +450,11 @@ actor SelfieCameraSession {
 }
 
 private final class PhotoDelegate: NSObject, AVCapturePhotoCaptureDelegate {
-    private let completion: CheckedContinuation<Data, any Error>
+    private let completion: @Sendable (Result<Data, any Error>) -> Void
     // AVFoundation calls all photo delegate methods on one queue.
     private var processed: Result<Data, any Error>?
 
-    init(_ completion: CheckedContinuation<Data, any Error>) {
+    init(_ completion: @escaping @Sendable (Result<Data, any Error>) -> Void) {
         self.completion = completion
     }
 
@@ -304,13 +474,13 @@ private final class PhotoDelegate: NSObject, AVCapturePhotoCaptureDelegate {
     ) {
         if let error {
             CameraDiagnostics.log("PhotoDelegate didFinishCapture", error: error)
-            completion.resume(throwing: error)
+            completion(.failure(error))
         } else if let processed {
-            completion.resume(with: processed)
+            completion(processed)
         } else {
             let failure = SelfieCameraSession.Failure.capture("photo data missing")
             CameraDiagnostics.log("PhotoDelegate didFinishCapture", error: failure)
-            completion.resume(throwing: failure)
+            completion(.failure(failure))
         }
     }
 }
