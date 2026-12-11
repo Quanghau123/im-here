@@ -44,7 +44,7 @@ struct FriendsView: View {
                         .multilineTextAlignment(.center)
                 }
                 .padding(24)
-                .glassCard()
+                .glassCard(cornerRadius: 24)
                 .padding(24)
             } else if social.session == nil {
                 FriendsAuthCard()
@@ -138,7 +138,7 @@ struct FriendsView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
-                .glassCard()
+                .glassCard(cornerRadius: 16)
             }
             .buttonStyle(.plain)
 
@@ -161,7 +161,7 @@ struct FriendsView: View {
                     }
                 }
                 .frame(maxHeight: 240)
-                .glassCard()
+                .glassCard(cornerRadius: 16)
             }
         }
         .padding(.horizontal, 20)
@@ -197,7 +197,7 @@ struct FriendsView: View {
                         .multilineTextAlignment(.center)
                         .padding(24)
                         .frame(maxWidth: .infinity)
-                        .glassCard()
+                        .glassCard(cornerRadius: 22)
                 } else {
                     ForEach(dayGroups) { group in
                         VStack(alignment: .leading, spacing: 8) {
@@ -224,7 +224,7 @@ struct FriendsView: View {
                             }
                         }
                         .padding(12)
-                        .glassCard()
+                        .glassCard(cornerRadius: 22)
                     }
                 }
             }
@@ -336,7 +336,7 @@ private struct ZoomedMomentsViewer: View {
         return VStack(spacing: 14) {
             ZStack {
                 if item.mediaType == "video", let url = item.mediaURL {
-                    LoopingVideoView(url: url, isPlaying: activeId == item.id)
+                    LoopingVideoView(url: url, revision: 0, isActive: activeId == item.id, loops: true, playOnceToken: 0)
                 } else if let url = item.mediaURL {
                     AsyncImage(url: url) { image in
                         image.resizable().scaledToFill()
@@ -461,7 +461,7 @@ private struct FriendsAuthCard: View {
                 .foregroundStyle(sky.ink)
             }
             .padding(20)
-            .glassCard()
+            .glassCard(cornerRadius: 26)
             .padding(20)
         }
     }
