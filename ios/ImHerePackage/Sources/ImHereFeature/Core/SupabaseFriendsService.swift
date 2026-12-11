@@ -1,0 +1,455 @@
+import Foundation
+import Observation
+
+public struct SocialProfile: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let username: String
+    public let displayName: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id, username
+        case displayName = "display_name"
+    }
+}
+
+public struct FriendshipRow: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let requesterId: String
+    public let addresseeId: String
+    public let status: String
+    public let createdAt: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id, status
+        case requesterId = "requester_id"
+        case addresseeId = "addressee_id"
+        case createdAt = "created_at"
+    }
+}
+
+public struct FriendshipItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let requesterId: String
+    public let addresseeId: String
+    public let status: String
+    public let createdAt: Date
+    public let otherProfile: SocialProfile
+}
+
+public struct MomentReactionRow: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let momentId: String
+    public let userId: String
+    public let emoji: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id, emoji
+        case momentId = "moment_id"
+        case userId = "user_id"
+    }
+}
+
+public struct MomentRow: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let senderId: String
+    public let mediaPath: String
+    public let mediaType: String
+    public let caption: String
+    public let createdAt: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id, caption
+        case senderId = "sender_id"
+        case mediaPath = "media_path"
+        case mediaType = "media_type"
+        case createdAt = "created_at"
+    }
+}
+
+public struct MomentItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let senderId: String
+    public let mediaPath: String
+    public let mediaURL: URL?
+    public let mediaType: String
+    public let caption: String
+    public let createdAt: Date
+    public let sender: SocialProfile?
+    public let reactions: [MomentReactionRow]
+}
+
+public struct SupabaseSession: Codable, Equatable, Sendable {
+    public let accessToken: String
+    public let refreshToken: String
+    public let userId: String
+    public let email: String
+}
+
+@MainActor @Observable
+public final class SupabaseFriendsService {
+    public private(set) var session: SupabaseSession?
+    public private(set) var profile: SocialProfile?
+    public private(set) var friendships: [FriendshipItem] = []
+    public private(set) var moments: [MomentItem] = []
+    public private(set) var loading = false
+    public private(set) var authBusy = false
+    public var errorMessage: String?
+
+    @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let sessionStorageKey = "imhere.supabase.session"
+    @ObservationIgnored private let baseURL: String
+    @ObservationIgnored private let anonKey: String
+
+    public var isConfigured: Bool {
+        !baseURL.isEmpty && anonKey.count > 20 && !anonKey.contains("YOUR_SUPABASE")
+    }
+
+    public var friends: [FriendshipItem] {
+        friendships.filter { $0.status == "accepted" }
+    }
+
+    public var incomingRequests: [FriendshipItem] {
+        friendships.filter { $0.status == "pending" && $0.addresseeId == session?.userId }
+    }
+
+    public var outgoingRequests: [FriendshipItem] {
+        friendships.filter { $0.status == "pending" && $0.requesterId == session?.userId }
+    }
+
+    public init() {
+        let info = Bundle.main.infoDictionary
+        let rawURL = (info?["SUPABASE_URL"] as? String)
+            ?? ProcessInfo.processInfo.environment["SUPABASE_URL"]
+            ?? ""
+        let rawKey = (info?["SUPABASE_ANON_KEY"] as? String)
+            ?? ProcessInfo.processInfo.environment["SUPABASE_ANON_KEY"]
+            ?? ""
+
+        if let url = URL(string: rawURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+           let scheme = url.scheme,
+           let host = url.host,
+           scheme == "https",
+           !host.contains("YOUR_PROJECT_REF") {
+            self.baseURL = "\(scheme)://\(host)"
+        } else {
+            self.baseURL = ""
+        }
+        self.anonKey = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        if let data = defaults.data(forKey: sessionStorageKey),
+           let saved = try? JSONDecoder().decode(SupabaseSession.self, from: data) {
+            self.session = saved
+        }
+    }
+
+    public func refreshAll() async {
+        guard let session, isConfigured else { return }
+        loading = true
+        defer { loading = false }
+
+        do {
+            let userId = session.userId
+            let profData = try await request(
+                "GET",
+                "/rest/v1/profiles?id=eq.\(userId)&select=id,username,display_name",
+                token: session.accessToken
+            )
+            let myProfile = try JSONDecoder().decode([SocialProfile].self, from: profData).first
+            self.profile = myProfile
+
+            let fData = try await request(
+                "GET",
+                "/rest/v1/friendships?or=(requester_id.eq.\(userId),addressee_id.eq.\(userId))&select=id,requester_id,addressee_id,status,created_at&order=created_at.desc",
+                token: session.accessToken
+            )
+            let fRows = try JSONDecoder().decode([FriendshipRow].self, from: fData)
+            let otherIds = Array(Set(fRows.map { $0.requesterId == userId ? $0.addresseeId : $0.requesterId }))
+
+            var profileMap: [String: SocialProfile] = [:]
+            if let myProfile { profileMap[userId] = myProfile }
+            if !otherIds.isEmpty {
+                let inClause = otherIds.joined(separator: ",")
+                let othersData = try await request(
+                    "GET",
+                    "/rest/v1/profiles?id=in.(\(inClause))&select=id,username,display_name",
+                    token: session.accessToken
+                )
+                for p in try JSONDecoder().decode([SocialProfile].self, from: othersData) {
+                    profileMap[p.id] = p
+                }
+            }
+
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            let fallbackIso = ISO8601DateFormatter()
+
+            func parseDate(_ raw: String) -> Date {
+                iso.date(from: raw) ?? fallbackIso.date(from: raw) ?? .now
+            }
+
+            self.friendships = fRows.compactMap { row in
+                let otherId = row.requesterId == userId ? row.addresseeId : row.requesterId
+                guard let other = profileMap[otherId] else { return nil }
+                return FriendshipItem(
+                    id: row.id,
+                    requesterId: row.requesterId,
+                    addresseeId: row.addresseeId,
+                    status: row.status,
+                    createdAt: parseDate(row.createdAt),
+                    otherProfile: other
+                )
+            }
+
+            let mData = try await request(
+                "GET",
+                "/rest/v1/moments?select=id,sender_id,media_path,media_type,caption,created_at&order=created_at.desc&limit=80",
+                token: session.accessToken
+            )
+            let mRows = try JSONDecoder().decode([MomentRow].self, from: mData)
+            let mIds = mRows.map(\.id)
+            var reactionsByMoment: [String: [MomentReactionRow]] = [:]
+            if !mIds.isEmpty {
+                let rData = try await request(
+                    "GET",
+                    "/rest/v1/moment_reactions?moment_id=in.(\(mIds.joined(separator: ",")))&select=id,moment_id,user_id,emoji",
+                    token: session.accessToken
+                )
+                for r in try JSONDecoder().decode([MomentReactionRow].self, from: rData) {
+                    reactionsByMoment[r.momentId, default: []].append(r)
+                }
+            }
+
+            self.moments = mRows.map { row in
+                MomentItem(
+                    id: row.id,
+                    senderId: row.senderId,
+                    mediaPath: row.mediaPath,
+                    mediaURL: URL(string: "\(baseURL)/storage/v1/object/public/moments/\(row.mediaPath)"),
+                    mediaType: row.mediaType,
+                    caption: row.caption,
+                    createdAt: parseDate(row.createdAt),
+                    sender: profileMap[row.senderId],
+                    reactions: reactionsByMoment[row.id] ?? []
+                )
+            }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func signIn(email: String, password: String) async {
+        guard isConfigured, !authBusy else { return }
+        authBusy = true
+        defer { authBusy = false }
+        do {
+            let payload = try JSONSerialization.data(withJSONObject: [
+                "email": email.trimmingCharacters(in: .whitespacesAndNewlines),
+                "password": password,
+            ])
+            let data = try await request("POST", "/auth/v1/token?grant_type=password", body: payload, token: nil)
+            let session = try parseAuthResponse(data, email: email)
+            saveSession(session)
+            await refreshAll()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func signUp(email: String, password: String, username: String, displayName: String) async {
+        guard isConfigured, !authBusy else { return }
+        let cleanUsername = username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard cleanUsername.range(of: "^[a-z0-9_]{3,24}$", options: .regularExpression) != nil else {
+            errorMessage = "Username gồm 3–24 ký tự thường, số hoặc dấu gạch dưới."
+            return
+        }
+        authBusy = true
+        defer { authBusy = false }
+        do {
+            let payload = try JSONSerialization.data(withJSONObject: [
+                "email": email.trimmingCharacters(in: .whitespacesAndNewlines),
+                "password": password,
+            ])
+            let data = try await request("POST", "/auth/v1/signup", body: payload, token: nil)
+            let session = try parseAuthResponse(data, email: email)
+            saveSession(session)
+
+            let profilePayload = try JSONSerialization.data(withJSONObject: [
+                "id": session.userId,
+                "username": cleanUsername,
+                "display_name": displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? cleanUsername
+                    : displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+            ])
+            _ = try await request(
+                "POST",
+                "/rest/v1/profiles",
+                body: profilePayload,
+                token: session.accessToken,
+                prefer: "return=minimal"
+            )
+            await refreshAll()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func signOut() {
+        saveSession(nil)
+        profile = nil
+        friendships = []
+        moments = []
+    }
+
+    public func sendFriendRequest(username: String) async {
+        guard let session else { return }
+        let target = username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !target.isEmpty else { return }
+        do {
+            let data = try await request(
+                "GET",
+                "/rest/v1/profiles?username=eq.\(target)&select=id,username,display_name",
+                token: session.accessToken
+            )
+            guard let found = try JSONDecoder().decode([SocialProfile].self, from: data).first else {
+                errorMessage = "Không tìm thấy @\(target)."
+                return
+            }
+            guard found.id != session.userId else {
+                errorMessage = "Không thể kết bạn với chính mình."
+                return
+            }
+            let body = try JSONSerialization.data(withJSONObject: [
+                "requester_id": session.userId,
+                "addressee_id": found.id,
+                "status": "pending",
+            ])
+            _ = try await request("POST", "/rest/v1/friendships", body: body, token: session.accessToken, prefer: "return=minimal")
+            await refreshAll()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func acceptRequest(id: String) async {
+        guard let session else { return }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["status": "accepted"])
+            _ = try await request("PATCH", "/rest/v1/friendships?id=eq.\(id)", body: body, token: session.accessToken, prefer: "return=minimal")
+            await refreshAll()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func removeFriendship(id: String) async {
+        guard let session else { return }
+        do {
+            _ = try await request("DELETE", "/rest/v1/friendships?id=eq.\(id)", token: session.accessToken)
+            await refreshAll()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func toggleReaction(momentId: String, emoji: String) async {
+        guard let session else { return }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: [
+                "moment_id": momentId,
+                "user_id": session.userId,
+                "emoji": emoji,
+            ])
+            _ = try await request(
+                "POST",
+                "/rest/v1/moment_reactions?on_conflict=moment_id,user_id",
+                body: body,
+                token: session.accessToken,
+                prefer: "resolution=merge-duplicates,return=minimal"
+            )
+            await refreshAll()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Tự động chia sẻ ảnh hoặc video vừa chấm công ở Hôm nay tới tất cả bạn bè.
+    public func autoShareCapture(fileURL: URL, isVideo: Bool, kind: PhotoKind) async {
+        guard let session, isConfigured, FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        do {
+            let bytes = try Data(contentsOf: fileURL)
+            let ext = isVideo ? "mp4" : "jpg"
+            let mime = isVideo ? "video/mp4" : "image/jpeg"
+            let mediaPath = "\(session.userId)/\(Int(Date().timeIntervalSince1970 * 1000)).\(ext)"
+
+            guard let uploadURL = URL(string: "\(baseURL)/storage/v1/object/moments/\(mediaPath)") else { return }
+            var req = URLRequest(url: uploadURL)
+            req.httpMethod = "POST"
+            req.httpBody = bytes
+            req.setValue(anonKey, forHTTPHeaderField: "apikey")
+            req.setValue("Bearer \(session.accessToken)", forHTTPHeaderField: "Authorization")
+            req.setValue(mime, forHTTPHeaderField: "Content-Type")
+            req.setValue("false", forHTTPHeaderField: "x-upsert")
+            let (_, uploadResp) = try await URLSession.shared.data(for: req)
+            guard let http = uploadResp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
+
+            let caption = kind == .checkOut ? "Ra về rồi" : "Có mặt"
+            let body = try JSONSerialization.data(withJSONObject: [
+                "sender_id": session.userId,
+                "media_path": mediaPath,
+                "media_type": isVideo ? "video" : "photo",
+                "caption": caption,
+            ])
+            _ = try await request("POST", "/rest/v1/moments", body: body, token: session.accessToken, prefer: "return=minimal")
+            await refreshAll()
+        } catch {
+            // Chạy nền im lặng để không làm gián đoạn luồng chấm công.
+        }
+    }
+
+    private func saveSession(_ next: SupabaseSession?) {
+        self.session = next
+        if let next, let encoded = try? JSONEncoder().encode(next) {
+            defaults.set(encoded, forKey: sessionStorageKey)
+        } else {
+            defaults.removeObject(forKey: sessionStorageKey)
+        }
+    }
+
+    private func parseAuthResponse(_ data: Data, email: String) throws -> SupabaseSession {
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let access = json["access_token"] as? String,
+              let user = json["user"] as? [String: Any],
+              let uid = user["id"] as? String
+        else {
+            throw NSError(domain: "Supabase", code: 401, userInfo: [NSLocalizedDescriptionKey: "Xác thực thất bại."])
+        }
+        let refresh = json["refresh_token"] as? String ?? ""
+        return SupabaseSession(accessToken: access, refreshToken: refresh, userId: uid, email: email)
+    }
+
+    private func request(
+        _ method: String,
+        _ path: String,
+        body: Data? = nil,
+        token: String?,
+        prefer: String? = nil
+    ) async throws -> Data {
+        guard let url = URL(string: "\(baseURL)\(path)") else {
+            throw NSError(domain: "Supabase", code: 400, userInfo: [NSLocalizedDescriptionKey: "URL không hợp lệ."])
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.httpBody = body
+        req.setValue(anonKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(token ?? anonKey)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let prefer { req.setValue(prefer, forHTTPHeaderField: "Prefer") }
+        let (data, response) = try await URLSession.shared.data(for: req)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["message"] as? String
+                ?? "HTTP \(http.statusCode)"
+            throw NSError(domain: "Supabase", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: msg])
+        }
+        return data
+    }
+}

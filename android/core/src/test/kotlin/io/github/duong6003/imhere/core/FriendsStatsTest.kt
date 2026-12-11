@@ -1,0 +1,62 @@
+package io.github.duong6003.imhere.core
+
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+
+class FriendsStatsTest {
+    private val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+
+    private fun instant(year: Int, month: Int, day: Int, hour: Int, minute: Int) =
+        ZonedDateTime.of(year, month, day, hour, minute, 0, 0, zone).toInstant()
+
+    @Test
+    fun `groups moments by day newest first`() {
+        val moments = listOf(
+            FriendMomentInput("1", "u1", "Có mặt", instant(2026, 12, 11, 8, 30)),
+            FriendMomentInput("2", "u1", "Ra về rồi", instant(2026, 12, 11, 17, 45)),
+            FriendMomentInput("3", "u2", "Có mặt", instant(2026, 12, 10, 9, 5)),
+        )
+
+        val groups = FriendsStats.groupMomentsByDay(moments, zone) { it.createdAt }
+        assertEquals(2, groups.size)
+        assertEquals("Ngày 11/12/2026", groups[0].title)
+        assertEquals(2, groups[0].items.size)
+        assertEquals("Ngày 10/12/2026", groups[1].title)
+        assertEquals(1, groups[1].items.size)
+    }
+
+    @Test
+    fun `computes missing check-in, missing check-out, and absent days`() {
+        val moments = listOf(
+            FriendMomentInput("1", "u1", "Có mặt", instant(2026, 12, 11, 8, 30)),
+            FriendMomentInput("2", "u1", "Ra về rồi", instant(2026, 12, 11, 17, 45)),
+            FriendMomentInput("3", "u2", "Có mặt", instant(2026, 12, 11, 9, 5)),
+            FriendMomentInput("4", "u1", "Ra về rồi", instant(2026, 12, 10, 18, 0)),
+        )
+
+        val people = listOf(
+            FriendStatsPerson("u1", "An", "an"),
+            FriendStatsPerson("u2", "Bình", "binh"),
+        )
+
+        val stats = FriendsStats.computeAttendanceStats(
+            people = people,
+            moments = moments,
+            startDate = LocalDate.of(2026, 12, 10),
+            endDate = LocalDate.of(2026, 12, 11),
+            workdaysOnly = true,
+            zone = zone,
+        )
+
+        assertEquals(1, stats[0].completeDays)
+        assertEquals(listOf("10/12"), stats[0].missingCheckInDays)
+        assertEquals(emptyList<String>(), stats[0].missingAllDays)
+
+        assertEquals(0, stats[1].completeDays)
+        assertEquals(listOf("10/12"), stats[1].missingAllDays)
+        assertEquals(listOf("11/12"), stats[1].missingCheckOutDays)
+    }
+}
