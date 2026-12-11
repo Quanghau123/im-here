@@ -54,6 +54,7 @@ internal class AttendanceViewModel(
         private set
     var mediaRevision by mutableIntStateOf(0)
         private set
+    var onCaptureSaved: ((File, Boolean, PhotoKind) -> Unit)? = null
 
     var capture by mutableStateOf(CaptureTarget.restore(savedState["capture"]))
         private set
@@ -337,6 +338,12 @@ internal class AttendanceViewModel(
             }
         }) {
             layout.corner?.let { cameraPreferences.edit().putString("pipCorner", it.name).apply() }
+            val savedFileName = buildString {
+                append(target.day)
+                if (target.kind == PhotoKind.checkOut) append("-out")
+                append(if (video == null) ".jpg" else ".mp4")
+            }
+            onCaptureSaved?.invoke(store.photoPath(savedFileName), video != null, target.kind)
             if (target.retake) mediaRevision++ else captureFeedback = CaptureFeedback(target.day, target.kind, previous)
             closeCapture()
         }

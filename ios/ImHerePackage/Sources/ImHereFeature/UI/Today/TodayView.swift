@@ -5,6 +5,7 @@ import UIKit
 /// Chỉ riêng màn này đọc đồng hồ theo phút (P2-23).
 struct TodayView: View {
     @Environment(AttendanceStore.self) private var store
+    @Environment(SupabaseFriendsService.self) private var friendsService
     @Environment(\.sky) private var sky
     @Environment(\.todayStart) private var todayStart
     @Environment(\.clock) private var clock
@@ -481,8 +482,30 @@ struct TodayView: View {
                 let cacheKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkIn, time: savedTime, size: .card)
                 await ThumbnailCache.shared.prime(poster, key: cacheKey, size: .card)
 
+                let isVideoCapture: Bool = {
+                    if case .video = media { return true }
+                    return false
+                }()
+                let sharedURL = isVideoCapture
+                    ? store.videoURL(for: dayKey, kind: .checkOut)
+                    : store.checkOutPhotoURL(for: dayKey)
+                if let sharedURL {
+                    Task { await friendsService.autoShareCapture(fileURL: sharedURL, isVideo: isVideoCapture, kind: .checkOut) }
+                }
+
                 fadeOutHoldBorderOnSuccess()
                 triggerCaptureCelebration()
+
+                let isVideoCapture: Bool = {
+                    if case .video = media { return true }
+                    return false
+                }()
+                let sharedURL = isVideoCapture
+                    ? store.videoURL(for: dayKey, kind: .checkIn)
+                    : store.photoURL(for: dayKey)
+                if let sharedURL {
+                    Task { await friendsService.autoShareCapture(fileURL: sharedURL, isVideo: isVideoCapture, kind: .checkIn) }
+                }
             } catch {
                 displayedStreakOverride = nil
                 displayedFlameOverride = nil
@@ -572,6 +595,17 @@ struct TodayView: View {
                 ThumbnailCache.shared.bumpRevision(dayKey: dayKey, kind: .checkOut)
                 let cacheKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkOut, time: captureTime, size: .card)
                 await ThumbnailCache.shared.prime(poster, key: cacheKey, size: .card)
+
+                let isVideoCapture: Bool = {
+                    if case .video = media { return true }
+                    return false
+                }()
+                let sharedURL = isVideoCapture
+                    ? store.videoURL(for: dayKey, kind: .checkOut)
+                    : store.checkOutPhotoURL(for: dayKey)
+                if let sharedURL {
+                    Task { await friendsService.autoShareCapture(fileURL: sharedURL, isVideo: isVideoCapture, kind: .checkOut) }
+                }
             } catch {
                 displayedFlameOverride = nil
                 checkOutPhotoOnTop = false

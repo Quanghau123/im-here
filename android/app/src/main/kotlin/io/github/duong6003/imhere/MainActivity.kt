@@ -85,7 +85,11 @@ import io.github.duong6003.imhere.core.DayText
 import io.github.duong6003.imhere.core.PhotoKind
 import io.github.duong6003.imhere.core.StreakRules
 import io.github.duong6003.imhere.core.dayKey
+import io.github.duong6003.imhere.friends.FriendsScreen
+import io.github.duong6003.imhere.friends.FriendsViewModel
 import io.github.duong6003.imhere.ui.LocalSky
+import io.github.duong6003.imhere.friends.FriendsScreen
+import io.github.duong6003.imhere.friends.FriendsViewModel
 import io.github.duong6003.imhere.ui.LocalSkyBackdrop
 import io.github.duong6003.imhere.ui.LocalStaticGlass
 import io.github.duong6003.imhere.ui.AppMotionScale
@@ -119,6 +123,7 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val attendance by viewModels<AttendanceViewModel>()
+    private val friendsVm by viewModels<FriendsViewModel>()
     private val app get() = application as ImHereApplication
 
     override fun onResume() {
@@ -143,6 +148,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) handleDestination(intent)
+        attendance.onCaptureSaved = friendsVm::autoShareCapture
         val preferences = app.visualPreferences
         val motionScale = AppMotionScale(animationScale())
         val compose = ComposeView(this)
@@ -158,6 +164,7 @@ class MainActivity : ComponentActivity() {
             }
             AttendanceApp(
                 attendance = attendance,
+                friendsVm = friendsVm,
                 motion = rememberVisualMotion(motionScale),
                 visual = visual,
                 onVisualChange = { next ->
@@ -185,6 +192,7 @@ private sealed interface AppRoute {
 
 private enum class AppTab(val label: String, val icon: Int) {
     Today("Hôm nay", R.drawable.ic_today),
+    Friends("Bạn bè", R.drawable.ic_friends),
     History("Lịch sử", R.drawable.ic_history),
     Settings("Cài đặt", R.drawable.ic_settings),
 }
@@ -235,6 +243,7 @@ private fun appTime(mode: Sky.Mode): Pair<Instant, ZoneId> {
 @OptIn(ExperimentalSharedTransitionApi::class)
 private fun AttendanceApp(
     attendance: AttendanceViewModel,
+    friendsVm: FriendsViewModel,
     motion: VisualMotion,
     visual: VisualPreferences,
     onVisualChange: (VisualPreferences) -> Unit,
@@ -449,6 +458,11 @@ private fun AttendanceApp(
                                                     },
                                                 )
                                             }
+                                            AppTab.Friends -> FriendsScreen(
+                                                friendsVm = friendsVm,
+                                                now = now,
+                                                zone = zone,
+                                            )
                                             AppTab.History -> HistoryScreen(snapshot, now, zone, photoFile, visual.companion) {
                                                 if (!transitioning) openDay(it)
                                             }
@@ -536,7 +550,7 @@ private fun AttendanceScenery(
     content: @Composable () -> Unit,
 ) {
     val skyBackdrop = rememberLayerBackdrop()
-    val recordContent = visibleTab == AppTab.History || visibleTab == AppTab.Settings
+    val recordContent = visibleTab == AppTab.History || visibleTab == AppTab.Settings || visibleTab == AppTab.Friends
     val staticGlass = recordContent || detailVisible || cameraVisible
     val staticSky = motion.ambientPaused || staticGlass
     val density = LocalDensity.current
@@ -588,7 +602,7 @@ private fun FloatingTabs(selected: AppTab, onSelect: (AppTab) -> Unit, modifier:
                 Modifier.clip(CircleShape)
                     .background(if (active) sky.track else Color.Transparent)
                     .selectable(active, role = Role.Tab) { onSelect(tab) }
-                    .heightIn(min = 52.dp).widthIn(min = 92.dp).padding(horizontal = 9.dp, vertical = 5.dp),
+                    .heightIn(min = 52.dp).widthIn(min = 74.dp).padding(horizontal = 8.dp, vertical = 5.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {

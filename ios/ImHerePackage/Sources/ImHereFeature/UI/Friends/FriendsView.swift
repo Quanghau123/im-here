@@ -1,0 +1,638 @@
+import SwiftUI
+
+struct FriendsView: View {
+    @Environment(SupabaseFriendsService.self) private var social
+    @Environment(AttendanceStore.self) private var store
+    @Environment(\.sky) private var sky
+    @Environment(\.todayStart) private var todayStart
+
+    @State private var filterUserId: String?
+    @State private var dropdownOpen = false
+    @State private var friendsSheetOpen = false
+    @State private var statsSheetOpen = false
+    @State private var viewerSelection: String?
+
+    private var filteredMoments: [MomentItem] {
+        guard let filterUserId else { return social.moments }
+        return social.moments.filter { $0.senderId == filterUserId }
+    }
+
+    private var dayGroups: [FriendDayGroup<MomentItem>] {
+        FriendsStats.groupMomentsByDay(filteredMoments, calendar: store.calendar) { $0.createdAt }
+    }
+
+    private var selectedLabel: String {
+        if let filterUserId,
+           let match = social.friends.first(where: { $0.otherProfile.id == filterUserId }) {
+            return match.otherProfile.displayName
+        }
+        return "Tất cả bạn bè (\(social.friends.count))"
+    }
+
+    var body: some View {
+        ZStack {
+            SkyBackground()
+
+            if !social.isConfigured {
+                VStack(spacing: 10) {
+                    Text("Chưa kết nối Supabase")
+                        .font(.system(.title2, design: .rounded, weight: .bold))
+                        .foregroundStyle(sky.ink)
+                    Text("Thêm SUPABASE_URL và SUPABASE_ANON_KEY vào Info.plist hoặc scheme environment để dùng tab Bạn bè.")
+                        .font(.subheadline)
+                        .foregroundStyle(sky.inkSecondary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(24)
+                .glassCard()
+                .padding(24)
+            } else if social.session == nil {
+                FriendsAuthCard()
+            } else {
+                VStack(spacing: 10) {
+                    headerRow
+                    dropdownSection
+                    feedScroll
+                }
+                .padding(.top, 12)
+            }
+        }
+        .task {
+            await social.refreshAll()
+        }
+        .sheet(isPresented: $friendsSheetOpen) {
+            FriendsManagementSheet()
+        }
+        .sheet(isPresented: $statsSheetOpen) {
+            FriendsStatsSheet(filterUserId: filterUserId, now: todayStart)
+        }
+        .fullScreenCover(item: Binding(
+            get: { viewerSelection.map { ViewerTarget(id: $0) } },
+            set: { viewerSelection = $0?.id }
+        )) { target in
+            ZoomedMomentsViewer(moments: filteredMoments, initialId: target.id)
+        }
+        .alert("Bạn bè", isPresented: Binding(
+            get: { social.errorMessage != nil },
+            set: { if !$0 { social.errorMessage = nil } }
+        )) {
+            Button("Đóng", role: .cancel) {}
+        } message: {
+            Text(social.errorMessage ?? "")
+        }
+    }
+
+    private var headerRow: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Bạn bè")
+                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .foregroundStyle(sky.ink)
+                Text("@\(social.profile?.username ?? "user") · \(social.friends.count) bạn")
+                    .font(.footnote)
+                    .foregroundStyle(sky.inkSecondary)
+            }
+            Spacer()
+            Button("Thống kê") { statsSheetOpen = true }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(sky.ink)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .glassPill()
+
+            Button(social.incomingRequests.isEmpty ? "Kết bạn" : "Kết bạn (\(social.incomingRequests.count))") {
+                friendsSheetOpen = true
+            }
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(sky.ink)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .glassPill()
+
+            Button("Thoát") { social.signOut() }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(sky.accentText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .glassPill()
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private var dropdownSection: some View {
+        VStack(spacing: 6) {
+            Button {
+                withAnimation(.snappy(duration: 0.2)) { dropdownOpen.toggle() }
+            } label: {
+                HStack {
+                    Image(systemName: "person.2")
+                        .foregroundStyle(sky.accent)
+                    Text(selectedLabel)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(sky.ink)
+                        .lineLimit(1)
+                    Spacer()
+                    Image(systemName: dropdownOpen ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(sky.inkSecondary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
+                .glassCard()
+            }
+            .buttonStyle(.plain)
+
+            if dropdownOpen {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        dropdownRow(title: "Tất cả bạn bè (\(social.friends.count))", isSelected: filterUserId == nil) {
+                            filterUserId = nil
+                            dropdownOpen = false
+                        }
+                        ForEach(social.friends) { f in
+                            dropdownRow(
+                                title: "\(f.otherProfile.displayName) (@\(f.otherProfile.username))",
+                                isSelected: filterUserId == f.otherProfile.id
+                            ) {
+                                filterUserId = f.otherProfile.id
+                                dropdownOpen = false
+                            }
+                        }
+                    }
+                }
+                .frame(maxHeight: 240)
+                .glassCard()
+            }
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func dropdownRow(title: String, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(sky.ink)
+                    .lineLimit(1)
+                Spacer()
+                if isSelected {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(sky.accent)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(isSelected ? sky.accentRingFill : .clear)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var feedScroll: some View {
+        ScrollView {
+            LazyVStack(spacing: 12) {
+                if dayGroups.isEmpty {
+                    Text("Chưa có ảnh nào. Chụp ở tab Hôm nay để tự động chia sẻ với bạn bè!")
+                        .font(.subheadline)
+                        .foregroundStyle(sky.inkSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(24)
+                        .frame(maxWidth: .infinity)
+                        .glassCard()
+                } else {
+                    ForEach(dayGroups) { group in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(group.title)
+                                    .font(.system(.subheadline, design: .rounded, weight: .bold))
+                                    .foregroundStyle(sky.ink)
+                                Spacer()
+                                Text("\(group.items.count) ảnh")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(sky.inkSecondary)
+                            }
+                            .padding(.horizontal, 4)
+
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
+                                ForEach(group.items) { item in
+                                    Button {
+                                        viewerSelection = item.id
+                                    } label: {
+                                        MomentGridCell(item: item, currentUserId: social.session?.userId ?? "")
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                        .padding(12)
+                        .glassCard()
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+        }
+        .refreshable {
+            await social.refreshAll()
+        }
+    }
+}
+
+private struct ViewerTarget: Identifiable {
+    let id: String
+}
+
+private struct MomentGridCell: View {
+    @Environment(AttendanceStore.self) private var store
+    let item: MomentItem
+    let currentUserId: String
+
+    private var senderName: String {
+        item.senderId == currentUserId ? "Bạn" : (item.sender?.displayName ?? "Bạn bè")
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            if item.mediaType == "photo", let url = item.mediaURL {
+                AsyncImage(url: url) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Color(red: 0.15, green: 0.13, blue: 0.22)
+                }
+            } else {
+                ZStack {
+                    Color(red: 0.15, green: 0.13, blue: 0.22)
+                    Image(systemName: "play.fill")
+                        .foregroundStyle(.white)
+                }
+            }
+
+            Sky.bottomTextScrim
+                .frame(height: 44)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(senderName)
+                    .font(.caption2.bold())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(DayText.clock(item.createdAt, calendar: store.calendar))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            .padding(6)
+        }
+        .aspectRatio(0.78, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+private struct ZoomedMomentsViewer: View {
+    @Environment(SupabaseFriendsService.self) private var social
+    @Environment(AttendanceStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+
+    let moments: [MomentItem]
+    @State private var activeId: String
+
+    private let reactions = ["❤️", "🔥", "😂", "🥹", "👍"]
+
+    init(moments: [MomentItem], initialId: String) {
+        self.moments = moments
+        _activeId = State(initialValue: initialId)
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            VStack {
+                HStack {
+                    Spacer()
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .padding(10)
+                            .background(.white.opacity(0.16), in: .circle)
+                    }
+                }
+                .padding(.horizontal, 20)
+
+                TabView(selection: $activeId) {
+                    ForEach(moments) { item in
+                        zoomPage(item)
+                            .tag(item.id)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+            }
+        }
+    }
+
+    private func zoomPage(_ item: MomentItem) -> some View {
+        let senderName = item.senderId == social.session?.userId ? "Bạn" : (item.sender?.displayName ?? "Bạn bè")
+        let myReaction = item.reactions.first(where: { $0.userId == social.session?.userId })?.emoji
+
+        return VStack(spacing: 14) {
+            ZStack {
+                if item.mediaType == "video", let url = item.mediaURL {
+                    LoopingVideoView(url: url, isPlaying: activeId == item.id)
+                } else if let url = item.mediaURL {
+                    AsyncImage(url: url) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: {
+                        ProgressView().tint(.white)
+                    }
+                }
+
+                VStack {
+                    HStack {
+                        Text(senderName)
+                            .font(.footnote.bold())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(.black.opacity(0.5), in: .capsule)
+                        Spacer()
+                        Text(DayText.clock(item.createdAt, calendar: store.calendar))
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.white)
+                    }
+                    .padding(16)
+                    Spacer()
+                    if !item.caption.isEmpty {
+                        Text(item.caption)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(.black.opacity(0.6), in: .capsule)
+                            .padding(16)
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 30))
+            .padding(.horizontal, 18)
+
+            HStack(spacing: 8) {
+                ForEach(reactions, id: \.self) { emoji in
+                    let count = item.reactions.filter { $0.emoji == emoji }.count
+                    let mine = myReaction == emoji
+                    Button {
+                        Task { await social.toggleReaction(momentId: item.id, emoji: emoji) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(emoji)
+                            if count > 0 {
+                                Text("\(count)")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(mine ? Color.orange.opacity(0.35) : .white.opacity(0.14), in: RoundedRectangle(cornerRadius: 18))
+                    }
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 16)
+        }
+    }
+}
+
+private struct FriendsAuthCard: View {
+    @Environment(SupabaseFriendsService.self) private var social
+    @Environment(\.sky) private var sky
+
+    @State private var isRegister = false
+    @State private var displayName = ""
+    @State private var username = ""
+    @State private var email = ""
+    @State private var password = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                Text(isRegister ? "Tạo tài khoản Bạn bè" : "Đăng nhập Bạn bè")
+                    .font(.system(.title2, design: .rounded, weight: .bold))
+                    .foregroundStyle(sky.ink)
+                Text("Khi chụp có mặt ở tab Hôm nay, ảnh sẽ tự động gửi tới bạn bè của bạn.")
+                    .font(.footnote)
+                    .foregroundStyle(sky.inkSecondary)
+                    .multilineTextAlignment(.center)
+
+                if isRegister {
+                    TextField("Tên hiển thị", text: $displayName)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("Username (vd: quanghau)", text: $username)
+                        .textInputAutocapitalization(.never)
+                        .textFieldStyle(.roundedBorder)
+                }
+                TextField("Email", text: $email)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.emailAddress)
+                    .textFieldStyle(.roundedBorder)
+                SecureField("Mật khẩu", text: $password)
+                    .textFieldStyle(.roundedBorder)
+
+                Button {
+                    Task {
+                        if isRegister {
+                            await social.signUp(email: email, password: password, username: username, displayName: displayName)
+                        } else {
+                            await social.signIn(email: email, password: password)
+                        }
+                    }
+                } label: {
+                    Text(social.authBusy ? "Đang xử lý..." : (isRegister ? "Đăng ký" : "Đăng nhập"))
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(sky.accent, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .disabled(social.authBusy)
+
+                Button(isRegister ? "Đã có tài khoản? Đăng nhập" : "Chưa có tài khoản? Đăng ký ngay") {
+                    isRegister.toggle()
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(sky.ink)
+            }
+            .padding(20)
+            .glassCard()
+            .padding(20)
+        }
+    }
+}
+
+private struct FriendsManagementSheet: View {
+    @Environment(SupabaseFriendsService.self) private var social
+    @Environment(\.dismiss) private var dismiss
+    @State private var usernameInput = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Thêm bạn mới") {
+                    HStack {
+                        TextField("Username bạn bè...", text: $usernameInput)
+                            .textInputAutocapitalization(.never)
+                        Button("Thêm") {
+                            let target = usernameInput
+                            usernameInput = ""
+                            Task { await social.sendFriendRequest(username: target) }
+                        }
+                    }
+                }
+
+                if !social.incomingRequests.isEmpty {
+                    Section("Lời mời đến") {
+                        ForEach(social.incomingRequests) { req in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(req.otherProfile.displayName).font(.headline)
+                                    Text("@\(req.otherProfile.username)").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Chấp nhận") { Task { await social.acceptRequest(id: req.id) } }
+                                    .buttonStyle(.borderedProminent)
+                                Button("Từ chối") { Task { await social.removeFriendship(id: req.id) } }
+                                    .buttonStyle(.bordered)
+                            }
+                        }
+                    }
+                }
+
+                if !social.outgoingRequests.isEmpty {
+                    Section("Đã gửi lời mời") {
+                        ForEach(social.outgoingRequests) { req in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(req.otherProfile.displayName).font(.headline)
+                                    Text("@\(req.otherProfile.username)").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Huỷ") { Task { await social.removeFriendship(id: req.id) } }
+                            }
+                        }
+                    }
+                }
+
+                Section("Bạn bè (\(social.friends.count))") {
+                    ForEach(social.friends) { f in
+                        HStack {
+                            VStack(alignment: .leading) {
+                                Text(f.otherProfile.displayName).font(.headline)
+                                Text("@\(f.otherProfile.username)").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Xoá", role: .destructive) { Task { await social.removeFriendship(id: f.id) } }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Quản lý bạn bè")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Đóng") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct FriendsStatsSheet: View {
+    @Environment(SupabaseFriendsService.self) private var social
+    @Environment(AttendanceStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+
+    let filterUserId: String?
+    let now: Date
+
+    @State private var startDate: Date
+    @State private var endDate: Date
+    @State private var workdaysOnly = true
+
+    init(filterUserId: String?, now: Date) {
+        self.filterUserId = filterUserId
+        self.now = now
+        _startDate = State(initialValue: Calendar.current.date(byAdding: .day, value: -6, to: now) ?? now)
+        _endDate = State(initialValue: now)
+    }
+
+    private var summaries: [FriendAttendanceSummary] {
+        var people: [FriendStatsPerson] = []
+        if let me = social.profile {
+            people.append(FriendStatsPerson(id: me.id, displayName: "\(me.displayName) (Bạn)", username: me.username))
+        }
+        for f in social.friends {
+            people.append(FriendStatsPerson(id: f.otherProfile.id, displayName: f.otherProfile.displayName, username: f.otherProfile.username))
+        }
+        if let filterUserId {
+            people = people.filter { $0.id == filterUserId }
+        }
+        let inputs = social.moments.map {
+            FriendMomentInput(id: $0.id, senderId: $0.senderId, caption: $0.caption, createdAt: $0.createdAt)
+        }
+        return FriendsStats.computeAttendanceStats(
+            people: people,
+            moments: inputs,
+            startDate: startDate,
+            endDate: endDate,
+            workdaysOnly: workdaysOnly,
+            calendar: store.calendar
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Khoảng ngày") {
+                    DatePicker("Từ ngày", selection: $startDate, in: ...now, displayedComponents: .date)
+                    DatePicker("Đến ngày", selection: $endDate, in: startDate...now, displayedComponents: .date)
+                    Toggle("Chỉ tính ngày làm việc (T2–T6)", isOn: $workdaysOnly)
+                }
+
+                Section("Kết quả") {
+                    ForEach(summaries) { st in
+                        let allGood = st.missingAllDays.isEmpty && st.missingCheckInDays.isEmpty && st.missingCheckOutDays.isEmpty
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(st.person.displayName).font(.headline)
+                                Spacer()
+                                Text("Đủ \(st.completeDays)/\(st.totalDays) ngày")
+                                    .font(.footnote.bold())
+                                    .foregroundStyle(allGood ? .green : .orange)
+                            }
+                            if allGood {
+                                Text("Đầy đủ chấm công vào và ra.").font(.footnote).foregroundStyle(.green)
+                            } else {
+                                if !st.missingAllDays.isEmpty {
+                                    Text("• Chưa chấm công (\(st.missingAllDays.count) ngày): \(st.missingAllDays.joined(separator: ", "))")
+                                        .font(.footnote).foregroundStyle(.red)
+                                }
+                                if !st.missingCheckInDays.isEmpty {
+                                    Text("• Thiếu chấm công vào (\(st.missingCheckInDays.count) ngày): \(st.missingCheckInDays.joined(separator: ", "))")
+                                        .font(.footnote).foregroundStyle(.yellow)
+                                }
+                                if !st.missingCheckOutDays.isEmpty {
+                                    Text("• Quên chấm công ra (\(st.missingCheckOutDays.count) ngày): \(st.missingCheckOutDays.joined(separator: ", "))")
+                                        .font(.footnote).foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+            }
+            .navigationTitle("Thống kê chấm công")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Đóng") { dismiss() }
+                }
+            }
+        }
+    }
+}

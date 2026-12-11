@@ -1,0 +1,382 @@
+package io.github.duong6003.imhere.friends
+
+import android.content.Context
+import io.github.duong6003.imhere.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URI
+import java.net.URL
+import java.net.URLEncoder
+import java.time.Instant
+
+@Serializable
+data class SocialProfile(
+    val id: String,
+    val username: String,
+    @SerialName("display_name") val displayName: String,
+)
+
+@Serializable
+data class FriendshipRow(
+    val id: String,
+    @SerialName("requester_id") val requesterId: String,
+    @SerialName("addressee_id") val addresseeId: String,
+    val status: String,
+    @SerialName("created_at") val createdAt: String,
+)
+
+data class FriendshipItem(
+    val id: String,
+    val requesterId: String,
+    val addresseeId: String,
+    val status: String,
+    val createdAt: Instant,
+    val otherProfile: SocialProfile,
+)
+
+@Serializable
+data class MomentReactionRow(
+    val id: String,
+    @SerialName("moment_id") val momentId: String,
+    @SerialName("user_id") val userId: String,
+    val emoji: String,
+)
+
+@Serializable
+data class MomentRow(
+    val id: String,
+    @SerialName("sender_id") val senderId: String,
+    @SerialName("media_path") val mediaPath: String,
+    @SerialName("media_type") val mediaType: String = "photo",
+    val caption: String = "",
+    @SerialName("created_at") val createdAt: String,
+)
+
+data class MomentItem(
+    val id: String,
+    val senderId: String,
+    val mediaPath: String,
+    val mediaUrl: String,
+    val mediaType: String,
+    val caption: String,
+    val createdAt: Instant,
+    val sender: SocialProfile?,
+    val reactions: List<MomentReactionRow>,
+)
+
+@Serializable
+data class SupabaseSession(
+    @SerialName("access_token") val accessToken: String,
+    @SerialName("refresh_token") val refreshToken: String,
+    val userId: String,
+    val email: String = "",
+)
+
+class SupabaseClient(context: Context) {
+    private val prefs = context.getSharedPreferences("supabase_auth", Context.MODE_PRIVATE)
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    val baseUrl: String = normalizeOrigin(BuildConfig.SUPABASE_URL)
+    val anonKey: String = BuildConfig.SUPABASE_ANON_KEY.trim()
+    val isConfigured: Boolean
+        get() = baseUrl.isNotEmpty() && anonKey.length > 20 && !anonKey.contains("YOUR_SUPABASE")
+
+    private fun normalizeOrigin(raw: String): String {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("https://") || trimmed.contains("YOUR_PROJECT_REF")) return ""
+        return runCatching {
+            val uri = URI(trimmed)
+            "${uri.scheme}://${uri.authority}"
+        }.getOrDefault("")
+    }
+
+    fun loadSession(): SupabaseSession? {
+        val raw = prefs.getString("session", null) ?: return null
+        return runCatching { json.decodeFromString<SupabaseSession>(raw) }.getOrNull()
+    }
+
+    private fun saveSession(session: SupabaseSession?) {
+        if (session == null) {
+            prefs.edit().remove("session").apply()
+        } else {
+            prefs.edit().putString("session", json.encodeToString(SupabaseSession.serializer(), session)).apply()
+        }
+    }
+
+    suspend fun signIn(email: String, password: String): SupabaseSession = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            put("email", email.trim())
+            put("password", password)
+        }.toString()
+        val resp = request("POST", "/auth/v1/token?grant_type=password", body, token = null)
+        val obj = json.parseToJsonElement(resp).jsonObject
+        val access = obj["access_token"]?.jsonPrimitive?.content ?: error("Thiếu access token")
+        val refresh = obj["refresh_token"]?.jsonPrimitive?.content ?: ""
+        val user = obj["user"]?.jsonObject ?: error("Thiếu thông tin người dùng")
+        val uid = user["id"]?.jsonPrimitive?.content ?: error("Thiếu user id")
+        val session = SupabaseSession(access, refresh, uid, email.trim())
+        saveSession(session)
+        session
+    }
+
+    suspend fun signUp(
+        email: String,
+        password: String,
+        username: String,
+        displayName: String,
+    ): SupabaseSession = withContext(Dispatchers.IO) {
+        val cleanUsername = username.trim().lowercase()
+        require(Regex("^[a-z0-9_]{3,24}$").matches(cleanUsername)) {
+            "Username gồm 3–24 ký tự thường, số hoặc dấu gạch dưới."
+        }
+        val body = buildJsonObject {
+            put("email", email.trim())
+            put("password", password)
+        }.toString()
+        val resp = request("POST", "/auth/v1/signup", body, token = null)
+        val obj = json.parseToJsonElement(resp).jsonObject
+        val access = obj["access_token"]?.jsonPrimitive?.content
+            ?: error("Hãy kiểm tra email xác nhận hoặc tắt Confirm email trên Supabase.")
+        val refresh = obj["refresh_token"]?.jsonPrimitive?.content ?: ""
+        val user = obj["user"]?.jsonObject ?: error("Không tạo được tài khoản.")
+        val uid = user["id"]?.jsonPrimitive?.content ?: error("Thiếu user id.")
+        val session = SupabaseSession(access, refresh, uid, email.trim())
+        saveSession(session)
+
+        val profileBody = buildJsonObject {
+            put("id", uid)
+            put("username", cleanUsername)
+            put("display_name", displayName.trim().ifEmpty { cleanUsername })
+        }.toString()
+        request("POST", "/rest/v1/profiles", profileBody, token = access, prefer = "return=minimal")
+        session
+    }
+
+    fun signOut() {
+        saveSession(null)
+    }
+
+    suspend fun fetchDashboard(session: SupabaseSession): Triple<SocialProfile?, List<FriendshipItem>, List<MomentItem>> =
+        withContext(Dispatchers.IO) {
+            val userId = session.userId
+            val token = session.accessToken
+
+            val profRaw = request(
+                "GET",
+                "/rest/v1/profiles?id=eq.${enc(userId)}&select=id,username,display_name",
+                token = token,
+            )
+            val myProfile = json.decodeFromString<List<SocialProfile>>(profRaw).firstOrNull()
+
+            val fRaw = request(
+                "GET",
+                "/rest/v1/friendships?or=(requester_id.eq.${enc(userId)},addressee_id.eq.${enc(userId)})&select=id,requester_id,addressee_id,status,created_at&order=created_at.desc",
+                token = token,
+            )
+            val fRows = json.decodeFromString<List<FriendshipRow>>(fRaw)
+            val otherIds = fRows.map { if (it.requesterId == userId) it.addresseeId else it.requesterId }.distinct()
+
+            val profileMap = mutableMapOf<String, SocialProfile>()
+            if (myProfile != null) profileMap[userId] = myProfile
+            if (otherIds.isNotEmpty()) {
+                val inClause = otherIds.joinToString(",")
+                val othersRaw = request(
+                    "GET",
+                    "/rest/v1/profiles?id=in.(${enc(inClause)})&select=id,username,display_name",
+                    token = token,
+                )
+                json.decodeFromString<List<SocialProfile>>(othersRaw).forEach { profileMap[it.id] = it }
+            }
+
+            val friendships = fRows.mapNotNull { row ->
+                val otherId = if (row.requesterId == userId) row.addresseeId else row.requesterId
+                val other = profileMap[otherId] ?: return@mapNotNull null
+                FriendshipItem(
+                    id = row.id,
+                    requesterId = row.requesterId,
+                    addresseeId = row.addresseeId,
+                    status = row.status,
+                    createdAt = Instant.parse(row.createdAt),
+                    otherProfile = other,
+                )
+            }
+
+            val mRaw = request(
+                "GET",
+                "/rest/v1/moments?select=id,sender_id,media_path,media_type,caption,created_at&order=created_at.desc&limit=80",
+                token = token,
+            )
+            val mRows = json.decodeFromString<List<MomentRow>>(mRaw)
+            val mIds = mRows.map { it.id }
+            val reactionsByMoment = mutableMapOf<String, MutableList<MomentReactionRow>>()
+            if (mIds.isNotEmpty()) {
+                val rRaw = request(
+                    "GET",
+                    "/rest/v1/moment_reactions?moment_id=in.(${enc(mIds.joinToString(","))})&select=id,moment_id,user_id,emoji",
+                    token = token,
+                )
+                json.decodeFromString<List<MomentReactionRow>>(rRaw).forEach { r ->
+                    reactionsByMoment.getOrPut(r.momentId) { mutableListOf() }.add(r)
+                }
+            }
+
+            val moments = mRows.map { m ->
+                MomentItem(
+                    id = m.id,
+                    senderId = m.senderId,
+                    mediaPath = m.mediaPath,
+                    mediaUrl = "$baseUrl/storage/v1/object/public/moments/${m.mediaPath}",
+                    mediaType = m.mediaType,
+                    caption = m.caption,
+                    createdAt = Instant.parse(m.createdAt),
+                    sender = profileMap[m.senderId],
+                    reactions = reactionsByMoment[m.id].orEmpty(),
+                )
+            }
+
+            Triple(myProfile, friendships, moments)
+        }
+
+    suspend fun sendFriendRequest(session: SupabaseSession, username: String) = withContext(Dispatchers.IO) {
+        val target = username.trim().lowercase()
+        require(target.isNotEmpty()) { "Nhập username bạn bè." }
+        val pRaw = request(
+            "GET",
+            "/rest/v1/profiles?username=eq.${enc(target)}&select=id,username,display_name",
+            token = session.accessToken,
+        )
+        val found = json.decodeFromString<List<SocialProfile>>(pRaw).firstOrNull()
+            ?: error("Không tìm thấy @$target.")
+        require(found.id != session.userId) { "Không thể kết bạn với chính mình." }
+
+        val body = buildJsonObject {
+            put("requester_id", session.userId)
+            put("addressee_id", found.id)
+            put("status", "pending")
+        }.toString()
+        request("POST", "/rest/v1/friendships", body, token = session.accessToken, prefer = "return=minimal")
+    }
+
+    suspend fun acceptFriendRequest(session: SupabaseSession, friendshipId: String) = withContext(Dispatchers.IO) {
+        val body = buildJsonObject { put("status", "accepted") }.toString()
+        request(
+            "PATCH",
+            "/rest/v1/friendships?id=eq.${enc(friendshipId)}",
+            body,
+            token = session.accessToken,
+            prefer = "return=minimal",
+        )
+    }
+
+    suspend fun removeFriendship(session: SupabaseSession, friendshipId: String) = withContext(Dispatchers.IO) {
+        request(
+            "DELETE",
+            "/rest/v1/friendships?id=eq.${enc(friendshipId)}",
+            token = session.accessToken,
+        )
+    }
+
+    suspend fun publishMoment(
+        session: SupabaseSession,
+        file: File,
+        isVideo: Boolean,
+        caption: String,
+    ) = withContext(Dispatchers.IO) {
+        val ext = if (isVideo) "mp4" else "jpg"
+        val mime = if (isVideo) "video/mp4" else "image/jpeg"
+        val mediaPath = "${session.userId}/${System.currentTimeMillis()}.$ext"
+        val bytes = file.readBytes()
+        uploadBytes("/storage/v1/object/moments/$mediaPath", bytes, mime, session.accessToken)
+
+        val body = buildJsonObject {
+            put("sender_id", session.userId)
+            put("media_path", mediaPath)
+            put("media_type", if (isVideo) "video" else "photo")
+            put("caption", caption.trim().take(120))
+        }.toString()
+        request("POST", "/rest/v1/moments", body, token = session.accessToken, prefer = "return=minimal")
+    }
+
+    suspend fun upsertReaction(session: SupabaseSession, momentId: String, emoji: String) =
+        withContext(Dispatchers.IO) {
+            val body = buildJsonObject {
+                put("moment_id", momentId)
+                put("user_id", session.userId)
+                put("emoji", emoji)
+            }.toString()
+            request(
+                "POST",
+                "/rest/v1/moment_reactions?on_conflict=moment_id,user_id",
+                body,
+                token = session.accessToken,
+                prefer = "resolution=merge-duplicates,return=minimal",
+            )
+        }
+
+    private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+
+    private fun request(
+        method: String,
+        path: String,
+        body: String? = null,
+        token: String?,
+        prefer: String? = null,
+    ): String {
+        val conn = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            setRequestProperty("apikey", anonKey)
+            setRequestProperty("Authorization", "Bearer ${token ?: anonKey}")
+            setRequestProperty("Content-Type", "application/json")
+            if (prefer != null) setRequestProperty("Prefer", prefer)
+            if (body != null) {
+                doOutput = true
+                outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+        }
+        val code = conn.responseCode
+        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+        val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (code !in 200..299) {
+            val msg = runCatching {
+                val obj = json.parseToJsonElement(text).jsonObject
+                obj["message"]?.jsonPrimitive?.content
+                    ?: obj["error_description"]?.jsonPrimitive?.content
+                    ?: obj["msg"]?.jsonPrimitive?.content
+            }.getOrNull() ?: "HTTP $code"
+            error(msg)
+        }
+        return text
+    }
+
+    private fun uploadBytes(path: String, bytes: ByteArray, contentType: String, token: String) {
+        val conn = (URL("$baseUrl$path").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 20_000
+            readTimeout = 45_000
+            setRequestProperty("apikey", anonKey)
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Content-Type", contentType)
+            setRequestProperty("x-upsert", "false")
+            doOutput = true
+            outputStream.use { it.write(bytes) }
+        }
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            val err = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            error("Upload failed ($code): $err")
+        }
+    }
+}
