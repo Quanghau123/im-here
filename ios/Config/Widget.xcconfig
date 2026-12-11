@@ -1,7 +1,7 @@
 // Widget extension "Hôm nay" (màn hình chính + màn hình khoá).
 PRODUCT_NAME = ImHereWidget
 PRODUCT_BUNDLE_IDENTIFIER = io.github.duong6003.imhere.widget
-MARKETING_VERSION = 1.0
+MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1
 IPHONEOS_DEPLOYMENT_TARGET = 18.0
 TARGETED_DEVICE_FAMILY = 1

@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to imin are documented here. This project follows [Keep a Changelog](https://keepachangelog.com/en/2.0.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-11
+
+### Added
+
+- Native iOS app with selfie check-in and check-out, calendar history, monthly summaries, work schedules, streaks, and accessibility support.
+- Custom iOS camera with capture review, photos, and muted videos up to five seconds. Added lightweight media storage and automatic deletion of older captures.
+- Time-based skies, selectable companions, and a Today widget for the iOS Home Screen and Lock Screen.
+- Local iOS reminders for check-in and check-out with configurable repeats and optional AlarmKit alarms for repeats on iOS 26.1 or later.
+- Manual iOS backup and restore using `.iminbackup` files.
+- Native Android port with Kotlin business rules, Compose screens, CameraX photo capture and review, calendar history, settings, and local storage.
+- Shared test cases run by Swift and Kotlin for streaks, Today states, reminder planning, and incomplete attendance.
+
+### Changed
+
+- Replaced the Expo prototype with native apps and introduced the **imin** name and fingerprint sunrise icon on iOS.
+- Show a half-filled streak flame when the latest attended day in the streak is missing a check-in or check-out. Mark incomplete days in the film strip, history, day details, and monthly summary on both platforms.
+- Updated the Android UI with check-in and check-out transitions, TalkBack grouping, larger touch targets, and improved history and thumbnail performance.
+
+### Fixed
+
+- Fixed the iOS camera preview on physical devices by letting AVFoundation manage the preview connection and limiting automatic restarts after failures.
+- Serialized Android store writes, handled corrupt records and orphaned files, and made the capture flow recover after rotation or process recreation.
+
+### Known limitations
+
+- Android lacks scheduled reminders, backup and restore, video capture and playback, and widgets.
+- AlarmKit delivery has yet to be verified on a physical iPhone.
+- Automatic overtime calculation and overnight shifts are in the [backlog](docs/BACKLOG.md). Check-out after midnight currently cannot finish the previous day's entry.
+
+[Unreleased]: https://github.com/duong6003/im-here/compare/v0.1.0...master
+[0.1.0]: https://github.com/duong6003/im-here/releases/tag/v0.1.0

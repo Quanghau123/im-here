@@ -1,0 +1,44 @@
+name: iOS CI
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'ios/**'
+      - 'shared/**'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'shared/**'
+      - '.github/workflows/ios.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version
+      - name: Run unit tests
+        run: |
+          # Runner images change their simulator list; take the first available iPhone.
+          udid=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          echo "Simulator: $udid"
+          xcodebuild test \
+            -workspace ios/ImHere.xcworkspace \
+            -scheme ImHere \
+            -destination "id=$udid" \
+            -skip-testing:ImHereUITests \
+            CODE_SIGNING_ALLOWED=NO

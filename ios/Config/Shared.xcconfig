@@ -9,7 +9,7 @@
 PRODUCT_NAME = ImHere
 PRODUCT_DISPLAY_NAME = imin
 PRODUCT_BUNDLE_IDENTIFIER = io.github.duong6003.imhere
-MARKETING_VERSION = 1.0
+MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1
 
 // ==========================================
