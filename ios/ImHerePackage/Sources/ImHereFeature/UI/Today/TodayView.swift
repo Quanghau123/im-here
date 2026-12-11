@@ -482,17 +482,6 @@ struct TodayView: View {
                 let cacheKey = ThumbnailCache.shared.key(dayKey: dayKey, kind: .checkIn, time: savedTime, size: .card)
                 await ThumbnailCache.shared.prime(poster, key: cacheKey, size: .card)
 
-                let isVideoCapture: Bool = {
-                    if case .video = media { return true }
-                    return false
-                }()
-                let sharedURL = isVideoCapture
-                    ? store.videoURL(for: dayKey, kind: .checkOut)
-                    : store.checkOutPhotoURL(for: dayKey)
-                if let sharedURL {
-                    Task { await friendsService.autoShareCapture(fileURL: sharedURL, isVideo: isVideoCapture, kind: .checkOut) }
-                }
-
                 fadeOutHoldBorderOnSuccess()
                 triggerCaptureCelebration()
 

@@ -88,8 +88,6 @@ import io.github.duong6003.imhere.core.dayKey
 import io.github.duong6003.imhere.friends.FriendsScreen
 import io.github.duong6003.imhere.friends.FriendsViewModel
 import io.github.duong6003.imhere.ui.LocalSky
-import io.github.duong6003.imhere.friends.FriendsScreen
-import io.github.duong6003.imhere.friends.FriendsViewModel
 import io.github.duong6003.imhere.ui.LocalSkyBackdrop
 import io.github.duong6003.imhere.ui.LocalStaticGlass
 import io.github.duong6003.imhere.ui.AppMotionScale

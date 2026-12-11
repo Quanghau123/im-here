@@ -343,7 +343,9 @@ internal class AttendanceViewModel(
                 if (target.kind == PhotoKind.checkOut) append("-out")
                 append(if (video == null) ".jpg" else ".mp4")
             }
-            onCaptureSaved?.invoke(store.photoPath(savedFileName), video != null, target.kind)
+            store.photoPath(savedFileName)?.let { savedFile ->
+                onCaptureSaved?.invoke(savedFile, video != null, target.kind)
+            }
             if (target.retake) mediaRevision++ else captureFeedback = CaptureFeedback(target.day, target.kind, previous)
             closeCapture()
         }
