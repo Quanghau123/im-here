@@ -108,6 +108,8 @@ internal fun SettingsScreen(
     onVisualChange: (VisualPreferences) -> Unit,
     onUpdate: ((AttendanceData) -> AttendanceData) -> Unit,
     onRetention: (Int?) -> Unit,
+    backup: BackupWorkflow,
+    onPickImport: () -> Unit,
     onReminders: () -> Unit,
 ) {
     val sky = LocalSky.current
@@ -154,10 +156,10 @@ internal fun SettingsScreen(
             "Giữ cố định màu ${sky.title.lowercase()} cả ngày."
         }
         SettingsSection("Bầu trời", skyFooter) {
-            SkyPicker(visual.sky) { onVisualChange(visual.copy(sky = it)) }
+            SkyPicker(visual.sky, enabled) { onVisualChange(visual.copy(sky = it)) }
         }
         SettingsSection("Linh vật", "Linh vật chỉ hiện ở vòng chờ vào làm, mép ảnh hôm nay và tem trọn tháng, không bao giờ che ảnh.") {
-            CompanionPicker(visual.companion) { onVisualChange(visual.copy(companion = it)) }
+            CompanionPicker(visual.companion, enabled) { onVisualChange(visual.copy(companion = it)) }
         }
         SettingsSection("Ngày làm việc", "Ngày nghỉ hay tăng ca bất chợt thì đánh dấu ngay ở màn Hôm nay.") {
             WeekdayPicker(data.workDays, enabled) { day ->
@@ -178,6 +180,7 @@ internal fun SettingsScreen(
                 onUpdate { it.copy(compactPhotos = value) }
             }
         }
+        BackupSettingsSection(backup, enabled, onPickImport)
     }
     editingStart?.let { startTime ->
         WorkTimeDialog(
@@ -267,7 +270,7 @@ private fun WeekdayPicker(selected: Set<Int>, enabled: Boolean, onToggle: (Int) 
 }
 
 @Composable
-private fun SkyPicker(selected: Sky.Mode, onSelect: (Sky.Mode) -> Unit) {
+private fun SkyPicker(selected: Sky.Mode, enabled: Boolean, onSelect: (Sky.Mode) -> Unit) {
     val sky = LocalSky.current
     val haptic = LocalHapticFeedback.current
     val large = LocalDensity.current.fontScale >= 1.35f
@@ -280,7 +283,7 @@ private fun SkyPicker(selected: Sky.Mode, onSelect: (Sky.Mode) -> Unit) {
                     row.forEach { mode ->
                         val picked = selected == mode
                         Column(
-                            Modifier.weight(1f).selectable(picked, role = Role.RadioButton) {
+                            Modifier.weight(1f).selectable(picked, enabled = enabled, role = Role.RadioButton) {
                                 if (!picked) {
                                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                     onSelect(mode)
@@ -319,7 +322,7 @@ private fun SkyPicker(selected: Sky.Mode, onSelect: (Sky.Mode) -> Unit) {
 }
 
 @Composable
-private fun CompanionPicker(selected: Companion, onSelect: (Companion) -> Unit) {
+private fun CompanionPicker(selected: Companion, enabled: Boolean, onSelect: (Companion) -> Unit) {
     val sky = LocalSky.current
     val haptic = LocalHapticFeedback.current
     PickerOutline(selected) { outline ->
@@ -330,7 +333,7 @@ private fun CompanionPicker(selected: Companion, onSelect: (Companion) -> Unit) 
                     row.forEach { kind ->
                         val picked = selected == kind
                         Column(
-                            Modifier.weight(1f).selectable(picked, role = Role.RadioButton) {
+                            Modifier.weight(1f).selectable(picked, enabled = enabled, role = Role.RadioButton) {
                                 if (!picked) {
                                     haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
                                     onSelect(kind)
@@ -405,21 +408,25 @@ internal fun ReminderSettingsScreen(
     onUpdate: ((AttendanceData) -> AttendanceData) -> Unit,
     onBack: () -> Unit,
 ) {
+    val permission = rememberReminderPermissions { value -> onUpdate { it.copy(alarmRemindersOn = value) } }
     SettingsColumn {
         Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
             GlassAction("Quay lại", onBack, Modifier.align(Alignment.CenterStart),
                 icon = R.drawable.ic_chevron_left, iconOnly = true)
             Text("Nhắc nhở", Modifier.semantics { heading() }, style = SkyText.headline)
         }
+        if (data.remindersOn || data.checkoutRemindersOn) ReminderPermissionBanner(permission.access)
         SettingsSection("Đúng giờ") {
             val start = DayText.clock(data.workStartHour, data.workStartMinute)
             val end = DayText.clock(data.workEndHour, data.workEndMinute)
             SwitchRow("Vào làm lúc $start", data.remindersOn, enabled) { value ->
                 onUpdate { it.copy(remindersOn = value) }
+                if (value) permission.requestNotifications()
             }
             SettingsDivider()
             SwitchRow("Tan làm lúc $end", data.checkoutRemindersOn, enabled) { value ->
                 onUpdate { it.copy(checkoutRemindersOn = value) }
+                if (value) permission.requestNotifications()
             }
         }
         SettingsSection("Khi trễ", "Chỉ báo đúng giờ khi bạn chưa chụp mốc đó. Nhắc lại dừng ngay khi bạn đã chụp.") {
@@ -449,8 +456,9 @@ internal fun ReminderSettingsScreen(
                 }
                 SettingsDivider()
                 SwitchRow("Reo như báo thức", data.alarmRemindersOn, enabled) { value ->
-                    onUpdate { it.copy(alarmRemindersOn = value) }
+                    permission.setAlarm(value)
                 }
+                if (data.alarmRemindersOn && !permission.access.fullScreen) FullScreenPermissionLink()
             }
         }
     }
@@ -484,7 +492,7 @@ private fun SettingsColumn(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun SettingsSection(title: String, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsSection(title: String, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text(title, Modifier.padding(horizontal = 20.dp).semantics { heading() }, style = SkyText.headline)
         Column(Modifier.fillMaxWidth().skyCard(), content = content)
@@ -494,7 +502,7 @@ private fun SettingsSection(title: String, footer: String? = null, content: @Com
 }
 
 @Composable
-private fun SettingsDivider() {
+internal fun SettingsDivider() {
     HorizontalDivider(Modifier.padding(horizontal = 20.dp), color = LocalSky.current.track)
 }
 

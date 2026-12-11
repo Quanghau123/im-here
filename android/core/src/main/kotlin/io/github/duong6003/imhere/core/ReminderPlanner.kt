@@ -14,7 +14,16 @@ object ReminderPlanner {
     const val idPrefix = "imhere.reminder."
     const val maxRepeats = 3
 
-    fun plan(data: AttendanceData, now: Instant, calendar: ZoneId, days: Int = 14): List<PlannedReminder> {
+    fun plan(data: AttendanceData, now: Instant, calendar: ZoneId, days: Int = 14): List<PlannedReminder> =
+        plan(data, now, calendar, days, cutoff = now)
+
+    /** Check eligibility of broadcasts that the system may deliver later than scheduled. */
+    fun forDay(data: AttendanceData, now: Instant, calendar: ZoneId): List<PlannedReminder> =
+        plan(data, now, calendar, days = 1, cutoff = calendar.startOfDay(now).toInstant().minusNanos(1))
+
+    private fun plan(
+        data: AttendanceData, now: Instant, calendar: ZoneId, days: Int, cutoff: Instant,
+    ): List<PlannedReminder> {
         if (days <= 0) return emptyList()
 
         val todayStart = calendar.startOfDay(now)
@@ -25,7 +34,7 @@ object ReminderPlanner {
         fun appendReminders(id: String, time: Instant, body: String) {
             for (index in 0..repeats) {
                 val fireDate = time.plusSeconds(index * repeatIntervalSeconds)
-                if (fireDate <= now) continue
+                if (fireDate <= cutoff) continue
                 val suffix = if (index == 0) "" else ".$index"
                 reminders += PlannedReminder(idPrefix + id + suffix, fireDate, body, index > 0 && data.alarmRemindersOn)
             }

@@ -1,6 +1,7 @@
 package io.github.duong6003.imhere
 
 import io.github.duong6003.imhere.core.AttendanceData
+import io.github.duong6003.imhere.core.CheckIn
 import io.github.duong6003.imhere.core.CheckOut
 import io.github.duong6003.imhere.core.PhotoKind
 import io.github.duong6003.imhere.core.TodayState
@@ -199,6 +200,7 @@ class AttendanceStoreTest {
             File(media, ".pending-photo.tmp"),
             File(media, "2026-12-11.jpg"),
             File(media, "2026-12-10-out.jpg"),
+            File(media, "2026-12-10-out-00000000-0000-0000-0000-000000000000.mp4"),
         ).onEach { it.writeText("orphan") }
 
         assertEquals(linked, AttendanceStore(directory).open().data)
@@ -237,6 +239,87 @@ class AttendanceStoreTest {
         assertTrue(TodayState.make(legacy, departure, zone, requiresCheckOutPhoto = true).canHoldToCheckOut)
         val completed = store.record(PhotoKind.checkOut, departure, zone) { output, _ -> output.write(2) }
         assertEquals(CheckOut(departure, "$day-out.jpg"), completed.checkins.getValue(day).checkOut)
+    }
+
+    @Test
+    fun `video checkin and checkout save both files and retention removes both pairs`() {
+        val day = "2026-12-10"
+        val store = AttendanceStore(directory)
+        val clip = File(directory, "export.mp4").apply { writeText("clip") }
+        for ((kind, time) in listOf(PhotoKind.checkIn to arrival, PhotoKind.checkOut to departure)) {
+            val target = CaptureTarget(kind, day, time, zone, retake = false)
+            val draft = File(directory, "draft.jpg").apply { writeText("poster") }
+            store.saveCapture(target, draft, File(directory, "receipt"), clip) { time }
+        }
+        val entry = store.open().data.checkins.getValue(day)
+        assertEquals("$day.mp4", entry.videoFile)
+        assertEquals("$day-out.mp4", entry.checkOut?.videoFile)
+        for (stem in listOf(day, "$day-out")) {
+            assertEquals("clip", store.photo("$stem.mp4")?.readText())
+            assertEquals("poster", store.photo("$stem.jpg")?.readText())
+        }
+        store.updateSettings { it.copy(photoRetentionDays = 1) }
+        val later = arrival.plusSeconds(2 * 86_400)
+        assertEquals(1, store.expiredPhotoDays(1, later, zone))
+        assertTrue(store.pruneExpiredPhotos(later, zone))
+        val retained = store.read().checkins.getValue(day)
+        assertEquals(entry.copy(videoFile = null, checkOut = entry.checkOut?.copy(videoFile = null)), retained)
+        assertEquals(emptyList<String>(), File(directory, "checkins").list()?.toList())
+    }
+
+    @Test
+    fun `retention keeps video and cover shared with a day still within retention`() {
+        val store = AttendanceStore(directory)
+        val clip = File(directory, "export.mp4").apply { writeText("clip") }
+        val saved = store.record(PhotoKind.checkIn, arrival, zone, video = clip) { output, _ -> output.write(1) }
+        store.record(PhotoKind.checkOut, departure, zone, video = clip) { output, _ -> output.write(2) }
+        val old = saved.checkins.getValue("2026-12-10")
+        val recent = CheckIn(arrival.plusSeconds(86_400), old.photoFile, old.videoFile)
+        store.updateSettings {
+            it.copy(checkins = it.checkins + ("2026-12-11" to recent), photoRetentionDays = 1)
+        }
+
+        val later = arrival.plusSeconds(2 * 86_400)
+        assertEquals(1, store.expiredPhotoDays(1, later, zone))
+        assertTrue(store.pruneExpiredPhotos(later, zone))
+        assertEquals(recent, store.open().data.checkins.getValue("2026-12-11"))
+        assertEquals("clip", store.photo(requireNotNull(recent.videoFile))?.readText())
+        assertTrue(store.photo(recent.photoFile)?.isFile == true)
+        assertNull(store.photo("2026-12-10-out.mp4"))
+        assertFalse(store.pruneExpiredPhotos(later, zone))
+    }
+
+    @Test
+    fun `crossing midnight during a video retake keeps the original pair and permits retry`() {
+        val day = "2026-12-10"
+        val store = AttendanceStore(directory)
+        val original = File(directory, "original.mp4").apply { writeText("original") }
+        val saved = store.record(PhotoKind.checkIn, arrival, zone, video = original) { output, _ -> output.write(1) }
+        val before = Instant.parse("2026-12-10T16:59:59Z")
+        val times = listOf(before, before.plusSeconds(1)).iterator()
+        val target = CaptureTarget(PhotoKind.checkIn, day, before, zone, retake = true)
+        val draft = File(directory, "draft.jpg").apply { writeText("new poster") }
+        val receipt = File(directory, "receipt")
+        val clip = File(directory, "export.mp4").apply { writeText("new video") }
+        assertThrows(CaptureDayChanged::class.java) { store.saveCapture(target, draft, receipt, clip, times::next) }
+        assertEquals(saved, store.open().data)
+        assertEquals("original", store.photo("$day.mp4")?.readText())
+        assertEquals(1, store.photo("$day.jpg")?.readBytes()?.single()?.toInt())
+        assertTrue(draft.isFile)
+
+        val retaken = store.saveCapture(target, draft, receipt, clip) { before }
+        val entry = retaken.checkins.getValue(day)
+        assertEquals(arrival, entry.time)
+        assertTrue(target.isCommitted(retaken, draft, receipt))
+        assertEquals("new video", store.photo(requireNotNull(entry.videoFile))?.readText())
+        assertNull(store.photo("$day.mp4"))
+
+        val photoTarget = target.copy(id = java.util.UUID.randomUUID().toString())
+        draft.writeText("new photo")
+        val photo = store.saveCapture(photoTarget, draft, receipt) { before }
+        assertNull(photo.checkins.getValue(day).videoFile)
+        assertNull(store.photo(requireNotNull(entry.videoFile)))
+        assertEquals(arrival, photo.checkins.getValue(day).time)
     }
 
     @Test

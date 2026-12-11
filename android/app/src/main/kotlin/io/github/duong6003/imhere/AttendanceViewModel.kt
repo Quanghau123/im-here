@@ -19,6 +19,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -30,7 +31,8 @@ internal class AttendanceViewModel(
     application: Application,
     private val savedState: SavedStateHandle,
 ) : AndroidViewModel(application) {
-    val store = (application as ImHereApplication).attendanceStore
+    private val app = application as ImHereApplication
+    val store = app.attendanceStore
     private val drafts = File(application.filesDir, "capture-drafts")
 
     var data by mutableStateOf<AttendanceData?>(null)
@@ -42,6 +44,8 @@ internal class AttendanceViewModel(
     var error by mutableStateOf<String?>(null)
         private set
     var saving by mutableStateOf(false)
+        private set
+    var destination by mutableStateOf(savedState.get<String>("destination")?.let(AppDestination::valueOf))
         private set
     val thumbnailNamespace = Any()
     var captureFeedback by mutableStateOf<CaptureFeedback?>(null)
@@ -55,14 +59,28 @@ internal class AttendanceViewModel(
         private set
     var review by mutableStateOf<File?>(null)
         private set
+    var reviewVideo by mutableStateOf<SelfieVideo?>(null)
+        private set
     var takingPhoto by mutableStateOf(false)
         private set
     var captureError by mutableStateOf(false)
         private set
     private var pendingShot: AtomicBoolean? = null
+    val backup = BackupWorkflow(app, viewModelScope) { restored ->
+        data = restored.data
+        mediaRevision++
+        confirmEarlyCheckout(null)
+        captureFeedback = null
+        app.attendanceChanged()
+    }
 
     init {
         load()
+    }
+
+    fun requestDestination(value: AppDestination?) {
+        destination = value
+        savedState["destination"] = value?.name
     }
 
     fun load() {
@@ -77,14 +95,18 @@ internal class AttendanceViewModel(
                     val stale = System.currentTimeMillis() - 86_400_000L
                     drafts.listFiles()?.filter { it.nameWithoutExtension != target?.id && it.lastModified() < stale }
                         ?.forEach { it.delete() }
-                    val photo = target?.let(::draft)
+                    val photo = target?.let(::draft)?.takeIf { it.isFile }
                     val done = target != null && target.isCommitted(opened.data, draft(target), receipt(target))
-                    Triple(opened, photo?.takeIf { it.isFile }, done)
+                    val video = if (!done && target != null && photo != null) videoDraft(target).takeIf { it.isFile }?.let {
+                        runCatching { SelfieVideo.read(it) }.getOrNull()
+                    } else null
+                    Triple(opened, photo to video, done)
                 }
             }
             saving = false
-            result.onSuccess { (opened, photo, done) ->
+            result.onSuccess { (opened, media, done) ->
                 data = opened.data
+                app.attendanceChanged()
                 canWrite = true
                 recoveryMessage = opened.recoveryFolder?.let {
                     "Dữ liệu chấm công bị hỏng. Bản gốc và ảnh cũ được giữ trong $it. Ứng dụng đã mở kho mới."
@@ -92,7 +114,8 @@ internal class AttendanceViewModel(
                 when {
                     done || opened.recoveryFolder != null -> closeCapture()
                     target != null -> {
-                        review = photo
+                        review = media.first
+                        reviewVideo = media.second
                         checkCaptureDay(target)
                     }
                 }
@@ -132,7 +155,7 @@ internal class AttendanceViewModel(
 
     fun beginPhoto(): AtomicBoolean? {
         val target = capture ?: return null
-        if (takingPhoto || saving || !checkCaptureDay(target)) return null
+        if (takingPhoto || saving || review != null || !checkCaptureDay(target)) return null
         takingPhoto = true
         captureError = false
         return AtomicBoolean(true).also { pendingShot = it }
@@ -151,31 +174,61 @@ internal class AttendanceViewModel(
             captureError = true
             return
         }
+        receiveMedia(target, shot) { file, compact ->
+            val stored = if (compact && bitmap.height > 800) bitmap.scale(560, 800) else bitmap
+            try {
+                videoDraft(target).delete()
+                file.writeJpeg(stored, compact)
+            } finally {
+                if (stored !== bitmap) stored.recycle()
+                bitmap.recycle()
+            }
+            null
+        }
+    }
+
+    fun receiveVideo(raw: File) {
+        val target = capture
+        val shot = beginPhoto()
+        if (target == null || shot == null) {
+            raw.delete()
+            return
+        }
+        receiveMedia(target, shot) { file, compact ->
+            val video = videoDraft(target)
+            try {
+                val clip = SelfieVideo.read(raw)
+                val poster = clip.poster(compact)
+                try {
+                    video.writeAtomically { output -> raw.inputStream().use { it.copyTo(output) } }
+                    file.writeJpeg(poster, compact)
+                } finally {
+                    poster.recycle()
+                }
+                clip.copy(file = video)
+            } finally {
+                raw.delete()
+            }
+        }
+    }
+
+    private fun receiveMedia(target: CaptureTarget, shot: AtomicBoolean, write: (File, Boolean) -> SelfieVideo?) {
         val compact = data?.compactPhotos == true
         val file = draft(target)
         viewModelScope.launch {
             val written = withContext(Dispatchers.IO) {
-                val stored = if (compact && bitmap.height > 800) bitmap.scale(560, 800) else bitmap
-                try {
-                    runCatching {
-                        if (!shot.get()) return@runCatching
-                        drafts.mkdirs()
-                        file.writeAtomically { output ->
-                            if (!stored.compress(Bitmap.CompressFormat.JPEG, if (compact) 60 else 80, output)) {
-                                throw IOException("JPEG compression failed")
-                            }
-                        }
-                    }
-                } finally {
-                    if (stored !== bitmap) stored.recycle()
-                    bitmap.recycle()
-                    if (!shot.get()) file.delete()
+                val result = runCatching {
+                    drafts.mkdirs()
+                    write(file, compact)
                 }
+                if (!shot.get() || result.isFailure) deleteDraft(target)
+                result
             }
             if (pendingShot !== shot) return@launch
             pendingShot = null
             takingPhoto = false
             if (written.isSuccess && checkCaptureDay(target)) {
+                reviewVideo = written.getOrNull()
                 review = file
             } else {
                 captureError = written.isFailure
@@ -183,16 +236,24 @@ internal class AttendanceViewModel(
         }
     }
 
+    private fun File.writeJpeg(bitmap: Bitmap, compact: Boolean) = writeAtomically { output ->
+        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, if (compact) 60 else 80, output)) {
+            throw IOException("JPEG compression failed")
+        }
+    }
+
     fun discardReview() {
         if (saving) return
-        val photo = review ?: return
+        if (review == null) return
+        val previous = capture ?: return
         review = null
+        reviewVideo = null
         captureError = false
         // A new target ID prevents a slow discard or late camera callback from touching the next draft.
         capture?.let { target ->
             updateCapture(CaptureTarget(target.kind, target.day, target.time, target.zone, target.retake))
         }
-        viewModelScope.launch(Dispatchers.IO) { photo.delete() }
+        viewModelScope.launch(Dispatchers.IO) { deleteDraft(previous) }
     }
 
     fun cancelCapture() {
@@ -207,10 +268,11 @@ internal class AttendanceViewModel(
         pendingShot = null
         takingPhoto = false
         captureError = false
-        val photo = capture?.let(::draft)
+        val target = capture
         review = null
+        reviewVideo = null
         updateCapture(null)
-        if (photo != null) viewModelScope.launch(Dispatchers.IO) { photo.delete() }
+        if (target != null) viewModelScope.launch(Dispatchers.IO) { deleteDraft(target) }
     }
 
     fun usePhoto() {
@@ -218,22 +280,42 @@ internal class AttendanceViewModel(
         val file = review ?: return
         if (!checkCaptureDay(target)) return
         val previous = data ?: return
-        save("Không lưu được ảnh. Thử lại nhé.", {
-            store.saveCapture(target, file, receipt(target))
+        val video = reviewVideo
+        val context = getApplication<Application>()
+        val label = if (video == null) "ảnh" else "video"
+        save("Không lưu được $label. Thử lại nhé.", {
+            if (video == null) store.saveCapture(target, file, receipt(target)) else {
+                val output = File.createTempFile("selfie-export-", ".mp4", context.cacheDir)
+                try {
+                    video.export(context, output, previous.compactPhotos)
+                    store.saveCapture(target, file, receipt(target), output)
+                } finally {
+                    output.delete()
+                }
+            }
         }) {
             if (target.retake) mediaRevision++ else captureFeedback = CaptureFeedback(target.day, target.kind, previous)
             closeCapture()
         }
     }
 
-    fun save(message: String, operation: () -> AttendanceData, onSuccess: () -> Unit = {}) {
+    fun save(message: String, operation: suspend () -> AttendanceData, onSuccess: () -> Unit = {}) {
         if (saving || !canWrite) return
         saving = true
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching(operation) }
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    Result.success(operation())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+            }
             saving = false
             result.onSuccess {
                 data = it
+                app.attendanceChanged()
                 onSuccess()
             }.onFailure {
                 if (it is CaptureDayChanged) {
@@ -245,9 +327,17 @@ internal class AttendanceViewModel(
     }
 
     fun prune(now: Instant, zone: ZoneId) {
+        val previous = data
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { store.pruneExpiredPhotos(now, zone) } }
-            result.onSuccess { if (it) mediaRevision++ }.onFailure {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { if (store.pruneExpiredPhotos(now, zone)) store.read() else null }
+            }
+            result.onSuccess { pruned ->
+                if (pruned != null) {
+                    if (data === previous && !saving) data = pruned
+                    mediaRevision++
+                }
+            }.onFailure {
                 mediaRevision++
                 error = "Không xoá được một số ảnh cũ."
             }
@@ -275,7 +365,13 @@ internal class AttendanceViewModel(
     }
 
     private fun draft(target: CaptureTarget) = File(drafts, "${target.id}.jpg")
+    private fun videoDraft(target: CaptureTarget) = File(drafts, "${target.id}.mp4")
     private fun receipt(target: CaptureTarget) = File(drafts, "${target.id}.committing")
+
+    private fun deleteDraft(target: CaptureTarget) {
+        draft(target).delete()
+        videoDraft(target).delete()
+    }
 
     private fun updateCapture(target: CaptureTarget?) {
         capture = target

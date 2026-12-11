@@ -335,6 +335,7 @@ private fun DayCell(
     val kind = day.kind
     val entry = (kind as? Kind.Photo)?.checkIn
     val halfDay = day.pastHalfDayStatus(todayKey)
+    val hasVideo = entry?.videoFile != null || entry?.checkOut?.videoFile != null
     val dayName = zone.date(day.key)?.let { DayText.long(it, zone) } ?: "Ngày ${day.day}"
     val status = when (kind) {
         is Kind.Photo -> kind.checkIn.photoAccessibilityDetails(day.key, todayKey, zone)
@@ -353,7 +354,9 @@ private fun DayCell(
         else -> Modifier
     }
     val click = if (entry != null) Modifier.photoBounds(day.key, cellShape).motionClick { onSelect(day.key) } else Modifier
-    Box(modifier.then(style).then(click).clearAndSetSemantics { contentDescription = "$dayName, $status" }) {
+    Box(modifier.then(style).then(click).clearAndSetSemantics {
+        contentDescription = "$dayName, $status" + if (hasVideo) ", video" else ""
+    }) {
         val isStack = entry != null && entry.halfDayStatus == null
         if (entry != null) {
             val outName = entry.checkOut?.photoFile
@@ -374,6 +377,7 @@ private fun DayCell(
                 if (front != null) Image(front, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.fillMaxWidth().height(24.dp).background(Brush.verticalGradient(
                     listOf(Color.Black.copy(alpha = .62f), Color.Transparent))))
+                if (hasVideo) VideoBadge(card = false, Modifier.align(Alignment.BottomEnd).padding(4.dp))
             }
         }
         val ink = if (entry != null) Color.White else sky.inkSecondary

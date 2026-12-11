@@ -14,11 +14,17 @@ import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
+import androidx.camera.core.MirrorMode
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.VideoCapture
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -30,6 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -58,11 +65,14 @@ import kotlinx.coroutines.delay
 
 internal enum class CameraStatus { loading, ready, noCamera, restricted, unavailable }
 
+internal data class SelfieUseCases(val photo: ImageCapture, val video: VideoCapture<Recorder>?)
+
 @Composable
-internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
+internal fun SelfieCamera(focusEnabled: Boolean, onStatus: (CameraStatus, SelfieUseCases?) -> Unit) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val report by rememberUpdatedState(onStatus)
+    val canFocus by rememberUpdatedState(focusEnabled)
     val view = remember(context) {
         PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -72,7 +82,7 @@ internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
     var size by remember { mutableStateOf(IntSize.Zero) }
     var camera by remember { mutableStateOf<Camera?>(null) }
     var focus by remember { mutableStateOf<Offset?>(null) }
-    var focusTrigger by remember { mutableStateOf(0) }
+    var focusTrigger by remember { mutableIntStateOf(0) }
     val focusOpacity = remember { Animatable(0f) }
 
     Box(Modifier.fillMaxSize()) {
@@ -80,7 +90,8 @@ internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
         Canvas(
             Modifier.fillMaxSize()
                 .semantics { contentDescription = "Khung ngắm camera trước" }
-                .pointerInput(view, camera) {
+                .pointerInput(view, camera, focusEnabled) {
+                    if (!focusEnabled) return@pointerInput
                     detectTapGestures { position ->
                         camera?.let {
                             val point = view.meteringPointFactory.createPoint(position.x, position.y)
@@ -118,12 +129,20 @@ internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
                     ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER),
                 ).build())
                 .build()
+            val recorder = Recorder.Builder().setQualitySelector(
+                QualitySelector.from(Quality.FHD, FallbackStrategy.lowerQualityOrHigherThan(Quality.FHD)),
+            ).build()
+            val video = VideoCapture.Builder(recorder).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
+            var useCases = SelfieUseCases(capture, video)
             val displays = context.getSystemService(DisplayManager::class.java)
             val rotationListener = object : DisplayManager.DisplayListener {
                 override fun onDisplayAdded(displayId: Int) = Unit
                 override fun onDisplayRemoved(displayId: Int) = Unit
                 override fun onDisplayChanged(displayId: Int) {
-                    view.display?.takeIf { it.displayId == displayId }?.let { capture.targetRotation = it.rotation }
+                    view.display?.takeIf { it.displayId == displayId }?.let {
+                        capture.targetRotation = it.rotation
+                        if (canFocus) video.targetRotation = it.rotation
+                    }
                 }
             }
             displays.registerDisplayListener(rotationListener, Handler(Looper.getMainLooper()))
@@ -135,7 +154,7 @@ internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
                 when {
                     error?.code == CameraState.ERROR_CAMERA_DISABLED -> report(CameraStatus.restricted, null)
                     error != null -> report(CameraStatus.unavailable, null)
-                    view.previewStreamState.value == PreviewView.StreamState.STREAMING -> report(CameraStatus.ready, capture)
+                    view.previewStreamState.value == PreviewView.StreamState.STREAMING -> report(CameraStatus.ready, useCases)
                     else -> report(CameraStatus.loading, null)
                 }
             }
@@ -154,10 +173,17 @@ internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
                     }
                     val viewport = checkNotNull(view.viewPort)
                     capture.targetRotation = view.display.rotation
+                    video.targetRotation = view.display.rotation
                     preview.surfaceProvider = view.surfaceProvider
-                    val group = UseCaseGroup.Builder().setViewPort(viewport)
-                        .addUseCase(preview).addUseCase(capture).build()
-                    val bound = current.bindToLifecycle(owner, selector, group)
+                    fun group() = UseCaseGroup.Builder().setViewPort(viewport).addUseCase(preview).addUseCase(capture)
+                    val bound = try {
+                        current.bindToLifecycle(owner, selector, group().addUseCase(video).build())
+                    } catch (error: IllegalArgumentException) {
+                        Log.w("SelfieCamera", "Front camera does not support simultaneous photo and video", error)
+                        useCases = SelfieUseCases(capture, null)
+                        current.unbind(preview, capture, video)
+                        current.bindToLifecycle(owner, selector, group().build())
+                    }
                     boundCamera = bound
                     camera = bound
                     bound.cameraInfo.cameraState.observe(owner, stateObserver)
@@ -173,7 +199,7 @@ internal fun SelfieCamera(onStatus: (CameraStatus, ImageCapture?) -> Unit) {
                 displays.unregisterDisplayListener(rotationListener)
                 view.previewStreamState.removeObserver(streamObserver)
                 boundCamera?.cameraInfo?.cameraState?.removeObserver(stateObserver)
-                provider?.unbind(preview, capture)
+                provider?.unbind(preview, capture, video)
                 camera = null
             }
         }

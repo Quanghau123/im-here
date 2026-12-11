@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
@@ -29,6 +30,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asAndroidPath
+import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
+import androidx.compose.ui.graphics.Canvas as DrawCanvas
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -88,7 +96,7 @@ fun CompanionView(
             },
             animationSpec = tween(250, easing = Motion.easeInOut), label = "Nét mặt linh vật",
         ) { expression ->
-            CompanionBody(sky, expression, Modifier.matchParentSize(), kind, hasCrown, isPerched, isStatic || reduced)
+            CompanionBody(sky, expression, Modifier.size(size, size * (60f / 64f)), kind, hasCrown, isPerched, isStatic || reduced)
         }
         if (celebrate && !reduced) Canvas(Modifier.matchParentSize()) {
             val time = clock.value
@@ -137,29 +145,46 @@ private fun CompanionBody(
         }
     }
 
-    val original = kind == Companion.Dom || kind == Companion.Cloud
     val artwork = remember(kind, sky, mood, hasCrown, isPerched) {
         CompanionArtwork(kind, sky, mood, hasCrown, isPerched)
     }
     Canvas(modifier) {
-        val sx = this.size.width / 64f
-        val sy = this.size.height / 60f
-        if (sx <= 0f || sy <= 0f) return@Canvas
-        val minStroke = 1.dp.toPx() / sx
-        val eyeAnchor = Offset(32f, if (original) 30f else 31.5f)
-        val blink = if (blinks) eyeScale.value else 1f
-        scale(sx, sy, Offset.Zero) {
-            rotate(artwork.tilt, Offset(32f, 35f)) {
-                val drawing = CompanionDrawing(this)
-                if (original) {
-                    drawing.drawOriginal(sky, mood, kind == Companion.Cloud, hasCrown, isPerched, minStroke)
-                } else {
-                    artwork.draw(drawing)
-                }
-                scale(1f, blink, eyeAnchor) {
-                    if (original) drawing.drawOriginalEyes(sky, mood, minStroke)
-                    else artwork.drawEyes(drawing)
-                }
+        drawCompanion(artwork, kind, sky, mood, hasCrown, isPerched, if (blinks) eyeScale.value else 1f)
+    }
+}
+
+internal fun companionBitmap(kind: Companion, sky: Sky, mood: CompanionMood, density: Float): Bitmap {
+    val pixels = (44 * density).toInt().coerceIn(44, 176)
+    val bitmap = createBitmap(pixels, pixels)
+    val artwork = CompanionArtwork(kind, sky, mood, hasCrown = false, isPerched = false)
+    CanvasDrawScope().draw(Density(density), LayoutDirection.Ltr, DrawCanvas(bitmap.asImageBitmap()),
+        Size(pixels.toFloat(), pixels.toFloat())) {
+        drawCompanion(artwork, kind, sky, mood, hasCrown = false, isPerched = false, blink = 1f)
+    }
+    return bitmap
+}
+
+private fun DrawScope.drawCompanion(
+    artwork: CompanionArtwork, kind: Companion, sky: Sky, mood: CompanionMood,
+    hasCrown: Boolean, isPerched: Boolean, blink: Float,
+) {
+    val sx = size.width / 64f
+    val sy = size.height / 60f
+    if (sx <= 0f || sy <= 0f) return
+    val original = kind == Companion.Dom || kind == Companion.Cloud
+    val minStroke = 1.dp.toPx() / sx
+    val eyeAnchor = Offset(32f, if (original) 30f else 31.5f)
+    scale(sx, sy, Offset.Zero) {
+        rotate(artwork.tilt, Offset(32f, 35f)) {
+            val drawing = CompanionDrawing(this)
+            if (original) {
+                drawing.drawOriginal(sky, mood, kind == Companion.Cloud, hasCrown, isPerched, minStroke)
+            } else {
+                artwork.draw(drawing)
+            }
+            scale(1f, blink, eyeAnchor) {
+                if (original) drawing.drawOriginalEyes(sky, mood, minStroke)
+                else artwork.drawEyes(drawing)
             }
         }
     }

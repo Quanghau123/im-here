@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +80,7 @@ import io.github.duong6003.imhere.ui.label
 import io.github.duong6003.imhere.ui.photoAccessibilityDetails
 import io.github.duong6003.imhere.ui.LocalSky
 import io.github.duong6003.imhere.ui.LocalReduceMotion
+import io.github.duong6003.imhere.ui.LocalMediaRevision
 import io.github.duong6003.imhere.ui.Motion
 import io.github.duong6003.imhere.ui.motionClick
 import io.github.duong6003.imhere.ui.photoBounds
@@ -89,6 +91,8 @@ import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlin.math.abs
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal class PhotoFileProvider : FileProvider()
 
@@ -103,6 +107,7 @@ internal fun DayDetailScreen(
     onSelectPhoto: (PhotoKind) -> Unit,
     onClose: () -> Unit,
     onRetake: (PhotoKind) -> Unit,
+    active: Boolean = true,
 ) {
     val sky = LocalSky.current
     val context = LocalContext.current
@@ -113,6 +118,12 @@ internal fun DayDetailScreen(
     val hasTwoPhotos = entry != null && halfDay == null
     val showingOut = halfDay == HalfDayStatus.missingIn || (selectedPhoto == PhotoKind.checkOut && hasTwoPhotos)
     val file = (if (showingOut) outName else entry?.photoFile)?.let(photoFile)
+    val videoPath = (if (showingOut) checkout?.videoFile else entry?.videoFile)?.let(photoFile)
+    val revision = LocalMediaRevision.current
+    val availableVideo by produceState<File?>(null, videoPath, revision) {
+        value = withContext(Dispatchers.IO) { videoPath?.takeIf { it.isFile } }
+    }
+    val video = availableVideo?.takeIf { it == videoPath }
     val title = zone.date(day)?.let { DayText.long(it, zone) } ?: day
 
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -130,16 +141,19 @@ internal fun DayDetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(title, Modifier.weight(1f).semantics { heading() }, style = SkyText.headline)
-                if (file != null && photo != null) {
-                    GlassAction("Chia sẻ ảnh", {
-                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.photos", file)
+                val shareFile = video ?: file?.takeIf { photo != null }
+                if (shareFile != null) {
+                    val type = if (video != null) "video" else "ảnh"
+                    val shareLabel = "Chia sẻ $type"
+                    GlassAction(shareLabel, {
+                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.photos", shareFile)
                         val intent = Intent(Intent.ACTION_SEND).apply {
-                            type = "image/jpeg"
+                            this.type = if (video != null) "video/mp4" else "image/jpeg"
                             putExtra(Intent.EXTRA_STREAM, uri)
-                            clipData = ClipData.newUri(context.contentResolver, "Ảnh chấm công", uri)
+                            clipData = ClipData.newUri(context.contentResolver, "Tệp chấm công", uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        context.startActivity(Intent.createChooser(intent, "Chia sẻ ảnh"))
+                        context.startActivity(Intent.createChooser(intent, shareLabel))
                     }, icon = R.drawable.ic_share, iconOnly = true)
                 }
                 GlassAction("Đóng", onClose, icon = R.drawable.ic_close, iconOnly = true)
@@ -156,6 +170,7 @@ internal fun DayDetailScreen(
                             ?.let(photoFile), maxDimension = photoPixels),
                         rememberStoredPhoto(outName?.let(photoFile), maxDimension = photoPixels),
                         arrival, departure, Modifier.width(frameWidth).aspectRatio(selfieRatio),
+                        video = video, active = active,
                         onFlip = { onSelectPhoto(if (showingOut) PhotoKind.checkIn else PhotoKind.checkOut) },
                     )
                 }
@@ -219,6 +234,8 @@ private fun DetailPhotoStack(
     arrivalTime: String,
     departureTime: String,
     modifier: Modifier,
+    video: File?,
+    active: Boolean,
     onFlip: () -> Unit,
 ) {
     val reduced = LocalReduceMotion.current
@@ -286,7 +303,8 @@ private fun DetailPhotoStack(
             }
         }
     Box(modifier.photoBounds(day, selfieShape).then(gesture).semantics(mergeDescendants = true) {
-        if (hasTwoPhotos) contentDescription = if (showingOut) "Ảnh 2 trên 2" else "Ảnh 1 trên 2"
+        val index = if (!hasTwoPhotos) "" else if (showingOut) " 2 trên 2" else " 1 trên 2"
+        contentDescription = (if (video == null) "Ảnh" else "Video") + index
     }) {
         if (reduced) {
             AnimatedContent(showingOut, Modifier.matchParentSize(), transitionSpec = {
@@ -294,7 +312,7 @@ private fun DetailPhotoStack(
                 fadeIn(fade) togetherWith fadeOut(fade)
             }, label = "Đổi ảnh") { out ->
                 DetailPhoto(if (out) departure else arrival, if (out) "Ra $departureTime" else "Vào $arrivalTime",
-                    Modifier.fillMaxSize())
+                    Modifier.fillMaxSize(), video?.takeIf { out == showingOut && active })
             }
         } else {
             for (out in if (hasTwoPhotos) listOf(false, true) else listOf(showingOut)) {
@@ -315,6 +333,7 @@ private fun DetailPhotoStack(
                         scaleX = if (top) 1f else .95f
                         scaleY = scaleX
                     },
+                    video?.takeIf { top && active },
                 )
             }
         }
@@ -322,11 +341,12 @@ private fun DetailPhotoStack(
 }
 
 @Composable
-private fun DetailPhoto(image: ImageBitmap?, label: String?, modifier: Modifier) {
+private fun DetailPhoto(image: ImageBitmap?, label: String?, modifier: Modifier, video: File?) {
     Box(modifier.shadow(12.dp, selfieShape).clip(selfieShape).background(LocalSky.current.viewfinderBottom),
         contentAlignment = Alignment.Center) {
         if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Text("Không có ảnh", color = Sky.onPhoto, style = SkyText.footnote)
+        if (video != null) SelfieVideoPlayback(video, active = true)
         if (label != null) PhotoLabel(label, Modifier.align(Alignment.BottomCenter))
     }
 }

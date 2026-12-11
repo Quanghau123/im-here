@@ -17,7 +17,7 @@ Mỗi bước: Claude giao brief → người làm xong và báo → Claude revi
 
 - Kotlin + Jetpack Compose, thư mục `android/` trong repo này.
 - Package `io.github.duong6003.imhere`, tên hiển thị `imin`. minSdk 26, targetSdk mới nhất.
-- Thư viện chỉ dùng: Compose BOM, Material 3, CameraX, Media3 (phát video), Glance (widget), kotlinx.serialization, JUnit. Không DI framework, không database: một file `attendance.json` giống iOS.
+- Thư viện chỉ dùng: Compose BOM, Material 3, CameraX, Media3 (xuất và phát video), Glance (widget), kotlinx.serialization, JUnit. Không DI framework, không database: một file `attendance.json` giống iOS.
 - File JSON cùng cấu trúc với `AttendanceData` của iOS, để sau này xuất/nhập giữa hai bản được. Lưu ý: iOS ghi ngày giờ theo mặc định của `JSONEncoder` (số giây kể từ 2001-01-01, kiểu Double); Kotlin phải đọc ghi đúng kiểu đó. Bộ ca chung thì dùng chuỗi giờ địa phương + múi giờ, chỉ để test.
 - Port nguyên luật, không "cải tiến" khi port. Muốn đổi luật thì đổi ở iOS trước, cập nhật bộ ca chung, rồi mới sửa Kotlin.
 - Kính (glass): iOS gom hết vào `glassCard` / `glassPill` (`UI/Sky/SkyBackground.swift`). Android làm đúng hai modifier cùng tên trên một engine duy nhất: Kyant Backdrop (`io.github.kyant0:backdrop` 2.0.x, Apache-2.0, github.com/Kyant0/AndroidLiquidGlass). Khúc xạ cần Android 13+ (RuntimeShader); máy cũ hơn chỉ blur + màu mờ. Thư viện không có component sẵn: lấy mẫu `LiquidButton`, `LiquidBottomTabs` trong catalog của repo làm điểm xuất phát, giữ ghi chú giấy phép. Không trộn shader của nhiều thư viện. Dự phòng nếu Backdrop gặp vấn đề: Haze 2.2 (`haze-glass`).
@@ -39,10 +39,20 @@ Mỗi bước: Claude giao brief → người làm xong và báo → Claude revi
 | 5 | Nhắc giờ: AlarmManager + thông báo, nhắc lại (mặc định 1 lần sau 10 phút, luật đã nằm trong `core/` và ca chung), tuỳ chọn reo như báo thức; xin quyền exact alarm | Codex | Nhắc và nhắc lại đúng giờ trên máy thật |
 | 6 | Phần nhìn: bầu trời theo giờ, linh vật, icon adaptive, chỉnh từng màn cho khớp `DESIGN.md` | Antigravity | Bạn duyệt ảnh chụp từng màn |
 | 7 | Video ngắn tối đa **5 giây**, không tiếng (CameraX VideoCapture + Media3) | Codex | Quay và phát lại được video tối đa 5 giây, không tiếng |
+| 7a | Dải hỏi thăm ở Hôm nay theo luật `CarePrompt` của iOS | Codex | Hiện cho ngày làm gần nhất trong 3 ngày, lưu được lần ẩn |
 | 7b | Sao lưu / Khôi phục: đọc và ghi đúng định dạng `.iminbackup` của bản iOS (chữ ký `imin-backup`, phiên bản, manifest JSON, các tệp nối tiếp, SHA-256; xem `ios/.../Core/AttendanceBackup.swift`), để sao lưu từ iPhone khôi phục được trên Android và ngược lại | Codex | Test khôi phục file mẫu do iOS tạo ra đúng dữ liệu |
 | 8 | Widget màn hình chính (Glance), chạm mở camera | Codex làm, Antigravity chỉnh hình | Widget cập nhật sau check-in |
 
 Bước 6 có thể chạy song song với 3–5 sau khi bước 2 xong, vì chỉ đụng `ui/`.
+
+### Tiến độ bước 5–8
+
+- **5. Nhắc giờ** đã nối bộ lập lịch chung với AlarmManager và hai kênh thông báo. Cần thử trên máy thật khi màn hình khoá, sau khởi động lại, khi đổi giờ hoặc múi giờ và khi thu hồi quyền báo đúng phút.
+- **6. Phần nhìn** có icon adaptive và biến thể theo chủ đề. Cần duyệt trên launcher.
+- **7. Video** đã quay, phát và chia sẻ clip không tiếng trên emulator. Cần thử camera trước và chế độ ảnh gọn trên máy thật.
+- **7a. Dải hỏi thăm** dùng chung `CarePrompt` và tuỳ chọn lưu ngày đã ẩn với widget. Cần duyệt với TalkBack và Reduce Motion.
+- **7b. Sao lưu** có luồng SAF và bộ đọc/ghi v1. Test Android khôi phục fixture tạo bằng `AttendanceBackupArchive` của iOS, kiểm tra ảnh, video, tuỳ chọn và phục hồi dữ liệu cũ khi thay thế thất bại. Cần thử trình chọn tệp Google Drive và chuyển tệp giữa hai thiết bị.
+- **8. Widget** có Glance 2×2 và dùng chung luật mở camera với thao tác giữ thẻ. Cần duyệt trên launcher, với TalkBack và khi đổi kích thước. Widget cập nhật khi đổi ca, chấm công, đổi giao diện hoặc ẩn lời hỏi thăm.
 
 ## Công cụ hỗ trợ
 

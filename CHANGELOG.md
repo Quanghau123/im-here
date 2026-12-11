@@ -4,6 +4,15 @@ All notable changes to imin are documented here. This project follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+
+- Android check-in and check-out reminders with repeat alarms, permission controls, and rescheduling after reboot or clock changes.
+- Android backup and restore with iOS-compatible `.iminbackup` files for attendance, photos, video clips and their cover photos, and settings.
+- Android Today home-screen widget with streaks, attendance status, and shortcuts to Today or the camera.
+- Record, review, and share muted Android check-in and check-out videos up to five seconds. Show video badges in history and the film strip, and delete videos alongside expired photos.
+- Show and dismiss the Android Today care prompt for the most recent workday.
+- Add the fingerprint sunrise adaptive icon on Android, including themed icon support.
+
 ## [0.1.0] - 2026-12-11
 
 ### Added

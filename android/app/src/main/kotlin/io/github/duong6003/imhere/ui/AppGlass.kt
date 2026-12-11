@@ -76,6 +76,7 @@ internal fun GlassAction(
     enabled: Boolean = true,
     icon: Int? = null,
     iconOnly: Boolean = false,
+    loading: Boolean = false,
 ) {
     val sky = LocalSky.current
     val color = if (primary) sky.inkInverse else sky.ink
@@ -87,7 +88,9 @@ internal fun GlassAction(
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(painterResource(icon), if (iconOnly) label else null, Modifier.size(24.dp), tint = color)
+        if (loading) androidx.compose.material3.CircularProgressIndicator(
+            Modifier.size(18.dp), color = color, strokeWidth = 2.dp,
+        ) else if (icon != null) Icon(painterResource(icon), if (iconOnly) label else null, Modifier.size(24.dp), tint = color)
         if (!iconOnly) Text(label, color = color, style = SkyText.subheadline,
             fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }

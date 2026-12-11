@@ -23,12 +23,15 @@ internal data class CaptureTarget(
 
     fun isCommitted(data: AttendanceData, draft: File, receipt: File): Boolean {
         val entry = data.checkins[day]
+        val recordedPhoto = if (kind == PhotoKind.checkIn) entry?.photoFile else entry?.checkOut?.photoFile
         return when {
-            retake -> receipt.isFile && !draft.exists()
+            retake -> recordedPhoto == "$retakeStem.jpg" || (receipt.isFile && !draft.exists())
             kind == PhotoKind.checkIn -> entry != null
             else -> entry?.checkOut?.photoFile != null
         }
     }
+
+    val retakeStem: String get() = "$day${if (kind == PhotoKind.checkOut) "-out" else ""}-$id"
 
     fun save() = arrayListOf(kind.name, day, time.toString(), zone.id, retake.toString(), id)
 

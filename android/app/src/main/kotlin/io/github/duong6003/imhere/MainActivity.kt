@@ -1,17 +1,18 @@
 package io.github.duong6003.imhere
 
 import android.Manifest
-import android.content.pm.PackageManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.SharedPreferences
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.viewModels
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -83,7 +84,6 @@ import io.github.duong6003.imhere.core.DayKey
 import io.github.duong6003.imhere.core.DayText
 import io.github.duong6003.imhere.core.PhotoKind
 import io.github.duong6003.imhere.core.StreakRules
-import io.github.duong6003.imhere.core.TodayState
 import io.github.duong6003.imhere.core.dayKey
 import io.github.duong6003.imhere.ui.LocalSky
 import io.github.duong6003.imhere.ui.LocalSkyBackdrop
@@ -119,17 +119,43 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val attendance by viewModels<AttendanceViewModel>()
+    private val app get() = application as ImHereApplication
+
+    override fun onResume() {
+        super.onResume()
+        app.refreshReminders()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleDestination(intent)
+    }
+
+    private fun handleDestination(intent: Intent) {
+        val destination = AppDestination.from(intent) ?: return
+        app.reminders.dismiss(intent.getStringExtra(ReminderScheduler.EXTRA_TAG))
+        attendance.requestDestination(destination)
+    }
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val preferences = getSharedPreferences("visual_preferences", MODE_PRIVATE)
+        if (savedInstanceState == null) handleDestination(intent)
+        val preferences = app.visualPreferences
         val motionScale = AppMotionScale(animationScale())
         val compose = ComposeView(this)
         compose.setParentCompositionContext(compose.createLifecycleAwareWindowRecomposer(motionScale, lifecycle))
         compose.setContent {
             var visual by remember { mutableStateOf(VisualPreferences.load(preferences)) }
+            DisposableEffect(preferences) {
+                val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                    if (key == "sky" || key == "companion") visual = VisualPreferences.load(preferences)
+                }
+                preferences.registerOnSharedPreferenceChangeListener(listener)
+                onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+            }
             AttendanceApp(
                 attendance = attendance,
                 motion = rememberVisualMotion(motionScale),
@@ -224,7 +250,7 @@ private fun AttendanceApp(
     var selectedPhoto by rememberSaveable { mutableStateOf(PhotoKind.checkIn) }
     var remindersOpen by rememberSaveable { mutableStateOf(false) }
     var checkingRetention by remember { mutableStateOf(false) }
-    val busy = attendance.saving || checkingRetention || !attendance.canWrite
+    val busy = attendance.saving || attendance.backup.busy || checkingRetention || !attendance.canWrite
     var retentionConfirmation by rememberSaveable { mutableStateOf<Pair<Int, Int>?>(null) }
     val photoFile = remember(store) { store::photoPath }
 
@@ -295,9 +321,30 @@ private fun AttendanceApp(
     }
     val showTabs = snapshot != null && route == AppRoute.Home
     val barSky = if (route is AppRoute.Detail) Sky.Night else sky.sky
-    val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val activity = checkNotNull(LocalActivity.current)
+    val app = activity.application as ImHereApplication
+    val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        app.refreshReminders()
+    }
+    fun openTodayCamera() {
+        val data = attendance.data ?: return
+        if (busy || attendance.capture != null || attendance.earlyCheckout != null) return
+        val capture = TodayCapture.make(data, Instant.now(), ZoneId.systemDefault()) ?: return
+        if (capture.needsConfirmation) attendance.confirmEarlyCheckout(capture.target)
+        else attendance.openCapture(capture.target)
+    }
+
+    val destination = attendance.destination
+    LaunchedEffect(destination, snapshot, busy) {
+        if (destination == null || snapshot == null || busy) return@LaunchedEffect
+        tab = AppTab.Today
+        selectedDay = null
+        remindersOpen = false
+        retentionConfirmation = null
+        attendance.requestDestination(null)
+        if (destination == AppDestination.Capture) openTodayCamera()
+    }
     LaunchedEffect(barSky) { onSkyChange(barSky) }
 
     AttendanceScenery(
@@ -313,13 +360,14 @@ private fun AttendanceApp(
         mediaRevision = attendance.thumbnailNamespace to attendance.mediaRevision,
         visibleTab = tab.takeIf { showTabs },
         onSelectTab = { next ->
-            if (!transitioning) {
+            if (!transitioning && !attendance.backup.busy) {
                 if (next != AppTab.Settings) remindersOpen = false
                 if (next != AppTab.Today && tab == AppTab.Today) attendance.finishCaptureAnimation()
                 tab = next
             }
         },
     ) {
+        val onPickBackup = rememberBackupActions(attendance.backup)
         SharedTransitionLayout(Modifier.fillMaxSize()) {
             val shared = this
             navigation.AnimatedContent(
@@ -352,6 +400,7 @@ private fun AttendanceApp(
                                 }
                                 is AppRoute.Detail -> if (snapshot != null) {
                                     DayDetailScreen(snapshot, screen.day, todayKey, zone, selectedPhoto, photoFile,
+                                        active = route == screen,
                                         onSelectPhoto = { selectedPhoto = it },
                                         onClose = { selectedDay = null },
                                         onRetake = {
@@ -384,32 +433,15 @@ private fun AttendanceApp(
                                                         if (Build.VERSION.SDK_INT >= 33) scope.launch {
                                                             delay(Motion.firstCheckInPromptDelay)
                                                             lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
-                                                            val permission = Manifest.permission.POST_NOTIFICATIONS
-                                                            if (ContextCompat.checkSelfPermission(context, permission) !=
-                                                                PackageManager.PERMISSION_GRANTED
-                                                            ) requestNotifications.launch(permission)
+                                                            if (activity.canAskForNotifications()) {
+                                                                activity.notificationPrompted = true
+                                                                requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                            }
                                                         }
                                                     },
                                                     onOpenPhoto = ::openDay,
                                                     onSchedule = { tab = AppTab.Settings },
-                                                    onHold = {
-                                                        val currentTime = Instant.now()
-                                                        val currentZone = ZoneId.systemDefault()
-                                                        val currentDay = currentZone.dayKey(currentTime)
-                                                        val state = TodayState.make(snapshot, currentTime, currentZone, requiresCheckOutPhoto = true)
-                                                        val kind = when {
-                                                            busy || transitioning -> null
-                                                            state.canHoldToCheckIn -> PhotoKind.checkIn
-                                                            state.canHoldToCheckOut -> PhotoKind.checkOut
-                                                            else -> null
-                                                        }
-                                                        if (kind != null) {
-                                                            val capture = CaptureTarget(kind, currentDay, currentTime, currentZone, retake = false)
-                                                            if (kind == PhotoKind.checkOut && !state.isNearWorkEnd) {
-                                                                attendance.confirmEarlyCheckout(capture)
-                                                            } else attendance.openCapture(capture)
-                                                        }
-                                                    },
+                                                    onHold = { if (!transitioning) openTodayCamera() },
                                                     onAction = { action ->
                                                         attendance.save("Không lưu được thay đổi. Thử lại nhé.", {
                                                             store.apply(action, Instant.now(), ZoneId.systemDefault())
@@ -420,9 +452,10 @@ private fun AttendanceApp(
                                             AppTab.History -> HistoryScreen(snapshot, now, zone, photoFile, visual.companion) {
                                                 if (!transitioning) openDay(it)
                                             }
-                                            AppTab.Settings -> SettingsScreen(snapshot, !busy, visual, onVisualChange, ::updateSettings, ::chooseRetention) {
-                                                remindersOpen = true
-                                            }
+                                            AppTab.Settings -> SettingsScreen(
+                                                snapshot, !busy, visual, onVisualChange, ::updateSettings, ::chooseRetention,
+                                                attendance.backup, onPickBackup,
+                                            ) { remindersOpen = true }
                                         }
                                     }
                                 }

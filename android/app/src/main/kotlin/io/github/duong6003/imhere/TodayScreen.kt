@@ -257,6 +257,7 @@ internal fun TodayScreen(
                     rhythmStatus(TodayState.make(before, now, zone, requiresCheckOutPhoto = true), now, zone, before)
                 } else null
                 WorkdayCard(data, state, entry, now, zone, companion, statusOverride, checkIn != null)
+                TodayCarePrompt(snapshot, now, zone, companion)
                 if (state.kind == TodayState.Kind.firstDay) {
                     Box(Modifier.heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onSchedule)
                         .padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
@@ -477,14 +478,18 @@ private fun FilmStrip(
                                 ?.let { DayText.clock(it.time, zone) } ?: "—"
                             val dayName = zone.date(frame.key)?.let { DayText.long(it, zone) } ?: frame.label
                             val details = entry.photoAccessibilityDetails(frame.key, todayKey, zone)
+                            val hasVideo = entry.videoFile != null || entry.checkOut?.videoFile != null
                             FilmPhotoStack(entry, photoFile, pixels, Modifier.fillMaxSize()
                                 .motionClick(enabled) {
                                     onOpenPhoto(frame.key, if (halfDay == HalfDayStatus.missingIn) PhotoKind.checkOut else PhotoKind.checkIn)
                                 }
-                                .clearAndSetSemantics { contentDescription = "$dayName, $details" }) {
+                                .clearAndSetSemantics {
+                                    contentDescription = "$dayName, $details" + if (hasVideo) ", video" else ""
+                                }) {
                                 if (halfDay != null) {
                                     HalfDayBadge(halfDay, 26.dp, 13.dp, Modifier.align(Alignment.TopStart).padding(14.dp))
                                 }
+                                if (hasVideo) VideoBadge(card = true, Modifier.align(Alignment.TopEnd).padding(14.dp))
                                 PhotoLabel(arrival, Modifier.align(Alignment.BottomCenter), frame.label, endTime = departure)
                             }
                         }
@@ -737,8 +742,9 @@ private fun TodayPhotoCard(
         Modifier.motionClick(enabled, label = "Xem ảnh hôm nay", onClick = onOpen)
     } else Modifier
 
+    val hasVideo = entry?.videoFile != null || entry?.checkOut?.videoFile != null
     val accessibility = if (entry == null) Modifier else Modifier.clearAndSetSemantics {
-        contentDescription = "Hôm nay, ${entry.photoAccessibilityDetails(day, day, zone)}"
+        contentDescription = "Hôm nay, ${entry.photoAccessibilityDetails(day, day, zone)}" + if (hasVideo) ", video" else ""
     }
     Box(Modifier.fillMaxSize().then(gesture).then(accessibility).graphicsLayer {
         scaleX = scale.value
@@ -776,6 +782,7 @@ private fun TodayPhotoCard(
                     CardMode.Photo -> if (entry != null) {
                         val checkoutPreview = captureFeedback?.takeIf { it.saved && it.kind == PhotoKind.checkOut }
                         FilmPhotoStack(entry, photoFile, pixels, Modifier.fillMaxSize(), checkoutPreview) {
+                            if (hasVideo) VideoBadge(card = true, Modifier.align(Alignment.TopStart).padding(14.dp))
                             val checkout = entry.checkOut
                             when {
                                 state.canHoldToCheckOut && state.isNearWorkEnd -> Text("Giữ để ra về",

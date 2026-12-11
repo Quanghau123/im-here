@@ -1,7 +1,11 @@
 package io.github.duong6003.imhere
 
+import io.github.duong6003.imhere.core.AttendanceBackup
 import io.github.duong6003.imhere.core.AttendanceData
 import io.github.duong6003.imhere.core.AttendanceJson
+import io.github.duong6003.imhere.core.BackupException
+import io.github.duong6003.imhere.core.BackupPreferences
+import io.github.duong6003.imhere.core.BackupSummary
 import io.github.duong6003.imhere.core.CheckIn
 import io.github.duong6003.imhere.core.CheckOut
 import io.github.duong6003.imhere.core.DayKey
@@ -12,22 +16,33 @@ import io.github.duong6003.imhere.core.dayKey
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.nio.charset.CharacterCodingException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
+import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
 
-internal class AttendanceStore(private val directory: File) {
+internal class AttendanceStore(
+    private val directory: File,
+    private val restoreVisual: (BackupPreferences) -> Unit = {},
+) {
     private companion object {
         // The application owns one store. Reopened handles also share the transaction lock.
         val lock = Any()
-        val managedMedia = Regex("""\d{4}-\d{2}-\d{2}(-out)?\.(jpg|mp4)""")
+        val revisions = mutableMapOf<Path, Long>()
+        val managedMedia = Regex("""\d{4}-\d{2}-\d{2}(-out)?(-[a-f0-9-]{36})?\.(jpg|mp4)""")
     }
     private val json = File(directory, "attendance.json")
     private val photos = File(directory, "checkins")
+    private val restoreJournal = File(directory, ".attendance-restore")
+    private val storePath = directory.toPath().toAbsolutePath().normalize()
+    private var revision: Long
+        get() = revisions[storePath] ?: 0
+        set(value) { revisions[storePath] = value }
 
     data class Opened(val data: AttendanceData, val recoveryFolder: String? = null)
 
@@ -44,22 +59,21 @@ internal class AttendanceStore(private val directory: File) {
             }
             if (photos.isDirectory) Files.move(photos.toPath(), File(recovery, photos.name).toPath(), ATOMIC_MOVE)
             Files.delete(json.toPath())
+            revision++
             cleanPending(directory)
             return Opened(AttendanceData(), recovery.name)
         }
-        val referenced = buildSet {
-            data.checkins.values.forEach { entry ->
-                add(entry.photoFile)
-                entry.videoFile?.let(::add)
-                entry.checkOut?.photoFile?.let(::add)
-                entry.checkOut?.videoFile?.let(::add)
-            }
-        }
+        val referenced = data.checkins.values.flatMapTo(mutableSetOf()) { it.mediaNames() }
         cleanPending(directory)
         cleanPending(photos)
         photos.listFiles()?.forEach { file ->
-            if (managedMedia.matches(file.name) && file.name !in referenced && file.isFile) file.delete()
+            if (managedMedia.matches(file.name) && file.name !in referenced && file.isFile && file.delete()) revision++
         }
+        val stale = Instant.now().minusSeconds(86_400).toEpochMilli()
+        directory.listFiles()?.filter { file ->
+            file.name.startsWith(".restore-cleanup-") ||
+                (file.name.startsWith(".pending-restore-") && file.lastModified() < stale)
+        }?.forEach(File::deleteRecursively)
         Opened(data)
     }
 
@@ -70,6 +84,7 @@ internal class AttendanceStore(private val directory: File) {
     }
 
     fun read(): AttendanceData = synchronized(lock) {
+        recoverRestore()
         val bytes = try {
             Files.readAllBytes(json.toPath())
         } catch (_: NoSuchFileException) {
@@ -90,17 +105,19 @@ internal class AttendanceStore(private val directory: File) {
         time: Instant,
         zone: ZoneId,
         beforeCommit: () -> Unit = {},
+        video: File? = null,
         writeJpeg: (FileOutputStream, compact: Boolean) -> Unit,
     ): AttendanceData = synchronized(lock) {
         val data = read()
         val state = TodayState.make(data, time, zone, requiresCheckOutPhoto = true)
         val key = zone.dayKey(time)
-        val name: String
+        val stem = if (kind == PhotoKind.checkIn) key else "$key-out"
+        val name = "$stem.jpg"
+        val videoName = video?.let { "$stem.mp4" }
         val entry = when (kind) {
             PhotoKind.checkIn -> {
                 check(state.canHoldToCheckIn)
-                name = "$key.jpg"
-                CheckIn(time, name)
+                CheckIn(time, name, videoName)
             }
             PhotoKind.checkOut -> {
                 check(state.canHoldToCheckOut)
@@ -108,44 +125,84 @@ internal class AttendanceStore(private val directory: File) {
                 val arrival = checkNotNull(checkIn.arrivalTime)
                 val checkOutTime = if (time > arrival) time else arrival.plusSeconds(1)
                 if (zone.dayKey(checkOutTime) != key) throw CaptureDayChanged()
-                name = "$key-out.jpg"
-                checkIn.copy(checkOut = CheckOut(checkOutTime, name))
+                checkIn.copy(checkOut = CheckOut(checkOutTime, name, videoName))
             }
         }
 
         val updated = data.copy(checkins = data.checkins + (key to entry))
-        val photo = File(photos, name)
-        // Publish the JPEG first so a committed record never points at an incomplete photo.
-        Files.createDirectories(photos.toPath())
-        photo.writeAtomically { writeJpeg(it, data.compactPhotos) }
-        try {
-            beforeCommit()
-            write(updated)
-        } catch (error: Exception) {
-            photo.delete()
-            throw error
-        }
+        commitMedia(name, videoName, video, updated, beforeCommit) { writeJpeg(it, data.compactPhotos) }
         return updated
     }
 
     fun saveCapture(target: CaptureTarget, draft: File, receipt: File, now: () -> Instant = Instant::now): AttendanceData =
+        saveCapture(target, draft, receipt, null, now)
+
+    fun saveCapture(
+        target: CaptureTarget, draft: File, receipt: File, video: File?, now: () -> Instant = Instant::now,
+    ): AttendanceData =
         synchronized(lock) {
             target.checkDay(now())
             if (target.retake) {
                 val data = read()
                 val photo = retakePath(data, target.day, target.kind)
+                val entry = data.checkins.getValue(target.day)
+                val oldVideo = if (target.kind == PhotoKind.checkIn) entry.videoFile else entry.checkOut?.videoFile
+                if (video != null || oldVideo != null) {
+                    return@synchronized replaceVideoCapture(target, draft, video, now, data, entry, photo, oldVideo)
+                }
                 Files.createDirectories(photos.toPath())
                 // If a restored session has a receipt but no draft, the atomic retake finished.
                 receipt.writeAtomically {}
                 target.checkDay(now())
                 Files.move(draft.toPath(), photo.toPath(), ATOMIC_MOVE)
+                revision++
                 data
             } else {
-                record(target.kind, target.time, target.zone, beforeCommit = { target.checkDay(now()) }) { output, _ ->
+                record(target.kind, target.time, target.zone, beforeCommit = { target.checkDay(now()) }, video = video) { output, _ ->
                     draft.inputStream().use { it.copyTo(output) }
                 }.also { draft.delete() }
             }
         }
+
+    private fun replaceVideoCapture(
+        target: CaptureTarget, draft: File, video: File?, now: () -> Instant, data: AttendanceData,
+        entry: CheckIn, oldPhoto: File, oldVideo: String?,
+    ): AttendanceData {
+        // New names keep the old pair usable if the process stops before the JSON commit.
+        val name = "${target.retakeStem}.jpg"
+        val videoName = video?.let { "${target.retakeStem}.mp4" }
+        val replacement = when (target.kind) {
+            PhotoKind.checkIn -> entry.copy(photoFile = name, videoFile = videoName)
+            PhotoKind.checkOut -> entry.copy(checkOut = checkNotNull(entry.checkOut).copy(photoFile = name, videoFile = videoName))
+        }
+        val updated = data.copy(checkins = data.checkins + (target.day to replacement))
+        commitMedia(name, videoName, video, updated, { target.checkDay(now()) }) { output ->
+            draft.inputStream().use { it.copyTo(output) }
+        }
+        draft.delete()
+        oldPhoto.delete()
+        oldVideo?.let(::photoPath)?.delete()
+        return updated
+    }
+
+    private fun commitMedia(
+        name: String, videoName: String?, video: File?, updated: AttendanceData,
+        beforeCommit: () -> Unit, writeJpeg: (FileOutputStream) -> Unit,
+    ) {
+        Files.createDirectories(photos.toPath())
+        val poster = File(photos, name)
+        val clip = videoName?.let { File(photos, it) }
+        poster.writeAtomically(writeJpeg)
+        try {
+            if (clip != null && video != null) clip.writeAtomically { output -> video.inputStream().use { it.copyTo(output) } }
+            beforeCommit()
+            write(updated)
+        } catch (error: Exception) {
+            poster.delete()
+            clip?.delete()
+            throw error
+        }
+    }
 
     private fun retakePath(data: AttendanceData, day: DayKey, kind: PhotoKind): File {
         val entry = data.checkins.getValue(day)
@@ -161,28 +218,44 @@ internal class AttendanceStore(private val directory: File) {
     }
 
     fun expiredPhotoDays(retentionDays: Int, now: Instant, zone: ZoneId): Int = synchronized(lock) {
-        expiredPhotos(read(), retentionDays, now, zone).size
+        expiredMedia(read(), retentionDays, now, zone).values.count { it.isNotEmpty() }
     }
 
     fun pruneExpiredPhotos(now: Instant, zone: ZoneId): Boolean = synchronized(lock) {
         val data = read()
         val retention = data.photoRetentionDays ?: return false
-        val expired = expiredPhotos(data, retention, now, zone).flatten().distinct()
+        val mediaByDay = expiredMedia(data, retention, now, zone)
+        val expired = mediaByDay.values.flatten().distinct()
         val failures = expired.count { !it.delete() && it.exists() }
-        if (failures > 0) throw IOException("Could not delete $failures expired photos")
-        return expired.isNotEmpty()
+        if (expired.isNotEmpty()) revision++
+        val updated = data.copy(checkins = data.checkins.mapValues { (key, entry) ->
+            if (key !in mediaByDay) entry else {
+                val checkOut = entry.checkOut
+                entry.copy(
+                    videoFile = entry.videoFile?.takeIf { photo(it) != null },
+                    checkOut = checkOut?.copy(videoFile = checkOut.videoFile?.takeIf { photo(it) != null }),
+                )
+            }
+        })
+        if (updated != data) write(updated)
+        if (failures > 0) throw IOException("Could not delete $failures expired media files")
+        return expired.isNotEmpty() || updated != data
     }
 
-    private fun expiredPhotos(data: AttendanceData, retention: Int, now: Instant, zone: ZoneId): List<List<File>> {
-        if (retention <= 0) return emptyList()
+    private fun expiredMedia(data: AttendanceData, retention: Int, now: Instant, zone: ZoneId): Map<DayKey, List<File>> {
+        if (retention <= 0) return emptyMap()
         val cutoff = now.atZone(zone).toLocalDate().minusDays(retention.toLong())
-        return data.checkins.mapNotNull { (key, entry) ->
-            val date = zone.date(key)?.atZone(zone)?.toLocalDate() ?: return@mapNotNull null
-            if (date >= cutoff) return@mapNotNull null
-            listOfNotNull(photo(entry.photoFile), entry.checkOut?.photoFile?.let(::photo))
-                .takeIf { it.isNotEmpty() }
+        val (expired, kept) = data.checkins.entries.partition { (key, _) ->
+            zone.date(key)?.atZone(zone)?.toLocalDate()?.isBefore(cutoff) == true
+        }
+        val referenced = kept.flatMapTo(mutableSetOf()) { it.value.mediaNames() }
+        return expired.associate { (key, entry) ->
+            key to entry.mediaNames().filterNot { it in referenced }.mapNotNull(::photo)
         }
     }
+
+    private fun CheckIn.mediaNames() =
+        listOfNotNull(photoFile, videoFile, checkOut?.photoFile, checkOut?.videoFile)
 
     fun apply(action: TodayState.Action, now: Instant, zone: ZoneId): AttendanceData = synchronized(lock) {
         val data = read()
@@ -198,8 +271,98 @@ internal class AttendanceStore(private val directory: File) {
         return updated
     }
 
-    private fun write(data: AttendanceData) = json.writeAtomically {
-        it.write(AttendanceJson.encode(data).encodeToByteArray())
+    fun createBackup(file: File, preferences: BackupPreferences) {
+        val (data, before) = synchronized(lock) { read() to revision }
+        try {
+            file.outputStream().buffered().use { AttendanceBackup.write(it, data, preferences, photos) }
+        } finally {
+            synchronized(lock) { checkRevision(before) }
+        }
+    }
+
+    fun restoreBackup(
+        summary: BackupSummary,
+        oldPreferences: BackupPreferences,
+        openInput: () -> InputStream,
+    ): AttendanceBackup.Restored {
+        val before = synchronized(lock) {
+            recoverRestore()
+            revision
+        }
+        val staging = Files.createTempDirectory(directory.toPath(), ".pending-restore-").toFile()
+        try {
+            val restored = openInput().buffered().use {
+                AttendanceBackup.stage(it, summary, File(staging, json.name), File(staging, photos.name))
+            }
+            File(staging, "previous-visual").writeAtomically {
+                it.write("${oldPreferences.skyMode}\n${oldPreferences.companion}".encodeToByteArray())
+            }
+            synchronized(lock) {
+                checkRevision(before)
+                Files.move(staging.toPath(), restoreJournal.toPath(), ATOMIC_MOVE)
+                try {
+                    if (photos.exists()) Files.move(photos.toPath(), previousMedia().toPath(), ATOMIC_MOVE)
+                    Files.move(File(restoreJournal, photos.name).toPath(), photos.toPath(), ATOMIC_MOVE)
+                    restoreVisual(restored.preferences)
+                    // Replacing attendance.json is the commit point. Before it, recovery rolls back.
+                    Files.move(File(restoreJournal, json.name).toPath(), json.toPath(), ATOMIC_MOVE)
+                } catch (error: Exception) {
+                    recoverRestore()
+                    throw BackupException(BackupException.Reason.CannotRestore, error)
+                }
+                revision++
+                // The committed journal is also safe to clear on the next open.
+                tryClearCommittedJournal()
+            }
+            return restored
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    private fun checkRevision(before: Long) {
+        if (before != revision) throw BackupException(BackupException.Reason.DataChanged)
+    }
+
+    private fun previousMedia() = File(restoreJournal, "previous-media")
+
+    private fun recoverRestore() {
+        if (!restoreJournal.exists()) return
+        try {
+            if (!File(restoreJournal, json.name).exists()) {
+                tryClearCommittedJournal()
+                return
+            }
+            val stagedMedia = File(restoreJournal, photos.name)
+            val previous = previousMedia()
+            if (!stagedMedia.exists()) Files.move(photos.toPath(), stagedMedia.toPath(), ATOMIC_MOVE)
+            if (previous.exists()) Files.move(previous.toPath(), photos.toPath(), ATOMIC_MOVE)
+            val (sky, companion) = File(restoreJournal, "previous-visual").readLines()
+            restoreVisual(BackupPreferences(sky, companion))
+            clearJournal()
+        } catch (error: Exception) {
+            throw BackupException(BackupException.Reason.RollbackFailed, error)
+        }
+    }
+
+    private fun tryClearCommittedJournal() {
+        try {
+            clearJournal()
+        } catch (_: IOException) {
+            // Live data has already been replaced. Leave the old media for cleanup on a later open.
+        }
+    }
+
+    private fun clearJournal() {
+        // Move the journal out of the recovery path before deleting its contents.
+        val garbage = File(directory, ".restore-cleanup-${UUID.randomUUID()}")
+        Files.move(restoreJournal.toPath(), garbage.toPath(), ATOMIC_MOVE)
+        garbage.deleteRecursively()
+    }
+
+    private fun write(data: AttendanceData) {
+        json.writeAtomically { it.write(AttendanceJson.encode(data).encodeToByteArray()) }
+        revision++
     }
 }
 
