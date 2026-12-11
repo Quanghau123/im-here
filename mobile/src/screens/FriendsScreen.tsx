@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -10,17 +11,26 @@ import {
   FlatList,
   Image,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as DayText from '../core/dayText.ts';
+import {
+  computeFriendsAttendanceStats,
+  formatVietnameseDayBanner,
+  groupMomentsByDay,
+  type FriendStatsPerson,
+} from '../core/friendsStats.ts';
 import { currentSky, skyTokens } from '../core/sky.ts';
+import { addDays, startOfDay } from '../core/types.ts';
 import { useAttendance } from '../services/attendanceStore.tsx';
 import { type MomentItem, useSocial } from '../services/socialService.tsx';
 
@@ -79,8 +89,14 @@ export function FriendsScreen({ now }: { now: Date }) {
   const [filterUserId, setFilterUserId] = useState<string | null>(null);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [friendsModalOpen, setFriendsModalOpen] = useState(false);
+  const [statsModalOpen, setStatsModalOpen] = useState(false);
   const [friendUsernameInput, setFriendUsernameInput] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+
+  const [statsStartDate, setStatsStartDate] = useState(() => addDays(startOfDay(now), -6));
+  const [statsEndDate, setStatsEndDate] = useState(() => startOfDay(now));
+  const [statsWorkdaysOnly, setStatsWorkdaysOnly] = useState(true);
+  const [pickingStatsDate, setPickingStatsDate] = useState<'start' | 'end' | null>(null);
 
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const viewerListRef = useRef<FlatList<MomentItem>>(null);
@@ -89,6 +105,44 @@ export function FriendsScreen({ now }: { now: Date }) {
     if (!filterUserId) return moments;
     return moments.filter((m) => m.sender_id === filterUserId);
   }, [filterUserId, moments]);
+
+  const dayGroups = useMemo(() => groupMomentsByDay(filteredMoments), [filteredMoments]);
+
+  const momentIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    filteredMoments.forEach((m, idx) => map.set(m.id, idx));
+    return map;
+  }, [filteredMoments]);
+
+  const statsPeople = useMemo<FriendStatsPerson[]>(() => {
+    const list: FriendStatsPerson[] = [];
+    if (profile) {
+      list.push({ id: profile.id, displayName: `${profile.display_name} (Bạn)`, username: profile.username });
+    }
+    for (const f of friends) {
+      list.push({
+        id: f.otherProfile.id,
+        displayName: f.otherProfile.display_name,
+        username: f.otherProfile.username,
+      });
+    }
+    if (filterUserId) {
+      return list.filter((p) => p.id === filterUserId);
+    }
+    return list;
+  }, [filterUserId, friends, profile]);
+
+  const attendanceStats = useMemo(
+    () =>
+      computeFriendsAttendanceStats(
+        statsPeople,
+        moments,
+        statsStartDate,
+        statsEndDate,
+        statsWorkdaysOnly
+      ),
+    [moments, statsEndDate, statsPeople, statsStartDate, statsWorkdaysOnly]
+  );
 
   const selectedFriendLabel = useMemo(() => {
     if (!filterUserId) return `Tất cả bạn bè (${friends.length})`;
@@ -224,10 +278,17 @@ export function FriendsScreen({ now }: { now: Date }) {
         </View>
         <View style={styles.headerActions}>
           <Pressable
+            onPress={() => setStatsModalOpen(true)}
+            style={[styles.iconPill, { backgroundColor: tokens.glassCard, borderColor: tokens.glassBorder }]}
+          >
+            <Ionicons name="stats-chart-outline" size={15} color={tokens.ink} />
+            <Text style={[styles.iconPillText, { color: tokens.ink }]}>Thống kê</Text>
+          </Pressable>
+          <Pressable
             onPress={() => setFriendsModalOpen(true)}
             style={[styles.iconPill, { backgroundColor: tokens.glassCard, borderColor: tokens.glassBorder }]}
           >
-            <Ionicons name="person-add-outline" size={16} color={tokens.ink} />
+            <Ionicons name="person-add-outline" size={15} color={tokens.ink} />
             <Text style={[styles.iconPillText, { color: tokens.ink }]}>
               Kết bạn{incomingRequests.length > 0 ? ` (${incomingRequests.length})` : ''}
             </Text>
@@ -308,13 +369,10 @@ export function FriendsScreen({ now }: { now: Date }) {
         ) : null}
       </View>
 
-      {/* 3-Column Photo Grid */}
-      <FlatList
-        data={filteredMoments}
-        keyExtractor={(item) => item.id}
-        numColumns={3}
+      {/* Day-Grouped 3-Column Photo Cards */}
+      <ScrollView
         style={styles.gridList}
-        contentContainerStyle={styles.gridContent}
+        contentContainerStyle={styles.dayGroupsContent}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
@@ -325,55 +383,74 @@ export function FriendsScreen({ now }: { now: Date }) {
             }}
           />
         }
-        ListEmptyComponent={
+      >
+        {dayGroups.length === 0 ? (
           <View style={[styles.emptyCard, { backgroundColor: tokens.softCardSurface, borderColor: tokens.softCardBorder }]}>
             <Ionicons name="camera-outline" size={32} color={tokens.inkSecondary} />
             <Text style={[styles.emptyText, { color: tokens.inkSecondary }]}>
               Chưa có ảnh nào. Chụp ở tab Hôm nay để tự động chia sẻ với bạn bè!
             </Text>
           </View>
-        }
-        renderItem={({ item, index }) => {
-          const isMe = item.sender_id === session.user.id;
-          const senderLabel = isMe ? 'Bạn' : item.sender?.display_name ?? 'Bạn bè';
-          return (
-            <Pressable
-              onPress={() => setViewerIndex(index)}
-              style={styles.gridCellSlot}
-              accessibilityRole="button"
-              accessibilityLabel={`Ảnh từ ${senderLabel}`}
+        ) : (
+          dayGroups.map((group) => (
+            <View
+              key={group.dayKey}
+              style={[styles.dayCard, { backgroundColor: tokens.softCardSurface, borderColor: tokens.softCardBorder }]}
             >
-              <View style={[styles.gridCard, { backgroundColor: tokens.viewfinderBg }]}>
-                {item.media_type === 'photo' ? (
-                  <Image source={{ uri: item.media_url }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-                ) : (
-                  <View style={styles.videoGridPlaceholder}>
-                    <Ionicons name="videocam" size={26} color="rgba(255,255,255,0.85)" />
-                  </View>
-                )}
-
-                {item.media_type === 'video' ? (
-                  <View style={styles.videoBadge}>
-                    <Ionicons name="play" size={10} color="#FFFFFF" />
-                  </View>
-                ) : null}
-
-                <LinearGradient
-                  colors={['transparent', 'rgba(0,0,0,0.72)']}
-                  style={styles.gridScrim}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 0, y: 1 }}
-                >
-                  <Text style={styles.gridSender} numberOfLines={1}>
-                    {senderLabel}
-                  </Text>
-                  <Text style={styles.gridTime}>{DayText.clockFromDate(new Date(item.created_at))}</Text>
-                </LinearGradient>
+              <View style={styles.dayCardHeader}>
+                <Text style={[styles.dayCardTitle, { color: tokens.ink }]}>{group.title}</Text>
+                <Text style={[styles.dayCardCount, { color: tokens.inkSecondary }]}>{group.items.length} ảnh</Text>
               </View>
-            </Pressable>
-          );
-        }}
-      />
+
+              <View style={styles.dayGrid}>
+                {group.items.map((item) => {
+                  const isMe = item.sender_id === session.user.id;
+                  const senderLabel = isMe ? 'Bạn' : item.sender?.display_name ?? 'Bạn bè';
+                  const flatIndex = momentIndexById.get(item.id) ?? 0;
+
+                  return (
+                    <Pressable
+                      key={item.id}
+                      onPress={() => setViewerIndex(flatIndex)}
+                      style={styles.gridCellSlot}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ảnh từ ${senderLabel}`}
+                    >
+                      <View style={[styles.gridCard, { backgroundColor: tokens.viewfinderBg }]}>
+                        {item.media_type === 'photo' ? (
+                          <Image source={{ uri: item.media_url }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                        ) : (
+                          <View style={styles.videoGridPlaceholder}>
+                            <Ionicons name="videocam" size={26} color="rgba(255,255,255,0.85)" />
+                          </View>
+                        )}
+
+                        {item.media_type === 'video' ? (
+                          <View style={styles.videoBadge}>
+                            <Ionicons name="play" size={10} color="#FFFFFF" />
+                          </View>
+                        ) : null}
+
+                        <LinearGradient
+                          colors={['transparent', 'rgba(0,0,0,0.72)']}
+                          style={styles.gridScrim}
+                          start={{ x: 0, y: 0 }}
+                          end={{ x: 0, y: 1 }}
+                        >
+                          <Text style={styles.gridSender} numberOfLines={1}>
+                            {senderLabel}
+                          </Text>
+                          <Text style={styles.gridTime}>{DayText.clockFromDate(new Date(item.created_at))}</Text>
+                        </LinearGradient>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ))
+        )}
+      </ScrollView>
 
       {/* Zoomed Horizontal Swipe Viewer */}
       <Modal
@@ -425,6 +502,124 @@ export function FriendsScreen({ now }: { now: Date }) {
                   onReact={(emoji) => void toggleReaction(item.id, emoji)}
                 />
               )}
+            />
+          ) : null}
+        </SafeAreaView>
+      </Modal>
+
+      {/* Friends Attendance Statistics Modal */}
+      <Modal visible={statsModalOpen} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setStatsModalOpen(false)}>
+        <SafeAreaView style={[styles.modalRoot, { backgroundColor: tokens.isDark ? '#161A40' : '#F5F0E8' }]}>
+          <View style={styles.modalHeader}>
+            <Text style={[styles.modalTitle, { color: tokens.ink }]}>Thống kê chấm công</Text>
+            <Pressable onPress={() => setStatsModalOpen(false)} style={styles.iconBtn}>
+              <Ionicons name="close" size={22} color={tokens.ink} />
+            </Pressable>
+          </View>
+
+          <ScrollView contentContainerStyle={styles.modalContent}>
+            <View style={[styles.statsFilterCard, { backgroundColor: tokens.surface }]}>
+              <View style={styles.dateRow}>
+                <Pressable
+                  onPress={() => setPickingStatsDate('start')}
+                  style={[styles.dateBox, { backgroundColor: tokens.softCardSurface, borderColor: tokens.glassBorder }]}
+                >
+                  <Text style={[styles.dateBoxLabel, { color: tokens.inkSecondary }]}>Từ ngày</Text>
+                  <Text style={[styles.dateBoxValue, { color: tokens.ink }]}>
+                    {formatVietnameseDayBanner(statsStartDate).replace('Ngày ', '')}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setPickingStatsDate('end')}
+                  style={[styles.dateBox, { backgroundColor: tokens.softCardSurface, borderColor: tokens.glassBorder }]}
+                >
+                  <Text style={[styles.dateBoxLabel, { color: tokens.inkSecondary }]}>Đến ngày</Text>
+                  <Text style={[styles.dateBoxValue, { color: tokens.ink }]}>
+                    {formatVietnameseDayBanner(statsEndDate).replace('Ngày ', '')}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.workdaysToggleRow}>
+                <Text style={[styles.workdaysToggleText, { color: tokens.ink }]}>Chỉ tính ngày làm việc (T2–T6)</Text>
+                <Switch
+                  value={statsWorkdaysOnly}
+                  onValueChange={setStatsWorkdaysOnly}
+                  trackColor={{ true: tokens.accent }}
+                />
+              </View>
+            </View>
+
+            {attendanceStats.length === 0 ? (
+              <Text style={[styles.emptySmall, { color: tokens.inkSecondary }]}>
+                Chọn ngày kết thúc lớn hơn hoặc bằng ngày bắt đầu.
+              </Text>
+            ) : (
+              attendanceStats.map((st) => {
+                const allGood =
+                  st.missingAllDays.length === 0 &&
+                  st.missingCheckInDays.length === 0 &&
+                  st.missingCheckOutDays.length === 0;
+                return (
+                  <View key={st.person.id} style={[styles.statPersonCard, { backgroundColor: tokens.surface }]}>
+                    <View style={styles.statPersonTop}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.friendName, { color: tokens.ink }]}>{st.person.displayName}</Text>
+                        <Text style={[styles.friendHandle, { color: tokens.inkSecondary }]}>@{st.person.username}</Text>
+                      </View>
+                      <View style={[styles.statBadge, { backgroundColor: allGood ? 'rgba(64,168,112,0.2)' : tokens.accentRingFill }]}>
+                        <Text style={[styles.statBadgeText, { color: allGood ? '#2D8A57' : tokens.accentText }]}>
+                          Đủ {st.completeDays}/{st.totalDays} ngày
+                        </Text>
+                      </View>
+                    </View>
+
+                    {allGood ? (
+                      <Text style={styles.statOkText}>Đầy đủ chấm công vào và ra trong khoảng ngày này.</Text>
+                    ) : (
+                      <View style={styles.statIssues}>
+                        {st.missingAllDays.length > 0 ? (
+                          <Text style={styles.statWarnRed}>
+                            • Chưa chấm công ({st.missingAllDays.length} ngày): {st.missingAllDays.join(', ')}
+                          </Text>
+                        ) : null}
+                        {st.missingCheckInDays.length > 0 ? (
+                          <Text style={styles.statWarnAmber}>
+                            • Thiếu chấm công vào ({st.missingCheckInDays.length} ngày): {st.missingCheckInDays.join(', ')}
+                          </Text>
+                        ) : null}
+                        {st.missingCheckOutDays.length > 0 ? (
+                          <Text style={styles.statWarnOrange}>
+                            • Quên chấm công ra ({st.missingCheckOutDays.length} ngày): {st.missingCheckOutDays.join(', ')}
+                          </Text>
+                        ) : null}
+                      </View>
+                    )}
+                  </View>
+                );
+              })
+            )}
+          </ScrollView>
+
+          {pickingStatsDate ? (
+            <DateTimePicker
+              value={pickingStatsDate === 'start' ? statsStartDate : statsEndDate}
+              mode="date"
+              maximumDate={now}
+              display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+              onChange={(event, selected) => {
+                if (Platform.OS === 'android') setPickingStatsDate(null);
+                if (event.type === 'set' && selected) {
+                  const picked = startOfDay(selected);
+                  if (pickingStatsDate === 'start') {
+                    setStatsStartDate(picked);
+                    if (picked.getTime() > statsEndDate.getTime()) setStatsEndDate(picked);
+                  } else {
+                    setStatsEndDate(picked);
+                    if (picked.getTime() < statsStartDate.getTime()) setStatsStartDate(picked);
+                  }
+                }
+              }}
             />
           ) : null}
         </SafeAreaView>
@@ -620,23 +815,23 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 20,
     marginBottom: 10,
-    gap: 10,
+    gap: 8,
   },
   headerLeft: { flex: 1, minWidth: 0 },
-  title: { fontSize: 28, fontWeight: '700' },
-  subHandle: { fontSize: 13, fontWeight: '500' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
+  title: { fontSize: 26, fontWeight: '700' },
+  subHandle: { fontSize: 12, fontWeight: '500' },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 },
   iconPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 18,
     borderWidth: 1,
   },
-  iconPillText: { fontSize: 13, fontWeight: '600' },
-  iconBtn: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  iconPillText: { fontSize: 12, fontWeight: '600' },
+  iconBtn: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
 
   dropdownSection: { paddingHorizontal: 20, marginBottom: 10, zIndex: 10 },
   dropdownTrigger: {
@@ -668,9 +863,19 @@ const styles = StyleSheet.create({
   dropdownItemSub: { fontSize: 12 },
 
   gridList: { flex: 1 },
-  gridContent: { paddingHorizontal: 17, paddingBottom: 24, flexGrow: 1 },
+  dayGroupsContent: { paddingHorizontal: 16, paddingBottom: 24, gap: 14 },
+  dayCard: { borderRadius: 22, borderWidth: 1, padding: 10, gap: 8 },
+  dayCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+  },
+  dayCardTitle: { fontSize: 15, fontWeight: '700' },
+  dayCardCount: { fontSize: 12, fontWeight: '600' },
+  dayGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   gridCellSlot: { width: '33.3333%', padding: 3, aspectRatio: 0.78 },
-  gridCard: { flex: 1, borderRadius: 14, overflow: 'hidden' },
+  gridCard: { flex: 1, borderRadius: 12, overflow: 'hidden' },
   videoGridPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#252038' },
   videoBadge: {
     position: 'absolute',
@@ -748,7 +953,25 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   modalTitle: { fontSize: 22, fontWeight: '700' },
-  modalContent: { padding: 20, gap: 16 },
+  modalContent: { padding: 20, gap: 14 },
+
+  statsFilterCard: { borderRadius: 18, padding: 14, gap: 12 },
+  dateRow: { flexDirection: 'row', gap: 10 },
+  dateBox: { flex: 1, borderRadius: 14, borderWidth: 1, padding: 10, gap: 2 },
+  dateBoxLabel: { fontSize: 11, fontWeight: '600' },
+  dateBoxValue: { fontSize: 15, fontWeight: '700' },
+  workdaysToggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  workdaysToggleText: { fontSize: 14, fontWeight: '600' },
+  statPersonCard: { borderRadius: 18, padding: 14, gap: 8 },
+  statPersonTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  statBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 12 },
+  statBadgeText: { fontSize: 12, fontWeight: '700' },
+  statOkText: { color: '#2D8A57', fontSize: 13, fontWeight: '600' },
+  statIssues: { gap: 4 },
+  statWarnRed: { color: '#D94343', fontSize: 13, fontWeight: '600' },
+  statWarnAmber: { color: '#B27A00', fontSize: 13, fontWeight: '600' },
+  statWarnOrange: { color: '#D95D24', fontSize: 13, fontWeight: '600' },
+
   addRow: { flexDirection: 'row', gap: 10 },
   addInput: { flex: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 11, fontSize: 15 },
   addBtn: { borderRadius: 14, paddingHorizontal: 18, justifyContent: 'center' },

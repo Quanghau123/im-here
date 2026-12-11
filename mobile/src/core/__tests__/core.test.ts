@@ -7,6 +7,7 @@ import { buildTodayState } from '../todayState.ts';
 import { buildFilmStripItems } from '../filmStripPlan.ts';
 import { buildHistoryMonths, buildHistorySummary } from '../historyPlan.ts';
 import { skyForHour, skyGradientColors } from '../sky.ts';
+import { computeFriendsAttendanceStats, groupMomentsByDay } from '../friendsStats.ts';
 
 function d(year: number, month: number, day: number, hour = 9, minute = 0): Date {
   return new Date(year, month - 1, day, hour, minute, 0, 0);
@@ -118,5 +119,35 @@ describe('TodayState, FilmStrip, History & Reminders', () => {
     assert.equal(skyForHour(17), 'dusk');
     assert.equal(skyForHour(22), 'night');
     assert.equal(skyGradientColors('auto', d(2026, 12, 9, 13, 0))[0], '#7DB8F2');
+  });
+
+  it('groups moments by day and computes friend missing check-in/out stats', () => {
+    const moments = [
+      { id: '1', sender_id: 'u1', caption: 'Có mặt', created_at: d(2026, 12, 11, 8, 30).toISOString() },
+      { id: '2', sender_id: 'u1', caption: 'Ra về rồi', created_at: d(2026, 12, 11, 17, 45).toISOString() },
+      { id: '3', sender_id: 'u2', caption: 'Có mặt', created_at: d(2026, 12, 11, 9, 5).toISOString() },
+      { id: '4', sender_id: 'u1', caption: 'Ra về rồi', created_at: d(2026, 12, 10, 18, 0).toISOString() },
+    ];
+
+    const grouped = groupMomentsByDay(moments);
+    assert.equal(grouped.length, 2);
+    assert.equal(grouped[0].title, 'Ngày 11/12/2026');
+    assert.equal(grouped[0].items.length, 3);
+    assert.equal(grouped[1].title, 'Ngày 10/12/2026');
+
+    const stats = computeFriendsAttendanceStats(
+      [
+        { id: 'u1', displayName: 'A', username: 'a' },
+        { id: 'u2', displayName: 'B', username: 'b' },
+      ],
+      moments,
+      d(2026, 12, 10),
+      d(2026, 12, 11),
+      true
+    );
+    assert.equal(stats[0].completeDays, 1);
+    assert.deepEqual(stats[0].missingCheckInDays, ['10/12']);
+    assert.deepEqual(stats[1].missingAllDays, ['10/12']);
+    assert.deepEqual(stats[1].missingCheckOutDays, ['11/12']);
   });
 });
