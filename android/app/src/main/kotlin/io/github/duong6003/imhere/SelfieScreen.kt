@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -86,6 +87,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -109,6 +111,7 @@ import io.github.duong6003.imhere.ui.LocalSky
 import io.github.duong6003.imhere.ui.LocalPhotoTransition
 import io.github.duong6003.imhere.ui.LocalReduceMotion
 import io.github.duong6003.imhere.ui.Motion
+import io.github.duong6003.imhere.ui.Sky
 import io.github.duong6003.imhere.ui.photoBounds
 import io.github.duong6003.imhere.ui.SkyText
 import io.github.duong6003.imhere.ui.skyCard
@@ -174,7 +177,7 @@ internal fun SelfieScreen(
     var corner by rememberSaveable { mutableStateOf(attendance.preferredPiPCorner) }
     var forcedFacing by remember { mutableStateOf<CameraFacing?>(null) }
     var videoOnly by remember { mutableStateOf(false) }
-    var parallelAvailable by remember { mutableStateOf(true) }
+    var parallelAvailable by rememberSaveable { mutableStateOf(true) }
     var dualVideoUnavailable by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var previewSnapshot by remember { mutableStateOf<(() -> Bitmap?)?>(null) }
@@ -650,7 +653,7 @@ internal fun SelfieScreen(
                         } else Modifier.background(sky.viewfinderBottom, selfieShape)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AnimatedContent(photo != null, Modifier.fillMaxSize(), transitionSpec = { reviewFade(reduced).using(null) }, label = "Xem lại ảnh") { review ->
+                    AnimatedContent(photo != null, Modifier.fillMaxSize(), transitionSpec = { reviewFade(reduced).using(null) }, contentAlignment = Alignment.Center, label = "Xem lại ảnh") { review ->
                         when {
                             review -> {
                                 val image = reviewImages?.primary ?: rememberStoredPhoto(photo ?: lastPhoto, maxDimension = 1600)
@@ -662,7 +665,7 @@ internal fun SelfieScreen(
                                     liveRegion = LiveRegionMode.Polite
                                 }) {
                                     if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                                    else CircularProgressIndicator()
+                                    else CircularProgressIndicator(Modifier.align(Alignment.Center).size(36.dp), color = Sky.onPhoto, strokeWidth = 3.dp)
                                     if (video != null) {
                                         SelfieVideoPlayback(video.file, active && photo != null, hasAudio = video.hasAudio)
                                         VideoDurationPill(video, Modifier.align(Alignment.TopStart).padding(14.dp))
@@ -686,8 +689,10 @@ internal fun SelfieScreen(
                                 "Bật quyền camera cho imin trong Cài đặt để chụp ảnh khi có mặt.",
                                 privacyNote = true,
                             )
-                            !allowed -> CircularProgressIndicator()
-                            else -> {
+                            !allowed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(Modifier.size(36.dp), color = Sky.onPhoto, strokeWidth = 3.dp)
+                            }
+                            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 key(retry) {
                                     SelfieCamera(main, concurrent,
                                         allowVideo = !(takingPhoto && forcedFacing == CameraFacing.back),
@@ -703,6 +708,7 @@ internal fun SelfieScreen(
                                             } else {
                                                 parallelAvailable = false
                                                 status = CameraStatus.loading
+                                                announcement = "Máy chụp nối tiếp 2 camera"
                                             }
                                         },
                                         onStatus = { next, useCase -> status = next; capture = useCase },
@@ -729,11 +735,19 @@ internal fun SelfieScreen(
                                             ) {
                                                 when {
                                                     preview != null -> preview()
-                                                    else -> Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f)),
-                                                        contentAlignment = Alignment.Center) {
-                                                        Text(if (primary == CameraFacing.front) "Sau" else "Trước",
+                                                    else -> Column(
+                                                        Modifier.fillMaxSize().background(Color.Black.copy(alpha = .52f)).padding(6.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                                                    ) {
+                                                        val pipIcon = if (primary == CameraFacing.front) R.drawable.ic_camera_back else R.drawable.ic_camera_front
+                                                        Icon(painterResource(pipIcon), null, Modifier.size(20.dp), tint = Sky.onPhoto)
+                                                        Text(if (primary == CameraFacing.front) "Cam sau" else "Cam trước",
                                                             Modifier.semantics { hideFromAccessibility() },
-                                                            color = Color.White, style = SkyText.caption)
+                                                            color = Sky.onPhoto, style = SkyText.caption, fontWeight = FontWeight.SemiBold)
+                                                        Text("Chụp sau",
+                                                            Modifier.semantics { hideFromAccessibility() },
+                                                            color = Sky.onPhoto.copy(alpha = .78f), style = SkyText.caption)
                                                     }
                                                 }
                                             }
@@ -748,7 +762,9 @@ internal fun SelfieScreen(
                                         selfieShape))
                                     ViewfinderCorners(Color.White.copy(alpha = if (recordingUi) .15f else .45f),
                                         inset = 19.dp, stroke = 2.dp, omitted = corner.takeIf { dual && !recordingUi })
-                                    if (status == CameraStatus.loading && !cameraBusy) CircularProgressIndicator()
+                                    if (status == CameraStatus.loading && !cameraBusy) {
+                                        CircularProgressIndicator(Modifier.size(36.dp), color = Sky.onPhoto, strokeWidth = 3.dp)
+                                    }
                                     val notice = if (frozenPrimary != null) "Đang chụp camera còn lại…" else announcement
                                     if (notice != null) CameraStatusPill(notice, Modifier.align(Alignment.TopCenter))
                                 }
