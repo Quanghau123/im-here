@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
@@ -81,19 +82,20 @@ internal fun LocketCaptionPill(
     enabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val shape = RoundedCornerShape(18.dp)
     Box(
         modifier
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = .56f), CircleShape)
-            .border(1.dp, Color.White.copy(alpha = .24f), CircleShape)
+            .clip(shape)
+            .background(Color.Black.copy(alpha = .56f), shape)
+            .border(1.dp, Color.White.copy(alpha = .24f), shape)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         BasicTextField(
             value = caption,
-            onValueChange = { if (it.length <= 120) onCaptionChange(it) },
+            onValueChange = { if (it.length <= 500) onCaptionChange(it) },
             enabled = enabled,
-            singleLine = true,
+            maxLines = 3,
             textStyle = SkyText.roundedSubheadline.copy(color = Sky.onPhoto, textAlign = TextAlign.Center),
             cursorBrush = SolidColor(Sky.onPhoto),
             decorationBox = { innerTextField ->

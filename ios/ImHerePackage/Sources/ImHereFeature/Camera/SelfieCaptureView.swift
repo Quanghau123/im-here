@@ -324,20 +324,21 @@ struct SelfieCaptureView: View {
                 if let review {
                     SelfieReviewPanel(review: review, focused: $reviewFocused)
                         .overlay(alignment: .bottom) {
-                            TextField("Thêm ghi chú…", text: $reviewCaption)
+                            TextField("Thêm ghi chú…", text: $reviewCaption, axis: .vertical)
+                                .lineLimit(1...3)
                                 .multilineTextAlignment(.center)
                                 .font(.system(.subheadline, design: .rounded, weight: .medium))
                                 .foregroundStyle(Sky.onPhoto)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
-                                .background(Color.black.opacity(0.56), in: .capsule)
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
+                                .background(Color.black.opacity(0.56), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
                                 .padding(.horizontal, 20)
                                 .padding(.bottom, 56)
                                 .disabled(exporting)
                                 .onChange(of: reviewCaption) {
-                                    if reviewCaption.count > 120 {
-                                        reviewCaption = String(reviewCaption.prefix(120))
+                                    if reviewCaption.count > 500 {
+                                        reviewCaption = String(reviewCaption.prefix(500))
                                     }
                                 }
                         }

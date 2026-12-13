@@ -245,7 +245,7 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
     fun autoShareCapture(file: File, isVideo: Boolean, kind: PhotoKind, note: String = "") {
         val current = session ?: return
         if (!isConfigured || !file.exists()) return
-        val caption = note.trim().take(120).ifEmpty {
+        val caption = note.trim().take(500).ifEmpty {
             if (kind == PhotoKind.checkOut) "Ra về rồi" else "Có mặt"
         }
         viewModelScope.launch {

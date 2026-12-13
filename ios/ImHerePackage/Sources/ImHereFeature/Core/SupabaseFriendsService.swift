@@ -651,7 +651,7 @@ public final class SupabaseFriendsService {
             let (_, uploadResp) = try await URLSession.shared.data(for: req)
             guard let http = uploadResp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
 
-            let cleanNote = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+            let cleanNote = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
             let caption = cleanNote.isEmpty ? (kind == .checkOut ? "Ra về rồi" : "Có mặt") : cleanNote
             let body = try JSONSerialization.data(withJSONObject: [
                 "sender_id": session.userId,

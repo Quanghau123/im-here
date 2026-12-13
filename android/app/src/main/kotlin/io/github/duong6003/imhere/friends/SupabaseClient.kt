@@ -485,7 +485,7 @@ class SupabaseClient(context: Context) {
             put("sender_id", session.userId)
             put("media_path", mediaPath)
             put("media_type", if (isVideo) "video" else "photo")
-            put("caption", caption.trim().take(120))
+            put("caption", caption.trim().take(500))
         }.toString()
         request("POST", "/rest/v1/moments", body, token = session.accessToken, prefer = "return=minimal")
     }
