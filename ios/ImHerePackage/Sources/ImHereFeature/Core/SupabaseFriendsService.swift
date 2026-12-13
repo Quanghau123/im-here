@@ -52,6 +52,7 @@ public struct MomentReactionRow: Codable, Equatable, Identifiable, Sendable {
 public struct MomentRow: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let senderId: String
+    public let groupId: String?
     public let mediaPath: String
     public let mediaType: String
     public let caption: String
@@ -60,6 +61,7 @@ public struct MomentRow: Codable, Equatable, Identifiable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, caption
         case senderId = "sender_id"
+        case groupId = "group_id"
         case mediaPath = "media_path"
         case mediaType = "media_type"
         case createdAt = "created_at"
@@ -69,6 +71,7 @@ public struct MomentRow: Codable, Equatable, Identifiable, Sendable {
 public struct MomentItem: Identifiable, Equatable, Sendable {
     public let id: String
     public let senderId: String
+    public let groupId: String?
     public let mediaPath: String
     public let mediaURL: URL?
     public let mediaType: String
@@ -157,12 +160,14 @@ public final class SupabaseFriendsService {
     public private(set) var moments: [MomentItem] = []
     public private(set) var pendingInviteCode: String?
     public private(set) var openFriendsTabEvent = 0
+    public private(set) var activeWorkspaceGroupId: String?
     public private(set) var loading = false
     public private(set) var authBusy = false
     public var errorMessage: String?
 
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private let sessionStorageKey = "imhere.supabase.session"
+    @ObservationIgnored private let workspaceKey = "imhere.active.group"
     @ObservationIgnored private let baseURL: String
     @ObservationIgnored private let anonKey: String
 
@@ -182,8 +187,22 @@ public final class SupabaseFriendsService {
         friendships.filter { $0.status == "pending" && $0.requesterId == session?.userId }
     }
 
+    public var approvedGroups: [GroupItem] {
+        groups.filter { $0.myStatus == "approved" }
+    }
+
     public var activeCompanyGroup: GroupItem? {
-        groups.first(where: { $0.myStatus == "approved" })
+        guard let activeWorkspaceGroupId else { return nil }
+        return approvedGroups.first(where: { $0.id == activeWorkspaceGroupId })
+    }
+
+    public func selectWorkspaceGroup(_ groupId: String?) {
+        activeWorkspaceGroupId = groupId
+        if let groupId {
+            defaults.set(groupId, forKey: workspaceKey)
+        } else {
+            defaults.removeObject(forKey: workspaceKey)
+        }
     }
 
     public init() {
@@ -205,6 +224,7 @@ public final class SupabaseFriendsService {
             self.baseURL = ""
         }
         self.anonKey = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.activeWorkspaceGroupId = defaults.string(forKey: workspaceKey)
 
         if let data = defaults.data(forKey: sessionStorageKey),
            let saved = try? JSONDecoder().decode(SupabaseSession.self, from: data) {
@@ -265,7 +285,7 @@ public final class SupabaseFriendsService {
 
             let mData = try await request(
                 "GET",
-                "/rest/v1/moments?select=id,sender_id,media_path,media_type,caption,created_at&order=created_at.desc&limit=80",
+                "/rest/v1/moments?select=id,sender_id,group_id,media_path,media_type,caption,created_at&order=created_at.desc&limit=80",
                 token: session.accessToken
             )
             let mRows = try JSONDecoder().decode([MomentRow].self, from: mData)
@@ -332,6 +352,11 @@ public final class SupabaseFriendsService {
                 )
             }
 
+            if let activeWorkspaceGroupId,
+               !self.groups.contains(where: { $0.id == activeWorkspaceGroupId && $0.myStatus == "approved" }) {
+                selectWorkspaceGroup(nil)
+            }
+
             let mIds = mRows.map(\.id)
             var reactionsByMoment: [String: [MomentReactionRow]] = [:]
             if !mIds.isEmpty {
@@ -349,6 +374,7 @@ public final class SupabaseFriendsService {
                 MomentItem(
                     id: row.id,
                     senderId: row.senderId,
+                    groupId: row.groupId,
                     mediaPath: row.mediaPath,
                     mediaURL: URL(string: "\(baseURL)/storage/v1/object/public/moments/\(row.mediaPath)"),
                     mediaType: row.mediaType,
@@ -711,12 +737,16 @@ public final class SupabaseFriendsService {
 
             let cleanNote = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
             let caption = cleanNote.isEmpty ? (kind == .checkOut ? "Ra về rồi" : "Có mặt") : cleanNote
-            let body = try JSONSerialization.data(withJSONObject: [
+            var payload: [String: Any] = [
                 "sender_id": session.userId,
                 "media_path": mediaPath,
                 "media_type": isVideo ? "video" : "photo",
                 "caption": caption,
-            ])
+            ]
+            if let targetGroupId = activeCompanyGroup?.id {
+                payload["group_id"] = targetGroupId
+            }
+            let body = try JSONSerialization.data(withJSONObject: payload)
             _ = try await request("POST", "/rest/v1/moments", body: body, token: session.accessToken, prefer: "return=minimal")
             await refreshAll()
         } catch {

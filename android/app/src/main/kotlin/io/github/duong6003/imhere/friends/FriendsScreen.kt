@@ -131,12 +131,16 @@ internal fun FriendsScreen(
         }
     }
 
-    val filteredMoments = remember(moments, groupMode, filterUserId, activeGroupMembers, session) {
+    val filteredMoments = remember(moments, groupMode, filterUserId, selectedGroup, groups, activeGroupMembers) {
         if (!groupMode) {
-            if (filterUserId == null) moments else moments.filter { it.senderId == filterUserId }
-        } else {
+            val personal = moments.filter { it.groupId == null }
+            if (filterUserId == null) personal else personal.filter { it.senderId == filterUserId }
+        } else if (selectedGroup != null) {
             val allowedIds = activeGroupMembers.map { it.id }.toSet()
-            moments.filter { it.senderId in allowedIds }
+            moments.filter { it.groupId == selectedGroup.id && it.senderId in allowedIds }
+        } else {
+            val approvedGroupIds = groups.filter { it.myStatus == "approved" }.map { it.id }.toSet()
+            moments.filter { it.groupId != null && it.groupId in approvedGroupIds }
         }
     }
     val dayGroups = remember(filteredMoments, zone) {
@@ -532,7 +536,7 @@ internal fun FriendsScreen(
         FriendsStatsSheet(
             profile = profile,
             members = statsMembers,
-            moments = moments,
+            moments = filteredMoments,
             filterUserId = if (groupMode) null else filterUserId,
             workStartHour = effectiveStartH,
             workStartMinute = effectiveStartM,

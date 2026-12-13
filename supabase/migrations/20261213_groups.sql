@@ -174,20 +174,20 @@ create policy "group_members_delete_self_or_manager" on public.group_members
     )
   );
 
--- Only approved group members see each other's moments
+-- Scope moments to a specific group when group_id is set (null = personal/friends only)
+alter table public.moments
+  add column if not exists group_id uuid references public.groups(id) on delete cascade;
+
+create index if not exists idx_moments_group on public.moments(group_id);
+
 drop policy if exists "moments_select_group_members" on public.moments;
 create policy "moments_select_group_members" on public.moments
   for select to authenticated
   using (
     sender_id = auth.uid()
-    or exists (
-      select 1
-      from public.group_members gm1
-      join public.group_members gm2 on gm1.group_id = gm2.group_id
-      where gm1.user_id = auth.uid()
-        and gm1.status = 'approved'
-        and gm2.user_id = moments.sender_id
-        and gm2.status = 'approved'
+    or (
+      moments.group_id is not null
+      and public.is_approved_group_member(moments.group_id, auth.uid())
     )
   );
 

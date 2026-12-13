@@ -18,9 +18,13 @@ import java.util.concurrent.ConcurrentHashMap
 
 internal class FriendsViewModel(application: Application) : AndroidViewModel(application) {
     private val client = SupabaseClient(application)
+    private val prefs = application.getSharedPreferences("friends_workspace", 0)
     private val bitmapCache = ConcurrentHashMap<String, Bitmap>()
 
     val isConfigured: Boolean get() = client.isConfigured
+
+    var activeWorkspaceGroupId by mutableStateOf(prefs.getString("active_group_id", null))
+        private set
 
     var session by mutableStateOf(client.loadSession())
         private set
@@ -54,8 +58,20 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
     val outgoingRequests: List<FriendshipItem>
         get() = friendships.filter { it.status == "pending" && it.requesterId == session?.userId }
 
+    val approvedGroups: List<GroupItem>
+        get() = groups.filter { it.myStatus == "approved" }
+
     val activeCompanyGroup: GroupItem?
-        get() = groups.firstOrNull { it.myStatus == "approved" }
+        get() = approvedGroups.firstOrNull { it.id == activeWorkspaceGroupId }
+
+    fun selectWorkspaceGroup(groupId: String?) {
+        activeWorkspaceGroupId = groupId
+        if (groupId == null) {
+            prefs.edit().remove("active_group_id").apply()
+        } else {
+            prefs.edit().putString("active_group_id", groupId).apply()
+        }
+    }
 
     init {
         if (isConfigured && session != null) {
@@ -74,6 +90,9 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
                     friendships = data.friendships
                     groups = data.groups
                     moments = data.moments
+                    if (activeWorkspaceGroupId != null && data.groups.none { it.id == activeWorkspaceGroupId && it.myStatus == "approved" }) {
+                        selectWorkspaceGroup(null)
+                    }
                 }
                 .onFailure { err ->
                     errorMessage = err.message ?: "Không tải được dữ liệu bạn bè."
@@ -280,8 +299,9 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
         val caption = note.trim().take(500).ifEmpty {
             if (kind == PhotoKind.checkOut) "Ra về rồi" else "Có mặt"
         }
+        val targetGroupId = activeCompanyGroup?.id
         viewModelScope.launch {
-            runCatching { client.publishMoment(current, file, isVideo, caption) }
+            runCatching { client.publishMoment(current, file, isVideo, caption, groupId = targetGroupId) }
                 .onSuccess { refreshAll() }
         }
     }

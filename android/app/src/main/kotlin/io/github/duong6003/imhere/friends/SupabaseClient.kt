@@ -58,6 +58,7 @@ data class MomentReactionRow(
 data class MomentRow(
     val id: String,
     @SerialName("sender_id") val senderId: String,
+    @SerialName("group_id") val groupId: String? = null,
     @SerialName("media_path") val mediaPath: String,
     @SerialName("media_type") val mediaType: String = "photo",
     val caption: String = "",
@@ -67,6 +68,7 @@ data class MomentRow(
 data class MomentItem(
     val id: String,
     val senderId: String,
+    val groupId: String? = null,
     val mediaPath: String,
     val mediaUrl: String,
     val mediaType: String,
@@ -275,7 +277,7 @@ class SupabaseClient(context: Context) {
 
             val mRaw = request(
                 "GET",
-                "/rest/v1/moments?select=id,sender_id,media_path,media_type,caption,created_at&order=created_at.desc&limit=80",
+                "/rest/v1/moments?select=id,sender_id,group_id,media_path,media_type,caption,created_at&order=created_at.desc&limit=80",
                 token = token,
             )
             val mRows = json.decodeFromString<List<MomentRow>>(mRaw)
@@ -353,6 +355,7 @@ class SupabaseClient(context: Context) {
                 MomentItem(
                     id = m.id,
                     senderId = m.senderId,
+                    groupId = m.groupId,
                     mediaPath = m.mediaPath,
                     mediaUrl = "$baseUrl/storage/v1/object/public/moments/${m.mediaPath}",
                     mediaType = m.mediaType,
@@ -522,6 +525,7 @@ class SupabaseClient(context: Context) {
         file: File,
         isVideo: Boolean,
         caption: String,
+        groupId: String? = null,
     ) = withContext(Dispatchers.IO) {
         val ext = if (isVideo) "mp4" else "jpg"
         val mime = if (isVideo) "video/mp4" else "image/jpeg"
@@ -531,6 +535,7 @@ class SupabaseClient(context: Context) {
 
         val body = buildJsonObject {
             put("sender_id", session.userId)
+            if (groupId != null) put("group_id", groupId)
             put("media_path", mediaPath)
             put("media_type", if (isVideo) "video" else "photo")
             put("caption", caption.trim().take(500))

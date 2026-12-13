@@ -242,6 +242,35 @@ struct TodayView: View {
                 bounceCount: flameBounceCount
             )
         }
+        if !friendsService.approvedGroups.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    workspaceChip(id: nil, title: "Cá nhân")
+                    ForEach(friendsService.approvedGroups) { group in
+                        workspaceChip(id: group.id, title: group.name)
+                    }
+                }
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private func workspaceChip(id: String?, title: String) -> some View {
+        let selected = friendsService.activeWorkspaceGroupId == id
+        return Button(title) {
+            friendsService.selectWorkspaceGroup(id)
+            let schedule = friendsService.activeCompanyGroup.map {
+                ($0.workStartHour, $0.workStartMinute, $0.workEndHour, $0.workEndMinute)
+            }
+            store.switchWorkspace(groupId: id, companySchedule: schedule)
+        }
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(selected ? Sky.onPhoto : sky.ink)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(selected ? AnyShapeStyle(sky.accent) : AnyShapeStyle(.clear))
+        .clipShape(Capsule())
+        .glassPill()
     }
 
     private func footerSection(state: TodayState) -> some View {

@@ -36,11 +36,16 @@ struct FriendsView: View {
 
     private var filteredMoments: [MomentItem] {
         if !groupMode {
-            guard let filterUserId else { return social.moments }
-            return social.moments.filter { $0.senderId == filterUserId }
+            let personal = social.moments.filter { $0.groupId == nil }
+            guard let filterUserId else { return personal }
+            return personal.filter { $0.senderId == filterUserId }
         }
-        let allowed = Set(activeGroupMembers.map(\.id))
-        return social.moments.filter { allowed.contains($0.senderId) }
+        if let selectedGroup {
+            let allowed = Set(activeGroupMembers.map(\.id))
+            return social.moments.filter { $0.groupId == selectedGroup.id && allowed.contains($0.senderId) }
+        }
+        let approvedIds = Set(social.approvedGroups.map(\.id))
+        return social.moments.filter { $0.groupId.map { approvedIds.contains($0) } ?? false }
     }
 
     private var dayGroups: [FriendDayGroup<MomentItem>] {
@@ -108,6 +113,7 @@ struct FriendsView: View {
                 : store.data.workStartMinute
             FriendsStatsSheet(
                 members: members,
+                moments: filteredMoments,
                 filterUserId: groupMode ? nil : filterUserId,
                 workStartHour: startH,
                 workStartMinute: startM,
@@ -714,6 +720,7 @@ private struct FriendsStatsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let members: [SocialProfile]
+    let moments: [MomentItem]
     let filterUserId: String?
     let workStartHour: Int
     let workStartMinute: Int
@@ -724,8 +731,9 @@ private struct FriendsStatsSheet: View {
     @State private var workdaysOnly = true
     @State private var lateTab = false
 
-    init(members: [SocialProfile], filterUserId: String?, workStartHour: Int, workStartMinute: Int, now: Date) {
+    init(members: [SocialProfile], moments: [MomentItem], filterUserId: String?, workStartHour: Int, workStartMinute: Int, now: Date) {
         self.members = members
+        self.moments = moments
         self.filterUserId = filterUserId
         self.workStartHour = workStartHour
         self.workStartMinute = workStartMinute
@@ -749,7 +757,7 @@ private struct FriendsStatsSheet: View {
     }
 
     private var summaries: [FriendAttendanceSummary] {
-        let inputs = social.moments.map {
+        let inputs = moments.map {
             FriendMomentInput(id: $0.id, senderId: $0.senderId, caption: $0.caption, createdAt: $0.createdAt)
         }
         return FriendsStats.computeAttendanceStats(
@@ -763,7 +771,7 @@ private struct FriendsStatsSheet: View {
     }
 
     private var lateRanking: [LateRankingEntry] {
-        let inputs = social.moments.map {
+        let inputs = moments.map {
             FriendMomentInput(id: $0.id, senderId: $0.senderId, caption: $0.caption, createdAt: $0.createdAt)
         }
         return FriendsStats.computeLateLeaderboard(

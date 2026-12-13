@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -165,6 +166,9 @@ internal fun TodayScreen(
     onOpenPhoto: (DayKey, PhotoKind) -> Unit,
     onHold: () -> Unit,
     onAction: (TodayState.Action) -> Unit,
+    workspaces: List<Pair<String?, String>> = emptyList(),
+    activeWorkspaceId: String? = null,
+    onSelectWorkspace: (String?) -> Unit = {},
 ) {
     val now = minuteClock()
     val day = zone.dayKey(now)
@@ -251,6 +255,30 @@ internal fun TodayScreen(
                     StreakPill(if (showStreak) streak else previousStreak ?: streak,
                         if (showStreak) flame else previousFlame ?: flame,
                         bounce = celebration != null && showStreak)
+                }
+                if (workspaces.size > 1) {
+                    val sky = LocalSky.current
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        workspaces.forEach { (id, title) ->
+                            val selected = id == activeWorkspaceId
+                            Text(
+                                title,
+                                style = SkyText.roundedFootnote,
+                                color = if (selected) Sky.onPhoto else sky.ink,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .then(if (selected) Modifier.background(sky.accent, CircleShape) else Modifier.skyPill())
+                                    .clickable(enabled = enabled) { onSelectWorkspace(id) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 val statusOverride = if (!showStatus && before != null) {

@@ -419,6 +419,10 @@ private fun AttendanceApp(
                                     else -> TabPages(tab, tabState) { page ->
                                         when (page) {
                                             AppTab.Today -> Box(Modifier.padding(bottom = LocalFloatingTabSpace.current)) {
+                                                val workspaces = remember(friendsVm.approvedGroups) {
+                                                    if (friendsVm.approvedGroups.isEmpty()) emptyList()
+                                                    else listOf(null to "Cá nhân") + friendsVm.approvedGroups.map { it.id to it.name }
+                                                }
                                                 TodayScreen(
                                                     snapshot = snapshot,
                                                     zone = zone,
@@ -445,6 +449,12 @@ private fun AttendanceApp(
                                                         attendance.save("Không lưu được thay đổi. Thử lại nhé.", {
                                                             store.apply(action, Instant.now(), ZoneId.systemDefault())
                                                         })
+                                                    },
+                                                    workspaces = workspaces,
+                                                    activeWorkspaceId = friendsVm.activeWorkspaceGroupId,
+                                                    onSelectWorkspace = { gid ->
+                                                        friendsVm.selectWorkspaceGroup(gid)
+                                                        attendance.switchWorkspace(gid)
                                                     },
                                                 )
                                             }

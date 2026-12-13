@@ -41,7 +41,11 @@ internal class AttendanceViewModel(
     private val savedState: SavedStateHandle,
 ) : AndroidViewModel(application) {
     private val app = application as ImHereApplication
-    val store = app.attendanceStore
+    var store by mutableStateOf(app.attendanceStore)
+        private set
+    private val workspacePrefs = application.getSharedPreferences("friends_workspace", 0)
+    var activeWorkspaceId by mutableStateOf(workspacePrefs.getString("active_group_id", null))
+        private set
     private val drafts = File(application.filesDir, "capture-drafts")
 
     var data by mutableStateOf<AttendanceData?>(null)
@@ -108,6 +112,23 @@ internal class AttendanceViewModel(
     }
 
     init {
+        val initialId = activeWorkspaceId
+        if (initialId != null) {
+            store = AttendanceStore(File(app.filesDir, "workspaces/$initialId"))
+        }
+        load()
+    }
+
+    fun switchWorkspace(groupId: String?) {
+        if (saving || activeWorkspaceId == groupId) return
+        activeWorkspaceId = groupId
+        store = if (groupId == null) {
+            app.attendanceStore
+        } else {
+            AttendanceStore(File(app.filesDir, "workspaces/$groupId"))
+        }
+        captureFeedback = null
+        mediaRevision++
         load()
     }
 
