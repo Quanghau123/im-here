@@ -1,5 +1,6 @@
 package io.github.duong6003.imhere.core
 
+import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -198,5 +199,81 @@ object FriendsStats {
         val raw = match?.groupValues?.getOrNull(1) ?: trimmed
         val clean = raw.trim().uppercase()
         return clean.takeIf { Regex("""^[A-Z0-9_-]{4,24}$""").matches(it) }
+    }
+
+    fun normalizeVietnamese(input: String): String {
+        val replaced = input.replace('đ', 'd').replace('Đ', 'D')
+        val decomposed = Normalizer.normalize(replaced, Normalizer.Form.NFD)
+        return decomposed
+            .replace(Regex("""\p{InCombiningDiacriticalMarks}+"""), "")
+            .lowercase()
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+
+    fun generateUsernameFromDisplayName(displayName: String, suffix: String): String {
+        val base = normalizeVietnamese(displayName)
+            .replace(Regex("""[^a-z0-9]+"""), "_")
+            .trim('_')
+            .take(18)
+            .ifEmpty { "user" }
+        val cleanSuffix = suffix.lowercase().replace(Regex("""[^a-z0-9]"""), "").take(5).ifEmpty { "01" }
+        return "${base}_$cleanSuffix".take(24)
+    }
+
+    fun <T> searchByDisplayName(
+        query: String,
+        items: List<T>,
+        displayName: (T) -> String,
+    ): List<T> {
+        val q = normalizeVietnamese(query)
+        if (q.isEmpty()) return items
+        val tokens = q.split(' ').filter { it.isNotEmpty() }
+
+        return items.mapNotNull { item ->
+            val rawName = displayName(item)
+            val norm = normalizeVietnamese(rawName)
+            val words = norm.split(' ').filter { it.isNotEmpty() }
+            val score = when {
+                norm == q -> 100
+                norm.startsWith(q) -> 85
+                words.any { it.startsWith(q) } -> 75
+                tokens.size > 1 && tokens.all { t -> words.any { it.startsWith(t) } } -> 70
+                norm.contains(q) -> 55
+                tokens.all { t -> norm.contains(t) } -> 45
+                isFuzzySubsequence(q, norm) || words.any { levenshtein(q, it) <= 1 } -> 25
+                else -> 0
+            }
+            if (score > 0) item to score else null
+        }
+            .sortedWith(compareByDescending<Pair<T, Int>> { it.second }.thenBy { normalizeVietnamese(displayName(it.first)) })
+            .map { it.first }
+    }
+
+    private fun isFuzzySubsequence(query: String, target: String): Boolean {
+        if (query.length < 2) return false
+        var qi = 0
+        for (ch in target) {
+            if (ch == query[qi]) {
+                qi++
+                if (qi == query.length) return true
+            }
+        }
+        return false
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        if (kotlin.math.abs(a.length - b.length) > 2) return 99
+        val dp = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            var prev = dp[0]
+            dp[0] = i
+            for (j in 1..b.length) {
+                val temp = dp[j]
+                dp[j] = if (a[i - 1] == b[j - 1]) prev else 1 + minOf(prev, dp[j], dp[j - 1])
+                prev = temp
+            }
+        }
+        return dp[b.length]
     }
 }

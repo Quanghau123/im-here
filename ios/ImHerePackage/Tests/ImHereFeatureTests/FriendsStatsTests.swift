@@ -99,4 +99,16 @@ struct FriendsStatsTests {
         #expect(ranking[1].lateDaysCount == 1)
         #expect(ranking[1].totalLateMinutes == 30)
     }
+
+    @Test func searchByDisplayNameHandlesVietnameseAccents() {
+        let names = ["Trần Minh Tuấn", "Nguyễn Quang Hậu", "Lê Hoàng Nam", "Phạm Hậu"]
+        let res = FriendsStats.searchByDisplayName(query: "quang hau", items: names) { $0 }
+        #expect(res == ["Nguyễn Quang Hậu"])
+
+        let wordPrefix = FriendsStats.searchByDisplayName(query: "hau", items: names) { $0 }
+        #expect(wordPrefix == ["Nguyễn Quang Hậu", "Phạm Hậu"])
+
+        let dRes = FriendsStats.searchByDisplayName(query: "do", items: ["Đỗ Văn An", "Lê Bình"]) { $0 }
+        #expect(dRes == ["Đỗ Văn An"])
+    }
 }

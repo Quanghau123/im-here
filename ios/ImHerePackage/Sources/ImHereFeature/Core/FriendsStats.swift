@@ -237,4 +237,80 @@ public enum FriendsStats {
         }
         return nil
     }
+
+    public static func normalizeVietnamese(_ input: String) -> String {
+        let replaced = input.replacingOccurrences(of: "đ", with: "d")
+            .replacingOccurrences(of: "Đ", with: "D")
+        let folded = replaced.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+        return folded
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func generateUsername(fromDisplayName displayName: String, suffix: String) -> String {
+        let norm = normalizeVietnamese(displayName)
+        let mapped = norm.map { ch -> Character in
+            (ch.isASCII && (ch.isLetter || ch.isNumber)) ? ch : "_"
+        }
+        let collapsed = String(mapped)
+            .components(separatedBy: "_")
+            .filter { !$0.isEmpty }
+            .joined(separator: "_")
+        let base = String((collapsed.isEmpty ? "user" : collapsed).prefix(18))
+        let cleanSuffix = String(suffix.lowercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(5))
+        return String("\(base)_\(cleanSuffix.isEmpty ? "01" : cleanSuffix)".prefix(24))
+    }
+
+    public static func searchByDisplayName<T>(
+        query: String,
+        items: [T],
+        displayName: (T) -> String
+    ) -> [T] {
+        let q = normalizeVietnamese(query)
+        guard !q.isEmpty else { return items }
+        let tokens = q.split(separator: " ").map(String.init)
+
+        return items.compactMap { item -> (T, Int)? in
+            let norm = normalizeVietnamese(displayName(item))
+            let words = norm.split(separator: " ").map(String.init)
+            let score: Int
+            if norm == q {
+                score = 100
+            } else if norm.hasPrefix(q) {
+                score = 85
+            } else if words.contains(where: { $0.hasPrefix(q) }) {
+                score = 75
+            } else if tokens.count > 1 && tokens.allSatisfy({ t in words.contains(where: { $0.hasPrefix(t) }) }) {
+                score = 70
+            } else if norm.contains(q) {
+                score = 55
+            } else if tokens.allSatisfy({ norm.contains($0) }) {
+                score = 45
+            } else if isFuzzySubsequence(query: q, target: norm) {
+                score = 25
+            } else {
+                score = 0
+            }
+            return score > 0 ? (item, score) : nil
+        }
+        .sorted { a, b in
+            if a.1 != b.1 { return a.1 > b.1 }
+            return normalizeVietnamese(displayName(a.0)) < normalizeVietnamese(displayName(b.0))
+        }
+        .map(\.0)
+    }
+
+    private static func isFuzzySubsequence(query: String, target: String) -> Bool {
+        guard query.count >= 2 else { return false }
+        var idx = query.startIndex
+        for ch in target {
+            if ch == query[idx] {
+                idx = query.index(after: idx)
+                if idx == query.endIndex { return true }
+            }
+        }
+        return false
+    }
 }

@@ -12,6 +12,7 @@ struct FriendsView: View {
     @State private var dropdownOpen = false
     @State private var friendsSheetOpen = false
     @State private var statsSheetOpen = false
+    @State private var profileSheetOpen = false
     @State private var createGroupOpen = false
     @State private var joinGroupOpen = false
     @State private var groupDetailsId: String?
@@ -100,6 +101,9 @@ struct FriendsView: View {
         .task {
             await social.refreshAll()
         }
+        .sheet(isPresented: $profileSheetOpen) {
+            ProfileSettingsSheet()
+        }
         .sheet(isPresented: $friendsSheetOpen) {
             FriendsManagementSheet()
         }
@@ -163,14 +167,23 @@ struct FriendsView: View {
 
     private var headerRow: some View {
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Bạn bè")
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
-                    .foregroundStyle(sky.ink)
-                Text("@\(social.profile?.username ?? "user") · \(social.friends.count) bạn")
-                    .font(.footnote)
-                    .foregroundStyle(sky.inkSecondary)
+            Button {
+                profileSheetOpen = true
+            } label: {
+                HStack(spacing: 10) {
+                    ProfileAvatarView(profile: social.profile, size: 38)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(social.profile?.displayName ?? "Bạn bè")
+                            .font(.system(.headline, design: .rounded, weight: .bold))
+                            .foregroundStyle(sky.ink)
+                            .lineLimit(1)
+                        Text("Hồ sơ · \(social.friends.count) bạn")
+                            .font(.caption)
+                            .foregroundStyle(sky.inkSecondary)
+                    }
+                }
             }
+            .buttonStyle(.plain)
             Spacer()
             Button("Thống kê") { statsSheetOpen = true }
                 .font(.footnote.weight(.semibold))
@@ -578,26 +591,22 @@ private struct FriendsAuthCard: View {
 
     @State private var isRegister = false
     @State private var displayName = ""
-    @State private var username = ""
     @State private var email = ""
     @State private var password = ""
 
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                Text(isRegister ? "Tạo tài khoản Bạn bè" : "Đăng nhập Bạn bè")
+                Text(isRegister ? "Tạo tài khoản" : "Đăng nhập")
                     .font(.system(.title2, design: .rounded, weight: .bold))
                     .foregroundStyle(sky.ink)
-                Text("Khi chụp có mặt ở tab Hôm nay, ảnh sẽ tự động gửi tới bạn bè của bạn.")
+                Text("Khi chụp có mặt ở tab Hôm nay, ảnh sẽ tự động gửi tới bạn bè hoặc nhóm của bạn.")
                     .font(.footnote)
                     .foregroundStyle(sky.inkSecondary)
                     .multilineTextAlignment(.center)
 
                 if isRegister {
-                    TextField("Tên hiển thị", text: $displayName)
-                        .textFieldStyle(.roundedBorder)
-                    TextField("Username (vd: quanghau)", text: $username)
-                        .textInputAutocapitalization(.never)
+                    TextField("Tên hiển thị (vd: Nguyễn Quang Hậu)", text: $displayName)
                         .textFieldStyle(.roundedBorder)
                 }
                 TextField("Email", text: $email)
@@ -610,7 +619,7 @@ private struct FriendsAuthCard: View {
                 Button {
                     Task {
                         if isRegister {
-                            await social.signUp(email: email, password: password, username: username, displayName: displayName)
+                            await social.signUp(email: email, password: password, displayName: displayName)
                         } else {
                             await social.signIn(email: email, password: password)
                         }
@@ -641,20 +650,48 @@ private struct FriendsAuthCard: View {
 private struct FriendsManagementSheet: View {
     @Environment(SupabaseFriendsService.self) private var social
     @Environment(\.dismiss) private var dismiss
-    @State private var usernameInput = ""
+    @State private var searchQuery = ""
+
+    private var excludedIds: Set<String> {
+        var ids = Set<String>()
+        if let uid = social.session?.userId { ids.insert(uid) }
+        social.friends.forEach { ids.insert($0.otherProfile.id) }
+        social.incomingRequests.forEach { ids.insert($0.otherProfile.id) }
+        social.outgoingRequests.forEach { ids.insert($0.otherProfile.id) }
+        return ids
+    }
+
+    private var suggestions: [SocialProfile] {
+        let candidates = social.directoryProfiles.filter { !excludedIds.contains($0.id) }
+        return Array(FriendsStats.searchByDisplayName(query: searchQuery, items: candidates) { $0.displayName }.prefix(8))
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Thêm bạn mới") {
-                    HStack {
-                        TextField("Username bạn bè...", text: $usernameInput)
-                            .textInputAutocapitalization(.never)
-                        Button("Thêm") {
-                            let target = usernameInput
-                            usernameInput = ""
-                            Task { await social.sendFriendRequest(username: target) }
+                Section("Tìm bạn theo tên") {
+                    TextField("Nhập tên (có dấu hoặc không dấu)...", text: $searchQuery)
+                }
+
+                if !suggestions.isEmpty {
+                    Section(searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Gợi ý kết bạn" : "Kết quả gần nhất (\(suggestions.count))") {
+                        ForEach(suggestions) { person in
+                            HStack(spacing: 10) {
+                                ProfileAvatarView(profile: person, size: 36)
+                                Text(person.displayName).font(.headline)
+                                Spacer()
+                                Button("Kết bạn") {
+                                    Task { await social.sendFriendRequest(toUserId: person.id) }
+                                }
+                                .buttonStyle(.borderedProminent)
+                            }
                         }
+                    }
+                } else if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Section {
+                        Text("Không tìm thấy người dùng nào gần với \"\(searchQuery)\".")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
                     }
                 }
 
@@ -705,6 +742,7 @@ private struct FriendsManagementSheet: View {
                 }
             }
             .navigationTitle("Quản lý bạn bè")
+            .task { await social.loadDirectoryProfiles() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Đóng") { dismiss() }

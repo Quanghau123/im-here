@@ -97,4 +97,17 @@ class FriendsStatsTest {
         assertEquals(1, ranking[1].lateDaysCount)
         assertEquals(30, ranking[1].totalLateMinutes)
     }
+
+    @Test
+    fun `searchByDisplayName handles Vietnamese accents and fuzzy matching`() {
+        val names = listOf("Trần Minh Tuấn", "Nguyễn Quang Hậu", "Lê Hoàng Nam", "Phạm Hậu")
+        val byNoAccent = FriendsStats.searchByDisplayName("quang hau", names) { it }
+        assertEquals(listOf("Nguyễn Quang Hậu"), byNoAccent)
+
+        val byWordPrefix = FriendsStats.searchByDisplayName("hau", names) { it }
+        assertEquals(listOf("Nguyễn Quang Hậu", "Phạm Hậu"), byWordPrefix)
+
+        val byD = FriendsStats.searchByDisplayName("do", listOf("Đỗ Văn An", "Lê Bình")) { it }
+        assertEquals(listOf("Đỗ Văn An"), byD)
+    }
 }

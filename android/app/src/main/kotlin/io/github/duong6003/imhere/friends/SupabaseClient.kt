@@ -26,6 +26,7 @@ data class SocialProfile(
     val id: String,
     val username: String,
     @SerialName("display_name") val displayName: String,
+    @SerialName("avatar_url") val avatarUrl: String? = null,
 )
 
 @Serializable
@@ -192,13 +193,10 @@ class SupabaseClient(context: Context) {
     suspend fun signUp(
         email: String,
         password: String,
-        username: String,
         displayName: String,
     ): SupabaseSession = withContext(Dispatchers.IO) {
-        val cleanUsername = username.trim().lowercase()
-        require(Regex("^[a-z0-9_]{3,24}$").matches(cleanUsername)) {
-            "Username gồm 3–24 ký tự thường, số hoặc dấu gạch dưới."
-        }
+        val cleanDisplay = displayName.trim()
+        require(cleanDisplay.isNotEmpty()) { "Nhập tên hiển thị." }
         val body = buildJsonObject {
             put("email", email.trim())
             put("password", password)
@@ -213,10 +211,11 @@ class SupabaseClient(context: Context) {
         val session = SupabaseSession(access, refresh, uid, email.trim())
         saveSession(session)
 
+        val autoUsername = FriendsStats.generateUsernameFromDisplayName(cleanDisplay, uid.takeLast(4))
         val profileBody = buildJsonObject {
             put("id", uid)
-            put("username", cleanUsername)
-            put("display_name", displayName.trim().ifEmpty { cleanUsername })
+            put("username", autoUsername)
+            put("display_name", cleanDisplay)
         }.toString()
         request("POST", "/rest/v1/profiles", profileBody, token = access, prefer = "return=minimal")
         session
@@ -233,7 +232,7 @@ class SupabaseClient(context: Context) {
 
             val profRaw = request(
                 "GET",
-                "/rest/v1/profiles?id=eq.${enc(userId)}&select=id,username,display_name",
+                "/rest/v1/profiles?id=eq.${enc(userId)}&select=id,username,display_name,avatar_url",
                 token = token,
             )
             val myProfile = json.decodeFromString<List<SocialProfile>>(profRaw).firstOrNull()
@@ -292,7 +291,7 @@ class SupabaseClient(context: Context) {
                 val inClause = otherIds.joinToString(",")
                 val othersRaw = request(
                     "GET",
-                    "/rest/v1/profiles?id=in.(${enc(inClause)})&select=id,username,display_name",
+                    "/rest/v1/profiles?id=in.(${enc(inClause)})&select=id,username,display_name,avatar_url",
                     token = token,
                 )
                 json.decodeFromString<List<SocialProfile>>(othersRaw).forEach { profileMap[it.id] = it }
@@ -368,6 +367,58 @@ class SupabaseClient(context: Context) {
 
             DashboardData(myProfile, friendships, groups, moments)
         }
+
+    suspend fun fetchAllProfiles(session: SupabaseSession): List<SocialProfile> = withContext(Dispatchers.IO) {
+        val raw = request(
+            "GET",
+            "/rest/v1/profiles?select=id,username,display_name,avatar_url&limit=200",
+            token = session.accessToken,
+        )
+        json.decodeFromString<List<SocialProfile>>(raw).filter { it.id != session.userId }
+    }
+
+    suspend fun sendFriendRequestByUserId(session: SupabaseSession, targetUserId: String) =
+        withContext(Dispatchers.IO) {
+            require(targetUserId != session.userId) { "Không thể kết bạn với chính mình." }
+            val body = buildJsonObject {
+                put("requester_id", session.userId)
+                put("addressee_id", targetUserId)
+                put("status", "pending")
+            }.toString()
+            request("POST", "/rest/v1/friendships", body, token = session.accessToken, prefer = "return=minimal")
+        }
+
+    suspend fun updateProfile(
+        session: SupabaseSession,
+        displayName: String,
+        avatarJpegBytes: ByteArray? = null,
+    ) = withContext(Dispatchers.IO) {
+        val cleanName = displayName.trim()
+        require(cleanName.isNotEmpty()) { "Tên hiển thị không được để trống." }
+        var uploadedUrl: String? = null
+        if (avatarJpegBytes != null) {
+            val path = "avatars/${session.userId}-${System.currentTimeMillis()}.jpg"
+            uploadBytes("/storage/v1/object/moments/$path", avatarJpegBytes, "image/jpeg", session.accessToken)
+            uploadedUrl = "$baseUrl/storage/v1/object/public/moments/$path"
+        }
+        val body = buildJsonObject {
+            put("display_name", cleanName.take(60))
+            if (uploadedUrl != null) put("avatar_url", uploadedUrl)
+        }.toString()
+        request(
+            "PATCH",
+            "/rest/v1/profiles?id=eq.${enc(session.userId)}",
+            body,
+            token = session.accessToken,
+            prefer = "return=minimal",
+        )
+    }
+
+    suspend fun changePassword(session: SupabaseSession, newPassword: String) = withContext(Dispatchers.IO) {
+        require(newPassword.length >= 6) { "Mật khẩu mới cần ít nhất 6 ký tự." }
+        val body = buildJsonObject { put("password", newPassword) }.toString()
+        request("PUT", "/auth/v1/user", body, token = session.accessToken)
+    }
 
     suspend fun sendFriendRequest(session: SupabaseSession, username: String) = withContext(Dispatchers.IO) {
         val target = username.trim().lowercase()

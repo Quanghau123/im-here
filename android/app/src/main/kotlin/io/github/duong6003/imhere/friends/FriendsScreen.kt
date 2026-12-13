@@ -112,6 +112,7 @@ internal fun FriendsScreen(
     var dropdownOpen by remember { mutableStateOf(false) }
     var friendsSheetOpen by remember { mutableStateOf(false) }
     var statsSheetOpen by remember { mutableStateOf(false) }
+    var profileSheetOpen by remember { mutableStateOf(false) }
     var createGroupOpen by remember { mutableStateOf(false) }
     var joinGroupOpen by remember { mutableStateOf(false) }
     var groupDetailsId by remember { mutableStateOf<String?>(null) }
@@ -212,15 +213,32 @@ internal fun FriendsScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(Modifier.weight(1f)) {
-                Text("Bạn bè", style = SkyText.title, color = sky.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    "@${profile?.username ?: "user"} · ${friends.size} bạn",
-                    style = SkyText.footnote,
-                    color = sky.inkSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { profileSheetOpen = true }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ProfileAvatar(profile = profile, friendsVm = friendsVm, size = 38.dp)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        profile?.displayName ?: "Bạn bè",
+                        style = SkyText.headline,
+                        color = sky.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "Hồ sơ · ${friends.size} bạn",
+                        style = SkyText.caption,
+                        color = sky.inkSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Text(
                 "Thống kê",
@@ -516,6 +534,14 @@ internal fun FriendsScreen(
                 onDismiss = { viewerStartIndex = null },
             )
         }
+    }
+
+    if (profileSheetOpen) {
+        ProfileSettingsSheet(
+            profile = profile,
+            friendsVm = friendsVm,
+            onDismiss = { profileSheetOpen = false },
+        )
     }
 
     // Friends Management Sheet
@@ -849,7 +875,6 @@ private fun AuthCard(friendsVm: FriendsViewModel, modifier: Modifier = Modifier)
     val sky = LocalSky.current
     var isRegister by remember { mutableStateOf(false) }
     var displayName by remember { mutableStateOf("") }
-    var username by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
@@ -863,12 +888,12 @@ private fun AuthCard(friendsVm: FriendsViewModel, modifier: Modifier = Modifier)
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                if (isRegister) "Tạo tài khoản Bạn bè" else "Đăng nhập Bạn bè",
+                if (isRegister) "Tạo tài khoản" else "Đăng nhập",
                 style = SkyText.title2,
                 color = sky.ink,
             )
             Text(
-                "Khi chụp có mặt ở tab Hôm nay, ảnh sẽ tự động gửi tới bạn bè của bạn.",
+                "Khi chụp có mặt ở tab Hôm nay, ảnh sẽ tự động gửi tới bạn bè hoặc nhóm của bạn.",
                 style = SkyText.footnote,
                 color = sky.inkSecondary,
             )
@@ -877,14 +902,7 @@ private fun AuthCard(friendsVm: FriendsViewModel, modifier: Modifier = Modifier)
                 OutlinedTextField(
                     value = displayName,
                     onValueChange = { displayName = it },
-                    label = { Text("Tên hiển thị") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = username,
-                    onValueChange = { username = it },
-                    label = { Text("Username (vd: quanghau)") },
+                    label = { Text("Tên hiển thị (vd: Nguyễn Quang Hậu)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -908,7 +926,7 @@ private fun AuthCard(friendsVm: FriendsViewModel, modifier: Modifier = Modifier)
 
             Button(
                 onClick = {
-                    if (isRegister) friendsVm.signUp(email, password, username, displayName)
+                    if (isRegister) friendsVm.signUp(email, password, displayName)
                     else friendsVm.signIn(email, password)
                 },
                 enabled = !friendsVm.authBusy,
@@ -935,10 +953,28 @@ private fun AuthCard(friendsVm: FriendsViewModel, modifier: Modifier = Modifier)
 @Composable
 private fun FriendsManagementSheet(friendsVm: FriendsViewModel, onDismiss: () -> Unit) {
     val sky = LocalSky.current
-    var usernameInput by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
     val incoming = friendsVm.incomingRequests
     val outgoing = friendsVm.outgoingRequests
     val friends = friendsVm.friends
+
+    LaunchedEffect(Unit) {
+        friendsVm.loadDirectoryProfiles()
+    }
+
+    val excludedIds = remember(friends, incoming, outgoing, friendsVm.session) {
+        buildSet {
+            friendsVm.session?.userId?.let(::add)
+            friends.forEach { add(it.otherProfile.id) }
+            incoming.forEach { add(it.otherProfile.id) }
+            outgoing.forEach { add(it.otherProfile.id) }
+        }
+    }
+
+    val suggestions = remember(searchQuery, friendsVm.directoryProfiles, excludedIds) {
+        val candidates = friendsVm.directoryProfiles.filter { it.id !in excludedIds }
+        FriendsStats.searchByDisplayName(searchQuery, candidates) { it.displayName }.take(8)
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -948,24 +984,38 @@ private fun FriendsManagementSheet(friendsVm: FriendsViewModel, onDismiss: () ->
                 .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Quản lý bạn bè", style = SkyText.title2, color = sky.ink)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = usernameInput,
-                    onValueChange = { usernameInput = it },
-                    label = { Text("Username bạn bè") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
+            Text("Tìm & Quản lý bạn bè", style = SkyText.title2, color = sky.ink)
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                label = { Text("Tìm theo tên (có dấu hoặc không dấu)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (suggestions.isNotEmpty()) {
+                Text(
+                    if (searchQuery.isBlank()) "Gợi ý kết bạn" else "Kết quả gần nhất (${suggestions.size})",
+                    style = SkyText.roundedFootnote,
+                    color = sky.inkSecondary,
                 )
-                Button(
-                    onClick = {
-                        friendsVm.sendFriendRequest(usernameInput)
-                        usernameInput = ""
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = sky.accent),
-                ) {
-                    Text("Thêm", color = Color.White)
+                suggestions.forEach { person ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(sky.surface).padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        ProfileAvatar(profile = person, friendsVm = friendsVm, size = 38.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(person.displayName, style = SkyText.headline, color = sky.ink)
+                        }
+                        TextButton(onClick = { friendsVm.sendFriendRequestToUser(person.id) }) {
+                            Text("Kết bạn", color = sky.accent)
+                        }
+                    }
                 }
+            } else if (searchQuery.isNotBlank()) {
+                Text("Không tìm thấy người dùng nào gần với \"$searchQuery\".", style = SkyText.footnote, color = sky.inkSecondary)
             }
 
             if (incoming.isNotEmpty()) {

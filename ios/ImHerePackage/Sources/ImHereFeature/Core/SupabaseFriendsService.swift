@@ -5,10 +5,12 @@ public struct SocialProfile: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let username: String
     public let displayName: String
+    public let avatarUrl: String?
 
     private enum CodingKeys: String, CodingKey {
         case id, username
         case displayName = "display_name"
+        case avatarUrl = "avatar_url"
     }
 }
 
@@ -157,6 +159,7 @@ public final class SupabaseFriendsService {
     public private(set) var profile: SocialProfile?
     public private(set) var friendships: [FriendshipItem] = []
     public private(set) var groups: [GroupItem] = []
+    public private(set) var directoryProfiles: [SocialProfile] = []
     public private(set) var moments: [MomentItem] = []
     public private(set) var pendingInviteCode: String?
     public private(set) var openFriendsTabEvent = 0
@@ -241,7 +244,7 @@ public final class SupabaseFriendsService {
             let userId = session.userId
             let profData = try await request(
                 "GET",
-                "/rest/v1/profiles?id=eq.\(userId)&select=id,username,display_name",
+                "/rest/v1/profiles?id=eq.\(userId)&select=id,username,display_name,avatar_url",
                 token: session.accessToken
             )
             let myProfile = try JSONDecoder().decode([SocialProfile].self, from: profData).first
@@ -298,7 +301,7 @@ public final class SupabaseFriendsService {
                 let inClause = otherIds.joined(separator: ",")
                 let othersData = try await request(
                     "GET",
-                    "/rest/v1/profiles?id=in.(\(inClause))&select=id,username,display_name",
+                    "/rest/v1/profiles?id=in.(\(inClause))&select=id,username,display_name,avatar_url",
                     token: session.accessToken
                 )
                 for p in try JSONDecoder().decode([SocialProfile].self, from: othersData) {
@@ -412,11 +415,11 @@ public final class SupabaseFriendsService {
         }
     }
 
-    public func signUp(email: String, password: String, username: String, displayName: String) async {
+    public func signUp(email: String, password: String, displayName: String) async {
         guard isConfigured, !authBusy else { return }
-        let cleanUsername = username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard cleanUsername.range(of: "^[a-z0-9_]{3,24}$", options: .regularExpression) != nil else {
-            errorMessage = "Username gồm 3–24 ký tự thường, số hoặc dấu gạch dưới."
+        let cleanDisplay = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanDisplay.isEmpty else {
+            errorMessage = "Nhập tên hiển thị."
             return
         }
         authBusy = true
@@ -430,12 +433,11 @@ public final class SupabaseFriendsService {
             let session = try parseAuthResponse(data, email: email)
             saveSession(session)
 
+            let autoUsername = FriendsStats.generateUsername(fromDisplayName: cleanDisplay, suffix: String(session.userId.suffix(4)))
             let profilePayload = try JSONSerialization.data(withJSONObject: [
                 "id": session.userId,
-                "username": cleanUsername,
-                "display_name": displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    ? cleanUsername
-                    : displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+                "username": autoUsername,
+                "display_name": cleanDisplay,
             ])
             _ = try await request(
                 "POST",
@@ -452,6 +454,78 @@ public final class SupabaseFriendsService {
             }
         } catch {
             errorMessage = error.localizedDescription
+        }
+    }
+
+    public func loadDirectoryProfiles() async {
+        guard let session else { return }
+        do {
+            let data = try await request(
+                "GET",
+                "/rest/v1/profiles?select=id,username,display_name,avatar_url&limit=200",
+                token: session.accessToken
+            )
+            let all = try JSONDecoder().decode([SocialProfile].self, from: data)
+            self.directoryProfiles = all.filter { $0.id != session.userId }
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func sendFriendRequest(toUserId targetUserId: String) async {
+        guard let session, targetUserId != session.userId else { return }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: [
+                "requester_id": session.userId,
+                "addressee_id": targetUserId,
+                "status": "pending",
+            ])
+            _ = try await request("POST", "/rest/v1/friendships", body: body, token: session.accessToken, prefer: "return=minimal")
+            await refreshAll()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func updateProfile(displayName: String, avatarJpegData: Data?) async -> Bool {
+        guard let session else { return false }
+        let clean = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else {
+            errorMessage = "Tên hiển thị không được để trống."
+            return false
+        }
+        do {
+            var uploadedUrl: String?
+            if let avatarJpegData {
+                let path = "avatars/\(session.userId)-\(Int(Date().timeIntervalSince1970 * 1000)).jpg"
+                try await uploadBytes(path: "/storage/v1/object/moments/\(path)", data: avatarJpegData, contentType: "image/jpeg", token: session.accessToken)
+                uploadedUrl = "\(baseURL)/storage/v1/object/public/moments/\(path)"
+            }
+            var dict: [String: Any] = ["display_name": String(clean.prefix(60))]
+            if let uploadedUrl { dict["avatar_url"] = uploadedUrl }
+            let body = try JSONSerialization.data(withJSONObject: dict)
+            _ = try await request("PATCH", "/rest/v1/profiles?id=eq.\(session.userId)", body: body, token: session.accessToken, prefer: "return=minimal")
+            await refreshAll()
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    public func changePassword(newPassword: String) async -> Bool {
+        guard let session else { return false }
+        guard newPassword.count >= 6 else {
+            errorMessage = "Mật khẩu mới cần ít nhất 6 ký tự."
+            return false
+        }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["password": newPassword])
+            _ = try await request("PUT", "/auth/v1/user", body: body, token: session.accessToken)
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            return false
         }
     }
 

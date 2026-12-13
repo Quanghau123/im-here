@@ -40,6 +40,8 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
         private set
     var openFriendsTabEvent by mutableStateOf(0)
         private set
+    var directoryProfiles by mutableStateOf<List<SocialProfile>>(emptyList())
+        private set
     var loading by mutableStateOf(false)
         private set
     var authBusy by mutableStateOf(false)
@@ -122,12 +124,12 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
-    fun signUp(email: String, password: String, username: String, displayName: String) {
+    fun signUp(email: String, password: String, displayName: String) {
         if (authBusy) return
         viewModelScope.launch {
             authBusy = true
             errorMessage = null
-            runCatching { client.signUp(email, password, username, displayName) }
+            runCatching { client.signUp(email, password, displayName) }
                 .onSuccess {
                     session = it
                     val pending = pendingInviteCode
@@ -150,6 +152,51 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
         friendships = emptyList()
         groups = emptyList()
         moments = emptyList()
+    }
+
+    fun loadDirectoryProfiles() {
+        val current = session ?: return
+        viewModelScope.launch {
+            runCatching { client.fetchAllProfiles(current) }
+                .onSuccess { directoryProfiles = it }
+        }
+    }
+
+    fun sendFriendRequestToUser(userId: String) {
+        val current = session ?: return
+        viewModelScope.launch {
+            runCatching { client.sendFriendRequestByUserId(current, userId) }
+                .onSuccess {
+                    infoMessage = "Đã gửi lời mời kết bạn."
+                    refreshAll()
+                }
+                .onFailure { errorMessage = it.message ?: "Không gửi được lời mời." }
+        }
+    }
+
+    fun updateProfile(displayName: String, avatarJpegBytes: ByteArray?, onDone: () -> Unit = {}) {
+        val current = session ?: return
+        viewModelScope.launch {
+            runCatching { client.updateProfile(current, displayName, avatarJpegBytes) }
+                .onSuccess {
+                    infoMessage = "Đã cập nhật hồ sơ."
+                    refreshAll()
+                    onDone()
+                }
+                .onFailure { errorMessage = it.message ?: "Không cập nhật được hồ sơ." }
+        }
+    }
+
+    fun changePassword(newPassword: String, onDone: () -> Unit = {}) {
+        val current = session ?: return
+        viewModelScope.launch {
+            runCatching { client.changePassword(current, newPassword) }
+                .onSuccess {
+                    infoMessage = "Đã đổi mật khẩu thành công."
+                    onDone()
+                }
+                .onFailure { errorMessage = it.message ?: "Không đổi được mật khẩu." }
+        }
     }
 
     fun sendFriendRequest(username: String) {
