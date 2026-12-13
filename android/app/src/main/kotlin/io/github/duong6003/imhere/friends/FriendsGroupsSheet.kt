@@ -274,15 +274,15 @@ internal fun GroupDetailsSheet(
             ) {
                 Text("Mã mời: ${group.inviteCode}", style = SkyText.headline, fontWeight = FontWeight.Bold, color = sky.ink)
                 Text(shareLink, style = SkyText.caption, color = sky.inkSecondary)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = onCopyLink, modifier = Modifier.weight(1f)) {
-                        Text("Sao chép link")
-                    }
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = onShareLink,
-                        modifier = Modifier.weight(1f),
+                        onClick = onCopyLink,
+                        modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = sky.accent, contentColor = Sky.onPhoto),
                     ) {
+                        Text("Sao chép link", style = SkyText.headline)
+                    }
+                    OutlinedButton(onClick = onShareLink, modifier = Modifier.fillMaxWidth()) {
                         Text("Chia sẻ link")
                     }
                 }
