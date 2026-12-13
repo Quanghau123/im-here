@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import io.github.duong6003.imhere.ui.LocalReduceMotion
 import io.github.duong6003.imhere.ui.LocalSky
 import io.github.duong6003.imhere.ui.Motion
@@ -106,6 +107,7 @@ internal fun FloatingTabs(selected: AppTab, onSelect: (AppTab) -> Unit, modifier
         Box(
             Modifier.matchParentSize(),
         ) {
+            val targetIndex = selected.ordinal.toFloat()
             Box(
                 Modifier
                     .width(slotWidth)
@@ -114,6 +116,11 @@ internal fun FloatingTabs(selected: AppTab, onSelect: (AppTab) -> Unit, modifier
                         val index = position.value.coerceIn(0f, AppTab.entries.lastIndex.toFloat())
                         val visualIndex = if (isRtl) AppTab.entries.lastIndex - index else index
                         translationX = visualIndex * slotPx
+                        if (!reduced) {
+                            val stretch = abs(targetIndex - position.value).coerceIn(0f, 1f)
+                            scaleX = 1f + 0.14f * stretch
+                            scaleY = 1f - 0.05f * stretch
+                        }
                     }
                     .padding(1.dp)
                     .background(sheen, CircleShape)
@@ -127,9 +134,14 @@ internal fun FloatingTabs(selected: AppTab, onSelect: (AppTab) -> Unit, modifier
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
                 val scale = animateFloatAsState(
-                    if (pressed && !reduced) .92f else 1f,
-                    if (reduced) snap() else spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                    if (pressed && !reduced) .90f else 1f,
+                    if (reduced) snap() else spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
                     label = "Nhấn tab",
+                )
+                val activeBounce = animateFloatAsState(
+                    if (active && !reduced) 1.07f else 1f,
+                    if (reduced) snap() else spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                    label = "Nảy icon tab",
                 )
                 Column(
                     Modifier.weight(1f).clip(CircleShape).selectable(active, interactionSource = interaction,
@@ -139,8 +151,9 @@ internal fun FloatingTabs(selected: AppTab, onSelect: (AppTab) -> Unit, modifier
                     verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                 ) {
                     Icon(painterResource(tab.icon), null, Modifier.size(23.dp).graphicsLayer {
-                        scaleX = scale.value
-                        scaleY = scale.value
+                        val s = scale.value * activeBounce.value
+                        scaleX = s
+                        scaleY = s
                     }, tint = if (active) sky.accent else color)
                     Text(tab.label, color = color,
                         style = SkyText.roundedFootnote.copy(fontSize = 11.sp, lineHeight = 14.sp), maxLines = 1)

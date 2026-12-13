@@ -66,20 +66,36 @@ fun SkyBackground(
             val start = withFrameNanos { it }
             var lastFrame = -1L
             while (true) {
-                val frame = withFrameNanos { (it - start) * 8 / 1_000_000_000 }
+                val frame = withFrameNanos { (it - start) * 30 / 1_000_000_000 }
                 if (frame != lastFrame) {
                     lastFrame = frame
-                    phase.doubleValue = frame / 8.0
+                    phase.doubleValue = frame / 30.0
                 }
             }
         }
     }
     Box(modifier.fillMaxSize().drawWithCache {
         val mesh = SkyMesh(snapshot.colors)
+        val cachedMesh = if (size.width >= 2f && size.height >= 2f) {
+            val w = (size.width / 2f).roundToInt().coerceAtLeast(2)
+            val h = (size.height / 2f).roundToInt().coerceAtLeast(2)
+            val bmp = createBitmap(w, h)
+            CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(bmp.asImageBitmap()), Size(w.toFloat(), h.toFloat())) {
+                mesh.draw(this, null)
+            }
+            bmp.asImageBitmap()
+        } else null
         val atmosphere = SkyAtmosphere(snapshot.sky, snapshot.hour, streak, showsCelestialShowcase, size, this)
         onDrawBehind {
             val elapsed = phase.doubleValue
-            mesh.draw(this, if (paused) null else floor(elapsed * 20) / 20)
+            if (cachedMesh != null) {
+                drawImage(
+                    cachedMesh,
+                    dstSize = androidx.compose.ui.unit.IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                )
+            } else {
+                mesh.draw(this, null)
+            }
             if (size.minDimension > 0) atmosphere.draw(this, elapsed, paused)
         }
     })

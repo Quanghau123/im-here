@@ -582,7 +582,6 @@ private fun FilmPhotoStack(
             if (entry.isBackCameraOnly) RearCameraBadge(Modifier.align(Alignment.TopEnd).padding(12.dp))
         }
         if (back != null && preview) {
-            val blur = if (reduced) Modifier else Modifier.blur((12 * (1f - reveal.value.coerceIn(0f, 1f))).dp)
             Box(Modifier.matchParentSize().zIndex(if (inFront) 1f else -1f).graphicsLayer {
                 val frame = checkoutDeal(deal.value)
                 val zoom = if (reduced) 1f else 1f + .08f * (1f - reveal.value)
@@ -592,7 +591,7 @@ private fun FilmPhotoStack(
                 scaleX = frame.scale * zoom
                 scaleY = scaleX
                 alpha = reveal.value.coerceIn(0f, 1f)
-            }.clip(selfieShape).then(blur)) {
+            }.clip(selfieShape)) {
                 Image(back, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 if (inFront) {
                     label()
@@ -779,14 +778,12 @@ private fun TodayPhotoCard(
             }, label = "Hiện thẻ") {
                 if (it == EnterExitState.Visible) 1f else 0f
             }
-            val animateBlur = !reduced && (shown == CardMode.Photo && transition.targetState == EnterExitState.Visible ||
-                shown != CardMode.Photo && mode != CardMode.Photo)
-            val blur = if (animateBlur) Modifier.blur((12f * (1f - amount.value.coerceIn(0f, 1f))).dp) else Modifier
             Box(Modifier.fillMaxSize().graphicsLayer {
                 val zoom = if (!reduced && shown == CardMode.Photo) 1f + .08f * (1f - amount.value) else 1f
                 scaleX = zoom
                 scaleY = zoom
-            }.then(blur)) {
+                alpha = amount.value.coerceIn(0f, 1f)
+            }) {
                 when (shown) {
                     CardMode.Rest -> RestFrame("Hôm nay", bounce = !reduced && transition.isRunning &&
                         transition.targetState == EnterExitState.Visible)

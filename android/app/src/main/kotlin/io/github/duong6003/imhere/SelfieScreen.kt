@@ -718,8 +718,7 @@ internal fun SelfieScreen(
                                         val outgoing = outgoingPreview
                                         if (outgoing != null && !cameraBusy) {
                                             Image(outgoing, null, Modifier.fillMaxSize()
-                                                .graphicsLayer { alpha = previewFade.value }
-                                                .then(if (reduced) Modifier else Modifier.blur(2.dp)), contentScale = ContentScale.Crop)
+                                                .graphicsLayer { alpha = previewFade.value }, contentScale = ContentScale.Crop)
                                         }
                                         if (frozen != null) PiPImage(frozen)
                                         if (dual && !videoOnly && !recordingUi) {
