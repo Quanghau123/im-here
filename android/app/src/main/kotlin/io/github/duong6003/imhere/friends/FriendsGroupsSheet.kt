@@ -280,7 +280,7 @@ internal fun GroupDetailsSheet(
                         modifier = Modifier.fillMaxWidth(),
                         colors = ButtonDefaults.buttonColors(containerColor = sky.accent, contentColor = Sky.onPhoto),
                     ) {
-                        Text("Sao chép link", style = SkyText.headline)
+                        Text("Sao chép link")
                     }
                     OutlinedButton(onClick = onShareLink, modifier = Modifier.fillMaxWidth()) {
                         Text("Chia sẻ link")
