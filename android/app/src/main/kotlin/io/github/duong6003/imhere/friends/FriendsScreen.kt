@@ -680,8 +680,14 @@ private fun MomentGridTile(
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))))
                 .padding(horizontal = 6.dp, vertical = 5.dp),
         ) {
-            Column {
-                Text(senderName, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ProfileAvatar(profile = item.sender, friendsVm = friendsVm, size = 18.dp)
+                    Text(senderName, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Text(timeText, color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
                 val note = item.caption.trim()
                 if (note.isNotEmpty() && note != "Có mặt" && note != "Ra về rồi") {
@@ -779,15 +785,17 @@ private fun ZoomedMomentDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                senderName,
-                                color = Color.White,
-                                style = SkyText.roundedFootnote,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(Color.Black.copy(alpha = 0.5f))
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                            ) {
+                                ProfileAvatar(profile = item.sender, friendsVm = friendsVm, size = 22.dp)
+                                Text(senderName, color = Color.White, style = SkyText.roundedFootnote)
+                            }
                             Text(timeText, color = Color.White, style = SkyText.roundedFootnote)
                         }
 

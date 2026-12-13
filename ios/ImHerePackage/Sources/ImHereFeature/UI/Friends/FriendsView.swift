@@ -453,14 +453,24 @@ private struct MomentGridCell: View {
             Sky.bottomTextScrim
                 .frame(height: 44)
 
-            VStack(alignment: .leading, spacing: 1) {
-                Text(senderName)
-                    .font(.caption2.bold())
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    ProfileAvatarView(profile: item.sender, size: 18)
+                    Text(senderName)
+                        .font(.caption2.bold())
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
                 Text(DayText.clock(item.createdAt, calendar: store.calendar))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.white.opacity(0.8))
+                let note = item.caption.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !note.isEmpty && note != "Có mặt" && note != "Ra về rồi" {
+                    Text(note)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .lineLimit(1)
+                }
             }
             .padding(6)
         }
@@ -531,12 +541,15 @@ private struct ZoomedMomentsViewer: View {
 
                 VStack {
                     HStack {
-                        Text(senderName)
-                            .font(.footnote.bold())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(.black.opacity(0.5), in: .capsule)
+                        HStack(spacing: 6) {
+                            ProfileAvatarView(profile: item.sender, size: 22)
+                            Text(senderName)
+                                .font(.footnote.bold())
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(.black.opacity(0.5), in: .capsule)
                         Spacer()
                         Text(DayText.clock(item.createdAt, calendar: store.calendar))
                             .font(.footnote.weight(.semibold))
