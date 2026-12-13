@@ -477,7 +477,7 @@ internal fun FriendsScreen(
                     }
                 }
             } else {
-                items(dayGroups, key = { it.dayKey }) { group ->
+                items(dayGroups, key = { it.dayKey }, contentType = { "dayGroup" }) { group ->
                     Column(
                         Modifier
                             .fillMaxWidth()
@@ -647,7 +647,7 @@ private fun MomentGridTile(
     onClick: () -> Unit,
 ) {
     val bitmap by produceState<Bitmap?>(null, item.mediaUrl, item.mediaType) {
-        value = if (item.mediaType == "photo") friendsVm.loadBitmap(item.mediaUrl) else null
+        value = if (item.mediaType == "photo") friendsVm.loadBitmap(item.mediaUrl, maxDimension = 420) else null
     }
     val timeText = remember(item.createdAt, zone) {
         DayText.clock(item.createdAt, zone)
@@ -747,7 +747,7 @@ private fun ZoomedMomentDialog(
                 val timeText = DayText.clock(item.createdAt, zone)
                 val myReaction = item.reactions.firstOrNull { it.userId == currentUserId }?.emoji
                 val bitmap by produceState<Bitmap?>(null, item.mediaUrl, item.mediaType) {
-                    value = if (item.mediaType == "photo") friendsVm.loadBitmap(item.mediaUrl) else null
+                    value = if (item.mediaType == "photo") friendsVm.loadBitmap(item.mediaUrl, maxDimension = 1400) else null
                 }
 
                 Column(
@@ -764,7 +764,13 @@ private fun ZoomedMomentDialog(
                             .background(Color(0xFF1C1A2E)),
                     ) {
                         if (item.mediaType == "video") {
-                            MomentVideoPlayer(url = item.mediaUrl, active = isCurrent)
+                            if (isCurrent) {
+                                MomentVideoPlayer(url = item.mediaUrl, active = true)
+                            } else {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("▶", color = Color.White, fontSize = 28.sp)
+                                }
+                            }
                         } else if (bitmap != null) {
                             Image(
                                 bitmap = bitmap!!.asImageBitmap(),

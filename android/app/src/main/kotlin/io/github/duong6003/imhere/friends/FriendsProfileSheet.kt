@@ -61,7 +61,7 @@ internal fun ProfileAvatar(
 ) {
     val sky = LocalSky.current
     val remoteBitmap by produceState<Bitmap?>(null, profile?.avatarUrl) {
-        value = profile?.avatarUrl?.takeIf { it.isNotBlank() }?.let { friendsVm.loadBitmap(it) }
+        value = profile?.avatarUrl?.takeIf { it.isNotBlank() }?.let { friendsVm.loadBitmap(it, maxDimension = 160) }
     }
     val bmp = overrideBitmap ?: remoteBitmap
     val initial = profile?.displayName?.trim()?.firstOrNull()?.uppercaseChar()?.toString() ?: "U"

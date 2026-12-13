@@ -3,23 +3,33 @@ package io.github.duong6003.imhere.friends
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.duong6003.imhere.core.PhotoKind
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 
 internal class FriendsViewModel(application: Application) : AndroidViewModel(application) {
     private val client = SupabaseClient(application)
     private val prefs = application.getSharedPreferences("friends_workspace", 0)
-    private val bitmapCache = ConcurrentHashMap<String, Bitmap>()
+    private val bitmapCache = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
+    private val imageLoadSemaphore = Semaphore(3)
+    private val inFlightLoads = ConcurrentHashMap<String, Deferred<Bitmap?>>()
 
     val isConfigured: Boolean get() = client.isConfigured
 
@@ -330,10 +340,22 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
 
     fun toggleReaction(momentId: String, emoji: String) {
         val current = session ?: return
+        val previous = moments
+        moments = moments.map { item ->
+            if (item.id != momentId) item
+            else {
+                val updatedReactions = item.reactions
+                    .filterNot { it.userId == current.userId } +
+                    MomentReactionRow(id = "${momentId}_${current.userId}", momentId = momentId, userId = current.userId, emoji = emoji)
+                item.copy(reactions = updatedReactions)
+            }
+        }
         viewModelScope.launch {
             runCatching { client.upsertReaction(current, momentId, emoji) }
-                .onSuccess { refreshAll() }
-                .onFailure { errorMessage = it.message }
+                .onFailure {
+                    moments = previous
+                    errorMessage = it.message
+                }
         }
     }
 
@@ -353,15 +375,46 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
-    suspend fun loadBitmap(url: String): Bitmap? {
-        bitmapCache[url]?.let { return it }
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                URL(url).openStream().use { BitmapFactory.decodeStream(it) }
-            }.getOrNull()?.also { bmp ->
-                bitmapCache[url] = bmp
+    suspend fun loadBitmap(url: String, maxDimension: Int = 1200): Bitmap? {
+        val cacheKey = "$url@$maxDimension"
+        bitmapCache.get(cacheKey)?.let { return it }
+        inFlightLoads[cacheKey]?.let { return it.await() }
+
+        val deferred = viewModelScope.async(Dispatchers.IO) {
+            imageLoadSemaphore.withPermit {
+                bitmapCache.get(cacheKey)?.let { return@withPermit it }
+                runCatching {
+                    val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10_000
+                        readTimeout = 15_000
+                    }
+                    val bytes = conn.inputStream.use { it.readBytes() }
+                    decodeSampledBitmap(bytes, maxDimension)
+                }.getOrNull()?.also { bmp ->
+                    bitmapCache.put(cacheKey, bmp)
+                }
             }
         }
+        inFlightLoads[cacheKey] = deferred
+        return try {
+            deferred.await()
+        } finally {
+            inFlightLoads.remove(cacheKey, deferred)
+        }
+    }
+
+    private fun decodeSampledBitmap(bytes: ByteArray, maxDimension: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val longest = maxOf(bounds.outWidth, bounds.outHeight)
+        if (longest <= 0) return null
+        var sample = 1
+        while (longest / sample > maxDimension) sample *= 2
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
     }
 
     fun handleInviteDeepLink(code: String) {

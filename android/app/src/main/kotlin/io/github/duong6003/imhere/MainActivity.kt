@@ -570,7 +570,7 @@ private fun AttendanceScenery(
                 if (detail) {
                     Box(Modifier.matchParentSize().background(Sky.detailBackground))
                 } else {
-                    val needsBackdrop = !staticGlass
+                    val needsBackdrop = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !staticGlass
                     val backdrop = if (needsBackdrop) Modifier.layerBackdrop(skyBackdrop) else Modifier
                     SkyBackground(skyMode, Modifier.matchParentSize().then(backdrop), streak,
                         showsCelestialShowcase = showsCelestialShowcase, paused = staticSky, time = time)
