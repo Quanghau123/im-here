@@ -68,4 +68,33 @@ class FriendsStatsTest {
         assertEquals("imhere://join?code=ABC12345", FriendsStats.buildGroupShareLink("abc12345"))
         assertEquals(null, FriendsStats.extractInviteCode("   "))
     }
+
+    @Test
+    fun `computeLateLeaderboard ranks members by late days and total minutes`() {
+        val alice = FriendStatsPerson("u1", "Alice", "alice")
+        val bob = FriendStatsPerson("u2", "Bob", "bob")
+        val day1 = LocalDate.of(2026, 12, 10)
+        val day2 = LocalDate.of(2026, 12, 11)
+        val moments = listOf(
+            FriendMomentInput("m1", "u1", "Có mặt", day1.atTime(8, 45).atZone(zone).toInstant()), // +15m vs 08:30
+            FriendMomentInput("m2", "u1", "Có mặt", day2.atTime(8, 40).atZone(zone).toInstant()), // +10m vs 08:30
+            FriendMomentInput("m3", "u2", "Có mặt", day1.atTime(9, 0).atZone(zone).toInstant()),  // +30m vs 08:30
+        )
+        val ranking = FriendsStats.computeLateLeaderboard(
+            people = listOf(bob, alice),
+            moments = moments,
+            startDate = day1,
+            endDate = day2,
+            workdaysOnly = true,
+            workStartHour = 8,
+            workStartMinute = 30,
+            zone = zone,
+        )
+        assertEquals("u1", ranking[0].person.id)
+        assertEquals(2, ranking[0].lateDaysCount)
+        assertEquals(25, ranking[0].totalLateMinutes)
+        assertEquals("u2", ranking[1].person.id)
+        assertEquals(1, ranking[1].lateDaysCount)
+        assertEquals(30, ranking[1].totalLateMinutes)
+    }
 }

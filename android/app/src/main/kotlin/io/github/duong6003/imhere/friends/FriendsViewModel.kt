@@ -54,6 +54,9 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
     val outgoingRequests: List<FriendshipItem>
         get() = friendships.filter { it.status == "pending" && it.requesterId == session?.userId }
 
+    val activeCompanyGroup: GroupItem?
+        get() = groups.firstOrNull { it.myStatus == "approved" }
+
     init {
         if (isConfigured && session != null) {
             refreshAll()
@@ -160,16 +163,45 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
         }
     }
 
-    fun createGroup(name: String, onCreated: (GroupRow) -> Unit = {}) {
+    fun createGroup(
+        name: String,
+        workStartHour: Int = 9,
+        workStartMinute: Int = 0,
+        workEndHour: Int = 18,
+        workEndMinute: Int = 0,
+        onCreated: (GroupRow) -> Unit = {},
+    ) {
         val current = session ?: return
         viewModelScope.launch {
-            runCatching { client.createGroup(current, name) }
+            runCatching {
+                client.createGroup(current, name, workStartHour, workStartMinute, workEndHour, workEndMinute)
+            }
                 .onSuccess { created ->
                     infoMessage = "Đã tạo nhóm \"${created.name}\" (Mã: ${created.inviteCode})."
                     refreshAll()
                     onCreated(created)
                 }
                 .onFailure { errorMessage = it.message ?: "Không tạo được nhóm." }
+        }
+    }
+
+    fun updateGroupSchedule(
+        groupId: String,
+        workStartHour: Int,
+        workStartMinute: Int,
+        workEndHour: Int,
+        workEndMinute: Int,
+    ) {
+        val current = session ?: return
+        viewModelScope.launch {
+            runCatching {
+                client.updateGroupSchedule(current, groupId, workStartHour, workStartMinute, workEndHour, workEndMinute)
+            }
+                .onSuccess {
+                    infoMessage = "Đã cập nhật giờ làm việc công ty."
+                    refreshAll()
+                }
+                .onFailure { errorMessage = it.message ?: "Không cập nhật được giờ nhóm." }
         }
     }
 

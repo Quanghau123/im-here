@@ -1,9 +1,11 @@
 package io.github.duong6003.imhere.friends
 
+import android.app.TimePickerDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -59,16 +61,26 @@ internal fun shareGroupLink(context: Context, group: GroupItem) {
 @Composable
 internal fun CreateGroupDialog(
     onDismiss: () -> Unit,
-    onCreate: (String) -> Unit,
+    onCreate: (name: String, startH: Int, startM: Int, endH: Int, endM: Int) -> Unit,
 ) {
+    val context = LocalContext.current
     var name by remember { mutableStateOf("") }
+    var startHour by remember { mutableStateOf(9) }
+    var startMinute by remember { mutableStateOf(0) }
+    var endHour by remember { mutableStateOf(18) }
+    var endMinute by remember { mutableStateOf(0) }
+
+    fun pickTime(h: Int, m: Int, onPicked: (Int, Int) -> Unit) {
+        TimePickerDialog(context, { _, nh, nm -> onPicked(nh, nm) }, h, m, true).show()
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Tạo nhóm mới") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Tạo nhóm công ty / team để mọi người vào xem ảnh chấm công của nhau mà không cần kết bạn từng người.",
+                    "Giờ vào & tan làm của nhóm sẽ ghi đè cài đặt cá nhân cho mọi thành viên khi tham gia.",
                     style = SkyText.footnote,
                 )
                 OutlinedTextField(
@@ -78,13 +90,27 @@ internal fun CreateGroupDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { pickTime(startHour, startMinute) { h, m -> startHour = h; startMinute = m } },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Vào: %02d:%02d".format(startHour, startMinute))
+                    }
+                    OutlinedButton(
+                        onClick = { pickTime(endHour, endMinute) { h, m -> endHour = h; endMinute = m } },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Tan: %02d:%02d".format(endHour, endMinute))
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
                     val clean = name.trim()
-                    if (clean.isNotEmpty()) onCreate(clean)
+                    if (clean.isNotEmpty()) onCreate(clean, startHour, startMinute, endHour, endMinute)
                 },
                 enabled = name.trim().isNotEmpty(),
             ) {
@@ -144,15 +170,25 @@ internal fun GroupDetailsSheet(
     onDismiss: () -> Unit,
     onCopyLink: () -> Unit,
     onShareLink: () -> Unit,
+    onUpdateSchedule: (Int, Int, Int, Int) -> Unit,
     onApproveMember: (String) -> Unit,
     onRejectOrRemoveMember: (String) -> Unit,
     onSetRole: (String, String) -> Unit,
     onLeaveGroup: () -> Unit,
 ) {
     val sky = LocalSky.current
+    val context = LocalContext.current
     val shareLink = remember(group.inviteCode) { FriendsStats.buildGroupShareLink(group.inviteCode) }
     val pending = group.pendingMembers
     val approved = group.approvedMembers
+    var startH by remember(group.id, group.workStartHour) { mutableStateOf(group.workStartHour) }
+    var startM by remember(group.id, group.workStartMinute) { mutableStateOf(group.workStartMinute) }
+    var endH by remember(group.id, group.workEndHour) { mutableStateOf(group.workEndHour) }
+    var endM by remember(group.id, group.workEndMinute) { mutableStateOf(group.workEndMinute) }
+
+    fun pickTime(h: Int, m: Int, onPicked: (Int, Int) -> Unit) {
+        TimePickerDialog(context, { _, nh, nm -> onPicked(nh, nm) }, h, m, true).show()
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -179,6 +215,52 @@ internal fun GroupDetailsSheet(
                         style = SkyText.caption,
                         color = sky.inkSecondary,
                     )
+                }
+            }
+
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(sky.surface)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "Giờ làm việc công ty: %02d:%02d – %02d:%02d".format(startH, startM, endH, endM),
+                    style = SkyText.headline,
+                    color = sky.ink,
+                )
+                Text(
+                    "Tự động ghi đè giờ vào/tan làm cá nhân cho toàn bộ thành viên đã duyệt.",
+                    style = SkyText.caption,
+                    color = sky.inkSecondary,
+                )
+                if (group.canManage) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                pickTime(startH, startM) { h, m ->
+                                    startH = h; startM = m
+                                    onUpdateSchedule(h, m, endH, endM)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Giờ vào: %02d:%02d".format(startH, startM))
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                pickTime(endH, endM) { h, m ->
+                                    endH = h; endM = m
+                                    onUpdateSchedule(startH, startM, h, m)
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Tan làm: %02d:%02d".format(endH, endM))
+                        }
+                    }
                 }
             }
 

@@ -68,4 +68,35 @@ struct FriendsStatsTests {
         #expect(FriendsStats.buildGroupShareLink(inviteCode: "abc12345") == "imhere://join?code=ABC12345")
         #expect(FriendsStats.extractInviteCode(from: "   ") == nil)
     }
+
+    @Test func computeLateLeaderboardRanksByDaysAndMinutes() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 7 * 3600) ?? .current
+        let alice = FriendStatsPerson(id: "u1", displayName: "Alice", username: "alice")
+        let bob = FriendStatsPerson(id: "u2", displayName: "Bob", username: "bob")
+        let d1 = cal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 8, minute: 45))!
+        let d2 = cal.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 8, minute: 40))!
+        let b1 = cal.date(from: DateComponents(year: 2026, month: 12, day: 10, hour: 9, minute: 0))!
+        let moments = [
+            FriendMomentInput(id: "m1", senderId: "u1", caption: "Có mặt", createdAt: d1),
+            FriendMomentInput(id: "m2", senderId: "u1", caption: "Có mặt", createdAt: d2),
+            FriendMomentInput(id: "m3", senderId: "u2", caption: "Có mặt", createdAt: b1),
+        ]
+        let ranking = FriendsStats.computeLateLeaderboard(
+            people: [bob, alice],
+            moments: moments,
+            startDate: d1,
+            endDate: d2,
+            workdaysOnly: true,
+            workStartHour: 8,
+            workStartMinute: 30,
+            calendar: cal
+        )
+        #expect(ranking[0].person.id == "u1")
+        #expect(ranking[0].lateDaysCount == 2)
+        #expect(ranking[0].totalLateMinutes == 25)
+        #expect(ranking[1].person.id == "u2")
+        #expect(ranking[1].lateDaysCount == 1)
+        #expect(ranking[1].totalLateMinutes == 30)
+    }
 }

@@ -45,6 +45,20 @@ public struct FriendAttendanceSummary: Identifiable, Equatable, Sendable {
     public var id: String { person.id }
 }
 
+public struct LateDayDetail: Equatable, Sendable {
+    public let label: String
+    public let lateMinutes: Int
+}
+
+public struct LateRankingEntry: Identifiable, Equatable, Sendable {
+    public let person: FriendStatsPerson
+    public let lateDaysCount: Int
+    public let totalLateMinutes: Int
+    public let details: [LateDayDetail]
+
+    public var id: String { person.id }
+}
+
 public enum FriendsStats {
     public static func formatDayBanner(_ date: Date, calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
@@ -141,6 +155,65 @@ public enum FriendsStats {
                 missingCheckInDays: missingIn,
                 missingCheckOutDays: missingOut
             )
+        }
+    }
+
+    public static func computeLateLeaderboard(
+        people: [FriendStatsPerson],
+        moments: [FriendMomentInput],
+        startDate: Date,
+        endDate: Date,
+        workdaysOnly: Bool,
+        workStartHour: Int,
+        workStartMinute: Int,
+        calendar: Calendar
+    ) -> [LateRankingEntry] {
+        let start = calendar.startOfDay(for: startDate)
+        let end = calendar.startOfDay(for: endDate)
+        guard end >= start else { return [] }
+        let startMinutes = workStartHour * 60 + workStartMinute
+
+        var daysToCheck: [(key: DayKey, label: String)] = []
+        var cursor = start
+        while cursor <= end {
+            let weekday = calendar.component(.weekday, from: cursor)
+            if !workdaysOnly || (2...6).contains(weekday) {
+                daysToCheck.append((calendar.dayKey(for: cursor), formatShortDayMonth(cursor, calendar: calendar)))
+            }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: cursor) else { break }
+            cursor = next
+        }
+
+        let byUserDay = Dictionary(grouping: moments) { moment in
+            "\(moment.senderId)::\(calendar.dayKey(for: moment.createdAt))"
+        }
+
+        return people.map { person in
+            var details: [LateDayDetail] = []
+            for day in daysToCheck {
+                let checkIn = (byUserDay["\(person.id)::\(day.key)"] ?? [])
+                    .filter { !$0.caption.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().contains("ra về") }
+                    .min(by: { $0.createdAt < $1.createdAt })
+                guard let checkIn else { continue }
+                let comps = calendar.dateComponents([.hour, .minute], from: checkIn.createdAt)
+                let minuteOfDay = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+                let late = minuteOfDay - startMinutes
+                if late > 0 {
+                    details.append(LateDayDetail(label: day.label, lateMinutes: late))
+                }
+            }
+            let total = details.reduce(0) { $0 + $1.lateMinutes }
+            return LateRankingEntry(
+                person: person,
+                lateDaysCount: details.count,
+                totalLateMinutes: total,
+                details: details
+            )
+        }
+        .sorted { a, b in
+            if a.lateDaysCount != b.lateDaysCount { return a.lateDaysCount > b.lateDaysCount }
+            if a.totalLateMinutes != b.totalLateMinutes { return a.totalLateMinutes > b.totalLateMinutes }
+            return a.person.displayName.localizedCaseInsensitiveCompare(b.person.displayName) == .orderedAscending
         }
     }
 

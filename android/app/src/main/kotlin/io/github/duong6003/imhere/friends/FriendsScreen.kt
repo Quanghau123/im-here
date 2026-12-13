@@ -90,6 +90,8 @@ internal fun FriendsScreen(
     friendsVm: FriendsViewModel,
     now: Instant,
     zone: ZoneId,
+    defaultWorkStartHour: Int = 9,
+    defaultWorkStartMinute: Int = 0,
 ) {
     val sky = LocalSky.current
     val tabSpace = LocalFloatingTabSpace.current
@@ -520,16 +522,20 @@ internal fun FriendsScreen(
         )
     }
 
-    // Attendance Statistics Sheet
+    // Attendance Statistics & Late Leaderboard Sheet
     if (statsSheetOpen) {
         val statsMembers = remember(groupMode, friends, activeGroupMembers) {
             if (!groupMode) friends.map { it.otherProfile } else activeGroupMembers
         }
+        val effectiveStartH = if (groupMode) (selectedGroup?.workStartHour ?: friendsVm.activeCompanyGroup?.workStartHour ?: defaultWorkStartHour) else defaultWorkStartHour
+        val effectiveStartM = if (groupMode) (selectedGroup?.workStartMinute ?: friendsVm.activeCompanyGroup?.workStartMinute ?: defaultWorkStartMinute) else defaultWorkStartMinute
         FriendsStatsSheet(
             profile = profile,
             members = statsMembers,
             moments = moments,
             filterUserId = if (groupMode) null else filterUserId,
+            workStartHour = effectiveStartH,
+            workStartMinute = effectiveStartM,
             now = now,
             zone = zone,
             onDismiss = { statsSheetOpen = false },
@@ -539,9 +545,9 @@ internal fun FriendsScreen(
     if (createGroupOpen) {
         CreateGroupDialog(
             onDismiss = { createGroupOpen = false },
-            onCreate = { name ->
+            onCreate = { name, sh, sm, eh, em ->
                 createGroupOpen = false
-                friendsVm.createGroup(name) { created ->
+                friendsVm.createGroup(name, sh, sm, eh, em) { created ->
                     groupMode = true
                     selectedGroupId = created.id
                     groupDetailsId = created.id
@@ -571,6 +577,7 @@ internal fun FriendsScreen(
                 onDismiss = { groupDetailsId = null },
                 onCopyLink = { copyGroupLink(context, group) },
                 onShareLink = { shareGroupLink(context, group) },
+                onUpdateSchedule = { sh, sm, eh, em -> friendsVm.updateGroupSchedule(group.id, sh, sm, eh, em) },
                 onApproveMember = { uid -> friendsVm.approveGroupMember(group.id, uid) },
                 onRejectOrRemoveMember = { uid -> friendsVm.removeGroupMember(group.id, uid) },
                 onSetRole = { uid, role -> friendsVm.setGroupMemberRole(group.id, uid, role) },
@@ -1024,6 +1031,8 @@ private fun FriendsStatsSheet(
     members: List<SocialProfile>,
     moments: List<MomentItem>,
     filterUserId: String?,
+    workStartHour: Int,
+    workStartMinute: Int,
     now: Instant,
     zone: ZoneId,
     onDismiss: () -> Unit,
@@ -1034,6 +1043,7 @@ private fun FriendsStatsSheet(
     var startDate by remember { mutableStateOf(todayDate.minusDays(6)) }
     var endDate by remember { mutableStateOf(todayDate) }
     var workdaysOnly by remember { mutableStateOf(true) }
+    var lateTab by remember { mutableStateOf(false) }
 
     val people = remember(profile, members, filterUserId) {
         buildList {
@@ -1050,6 +1060,9 @@ private fun FriendsStatsSheet(
 
     val summaries = remember(people, inputs, startDate, endDate, workdaysOnly, zone) {
         FriendsStats.computeAttendanceStats(people, inputs, startDate, endDate, workdaysOnly, zone)
+    }
+    val lateRanking = remember(people, inputs, startDate, endDate, workdaysOnly, workStartHour, workStartMinute, zone) {
+        FriendsStats.computeLateLeaderboard(people, inputs, startDate, endDate, workdaysOnly, workStartHour, workStartMinute, zone)
     }
 
     fun pickDate(initial: LocalDate, onPicked: (LocalDate) -> Unit) {
@@ -1071,6 +1084,31 @@ private fun FriendsStatsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Thống kê chấm công", style = SkyText.title2, color = sky.ink)
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (!lateTab) sky.accent else sky.surface)
+                        .clickable { lateTab = false }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Điểm danh", style = SkyText.roundedFootnote, color = if (!lateTab) Sky.onPhoto else sky.ink)
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (lateTab) sky.accent else sky.surface)
+                        .clickable { lateTab = true }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("BXH Đi trễ", style = SkyText.roundedFootnote, color = if (lateTab) Sky.onPhoto else sky.ink)
+                }
+            }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(
@@ -1117,38 +1155,71 @@ private fun FriendsStatsSheet(
                 Switch(checked = workdaysOnly, onCheckedChange = { workdaysOnly = it })
             }
 
-            summaries.forEach { st ->
-                val allGood = st.missingAllDays.isEmpty() && st.missingCheckInDays.isEmpty() && st.missingCheckOutDays.isEmpty()
-                Column(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(sky.surface).padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(st.person.displayName, style = SkyText.headline, color = sky.ink)
-                            Text("@${st.person.username}", style = SkyText.caption, color = sky.inkSecondary)
+            if (!lateTab) {
+                summaries.forEach { st ->
+                    val allGood = st.missingAllDays.isEmpty() && st.missingCheckInDays.isEmpty() && st.missingCheckOutDays.isEmpty()
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(sky.surface).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(st.person.displayName, style = SkyText.headline, color = sky.ink)
+                                Text("@${st.person.username}", style = SkyText.caption, color = sky.inkSecondary)
+                            }
+                            Text(
+                                "Đủ ${st.completeDays}/${st.totalDays} ngày",
+                                style = SkyText.roundedFootnote,
+                                color = if (allGood) Color(0xFF2D8A57) else sky.accentText,
+                            )
                         }
-                        Text(
-                            "Đủ ${st.completeDays}/${st.totalDays} ngày",
-                            style = SkyText.roundedFootnote,
-                            color = if (allGood) Color(0xFF2D8A57) else sky.accentText,
-                        )
-                    }
 
-                    if (allGood) {
-                        Text("Đầy đủ chấm công vào và ra trong khoảng ngày này.", style = SkyText.footnote, color = Color(0xFF2D8A57))
-                    } else {
-                        if (st.missingAllDays.isNotEmpty()) {
-                            Text("• Chưa chấm công (${st.missingAllDays.size} ngày): ${st.missingAllDays.joinToString(", ")}",
-                                style = SkyText.footnote, color = Color(0xFFD94343))
+                        if (allGood) {
+                            Text("Đầy đủ chấm công vào và ra trong khoảng ngày này.", style = SkyText.footnote, color = Color(0xFF2D8A57))
+                        } else {
+                            if (st.missingAllDays.isNotEmpty()) {
+                                Text("• Chưa chấm công (${st.missingAllDays.size} ngày): ${st.missingAllDays.joinToString(", ")}",
+                                    style = SkyText.footnote, color = Color(0xFFD94343))
+                            }
+                            if (st.missingCheckInDays.isNotEmpty()) {
+                                Text("• Thiếu chấm công vào (${st.missingCheckInDays.size} ngày): ${st.missingCheckInDays.joinToString(", ")}",
+                                    style = SkyText.footnote, color = Color(0xFFB27A00))
+                            }
+                            if (st.missingCheckOutDays.isNotEmpty()) {
+                                Text("• Quên chấm công ra (${st.missingCheckOutDays.size} ngày): ${st.missingCheckOutDays.joinToString(", ")}",
+                                    style = SkyText.footnote, color = Color(0xFFD95D24))
+                            }
                         }
-                        if (st.missingCheckInDays.isNotEmpty()) {
-                            Text("• Thiếu chấm công vào (${st.missingCheckInDays.size} ngày): ${st.missingCheckInDays.joinToString(", ")}",
-                                style = SkyText.footnote, color = Color(0xFFB27A00))
+                    }
+                }
+            } else {
+                Text(
+                    "Mốc giờ vào làm: %02d:%02d".format(workStartHour, workStartMinute),
+                    style = SkyText.caption,
+                    color = sky.inkSecondary,
+                )
+                lateRanking.forEachIndexed { idx, entry ->
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(sky.surface).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("#${idx + 1} · ${entry.person.displayName}", style = SkyText.headline, color = sky.ink)
+                                Text("@${entry.person.username}", style = SkyText.caption, color = sky.inkSecondary)
+                            }
+                            Text(
+                                if (entry.lateDaysCount == 0) "Đúng giờ ✓" else "Trễ ${entry.lateDaysCount} lần · ${entry.totalLateMinutes}p",
+                                style = SkyText.roundedFootnote,
+                                color = if (entry.lateDaysCount == 0) Color(0xFF2D8A57) else Color(0xFFD94343),
+                            )
                         }
-                        if (st.missingCheckOutDays.isNotEmpty()) {
-                            Text("• Quên chấm công ra (${st.missingCheckOutDays.size} ngày): ${st.missingCheckOutDays.joinToString(", ")}",
-                                style = SkyText.footnote, color = Color(0xFFD95D24))
+                        if (entry.details.isNotEmpty()) {
+                            Text(
+                                entry.details.joinToString(", ") { "${it.label} (+${it.lateMinutes}p)" },
+                                style = SkyText.footnote,
+                                color = sky.inkSecondary,
+                            )
                         }
                     }
                 }

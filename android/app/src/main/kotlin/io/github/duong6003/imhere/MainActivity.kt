@@ -276,7 +276,16 @@ private fun AttendanceApp(
         selectedDay = day
     }
 
-    val snapshot = attendance.data
+    val companyGroup = friendsVm.activeCompanyGroup
+    val snapshot = attendance.data?.let { raw ->
+        if (companyGroup == null) raw
+        else raw.copy(
+            workStartHour = companyGroup.workStartHour,
+            workStartMinute = companyGroup.workStartMinute,
+            workEndHour = companyGroup.workEndHour,
+            workEndMinute = companyGroup.workEndMinute,
+        )
+    }
     val target = attendance.capture.takeIf { attendance.canWrite }
     val day = selectedDay
     val route = when {
@@ -443,6 +452,8 @@ private fun AttendanceApp(
                                                 friendsVm = friendsVm,
                                                 now = now,
                                                 zone = zone,
+                                                defaultWorkStartHour = snapshot.workStartHour,
+                                                defaultWorkStartMinute = snapshot.workStartMinute,
                                             )
                                             AppTab.History -> HistoryScreen(snapshot, now, zone, photoFile, visual.companion) {
                                                 if (page == tab && !transitioning) openDay(it)

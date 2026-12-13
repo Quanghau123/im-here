@@ -81,6 +81,10 @@ data class GroupRow(
     val id: String,
     val name: String,
     @SerialName("invite_code") val inviteCode: String,
+    @SerialName("work_start_hour") val workStartHour: Int = 9,
+    @SerialName("work_start_minute") val workStartMinute: Int = 0,
+    @SerialName("work_end_hour") val workEndHour: Int = 18,
+    @SerialName("work_end_minute") val workEndMinute: Int = 0,
     @SerialName("created_by") val createdBy: String,
     @SerialName("created_at") val createdAt: String,
 )
@@ -103,6 +107,10 @@ data class GroupItem(
     val id: String,
     val name: String,
     val inviteCode: String,
+    val workStartHour: Int,
+    val workStartMinute: Int,
+    val workEndHour: Int,
+    val workEndMinute: Int,
     val createdBy: String,
     val createdAt: Instant,
     val members: List<GroupMemberItem>,
@@ -113,6 +121,8 @@ data class GroupItem(
     val pendingMembers: List<GroupMemberItem> get() = members.filter { it.status == "pending" }
     val canManage: Boolean get() = myStatus == "approved" && (myRole == "owner" || myRole == "deputy")
     val isOwner: Boolean get() = myStatus == "approved" && myRole == "owner"
+    val scheduleText: String
+        get() = "%02d:%02d – %02d:%02d".format(workStartHour, workStartMinute, workEndHour, workEndMinute)
 }
 
 data class DashboardData(
@@ -248,7 +258,7 @@ class SupabaseClient(context: Context) {
             val groupRows = if (groupIds.isEmpty()) emptyList() else runCatching {
                 val raw = request(
                     "GET",
-                    "/rest/v1/groups?id=in.(${enc(groupIds.joinToString(","))})&select=id,name,invite_code,created_by,created_at&order=created_at.desc",
+                    "/rest/v1/groups?id=in.(${enc(groupIds.joinToString(","))})&select=id,name,invite_code,work_start_hour,work_start_minute,work_end_hour,work_end_minute,created_by,created_at&order=created_at.desc",
                     token = token,
                 )
                 json.decodeFromString<List<GroupRow>>(raw)
@@ -314,6 +324,10 @@ class SupabaseClient(context: Context) {
                     id = g.id,
                     name = g.name,
                     inviteCode = g.inviteCode,
+                    workStartHour = g.workStartHour,
+                    workStartMinute = g.workStartMinute,
+                    workEndHour = g.workEndHour,
+                    workEndMinute = g.workEndMinute,
                     createdBy = g.createdBy,
                     createdAt = Instant.parse(g.createdAt),
                     members = members,
@@ -391,7 +405,14 @@ class SupabaseClient(context: Context) {
         )
     }
 
-    suspend fun createGroup(session: SupabaseSession, name: String): GroupRow = withContext(Dispatchers.IO) {
+    suspend fun createGroup(
+        session: SupabaseSession,
+        name: String,
+        workStartHour: Int = 9,
+        workStartMinute: Int = 0,
+        workEndHour: Int = 18,
+        workEndMinute: Int = 0,
+    ): GroupRow = withContext(Dispatchers.IO) {
         val cleanName = name.trim()
         require(cleanName.isNotEmpty()) { "Nhập tên nhóm." }
         val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -399,6 +420,10 @@ class SupabaseClient(context: Context) {
         val body = buildJsonObject {
             put("name", cleanName.take(60))
             put("invite_code", code)
+            put("work_start_hour", workStartHour.coerceIn(0, 23))
+            put("work_start_minute", workStartMinute.coerceIn(0, 59))
+            put("work_end_hour", workEndHour.coerceIn(0, 23))
+            put("work_end_minute", workEndMinute.coerceIn(0, 59))
             put("created_by", session.userId)
         }.toString()
         val raw = request(
@@ -418,6 +443,29 @@ class SupabaseClient(context: Context) {
         }.toString()
         request("POST", "/rest/v1/group_members", memberBody, token = session.accessToken, prefer = "return=minimal")
         created
+    }
+
+    suspend fun updateGroupSchedule(
+        session: SupabaseSession,
+        groupId: String,
+        workStartHour: Int,
+        workStartMinute: Int,
+        workEndHour: Int,
+        workEndMinute: Int,
+    ) = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            put("work_start_hour", workStartHour.coerceIn(0, 23))
+            put("work_start_minute", workStartMinute.coerceIn(0, 59))
+            put("work_end_hour", workEndHour.coerceIn(0, 23))
+            put("work_end_minute", workEndMinute.coerceIn(0, 59))
+        }.toString()
+        request(
+            "PATCH",
+            "/rest/v1/groups?id=eq.${enc(groupId)}",
+            body,
+            token = session.accessToken,
+            prefer = "return=minimal",
+        )
     }
 
     suspend fun joinGroupByCode(session: SupabaseSession, rawInput: String): GroupRow = withContext(Dispatchers.IO) {

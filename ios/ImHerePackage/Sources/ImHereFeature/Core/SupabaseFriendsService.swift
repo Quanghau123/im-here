@@ -82,12 +82,20 @@ public struct GroupRow: Codable, Equatable, Identifiable, Sendable {
     public let id: String
     public let name: String
     public let inviteCode: String
+    public let workStartHour: Int
+    public let workStartMinute: Int
+    public let workEndHour: Int
+    public let workEndMinute: Int
     public let createdBy: String
     public let createdAt: String
 
     private enum CodingKeys: String, CodingKey {
         case id, name
         case inviteCode = "invite_code"
+        case workStartHour = "work_start_hour"
+        case workStartMinute = "work_start_minute"
+        case workEndHour = "work_end_hour"
+        case workEndMinute = "work_end_minute"
         case createdBy = "created_by"
         case createdAt = "created_at"
     }
@@ -117,6 +125,10 @@ public struct GroupItem: Identifiable, Equatable, Sendable {
     public let id: String
     public let name: String
     public let inviteCode: String
+    public let workStartHour: Int
+    public let workStartMinute: Int
+    public let workEndHour: Int
+    public let workEndMinute: Int
     public let createdBy: String
     public let createdAt: Date
     public let members: [GroupMemberItem]
@@ -168,6 +180,10 @@ public final class SupabaseFriendsService {
 
     public var outgoingRequests: [FriendshipItem] {
         friendships.filter { $0.status == "pending" && $0.requesterId == session?.userId }
+    }
+
+    public var activeCompanyGroup: GroupItem? {
+        groups.first(where: { $0.myStatus == "approved" })
     }
 
     public init() {
@@ -232,7 +248,7 @@ public final class SupabaseFriendsService {
             let groupRows: [GroupRow] = groupIds.isEmpty ? [] : ((try? await {
                 let data = try await request(
                     "GET",
-                    "/rest/v1/groups?id=in.(\(groupIds.joined(separator: ",")))&select=id,name,invite_code,created_by,created_at&order=created_at.desc",
+                    "/rest/v1/groups?id=in.(\(groupIds.joined(separator: ",")))&select=id,name,invite_code,work_start_hour,work_start_minute,work_end_hour,work_end_minute,created_by,created_at&order=created_at.desc",
                     token: session.accessToken
                 )
                 return try JSONDecoder().decode([GroupRow].self, from: data)
@@ -304,6 +320,10 @@ public final class SupabaseFriendsService {
                     id: g.id,
                     name: g.name,
                     inviteCode: g.inviteCode,
+                    workStartHour: g.workStartHour,
+                    workStartMinute: g.workStartMinute,
+                    workEndHour: g.workEndHour,
+                    workEndMinute: g.workEndMinute,
                     createdBy: g.createdBy,
                     createdAt: parseDate(g.createdAt),
                     members: members,
@@ -468,7 +488,13 @@ public final class SupabaseFriendsService {
         }
     }
 
-    public func createGroup(name: String) async -> GroupRow? {
+    public func createGroup(
+        name: String,
+        workStartHour: Int = 9,
+        workStartMinute: Int = 0,
+        workEndHour: Int = 18,
+        workEndMinute: Int = 0
+    ) async -> GroupRow? {
         guard let session else { return nil }
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
@@ -478,6 +504,10 @@ public final class SupabaseFriendsService {
             let body = try JSONSerialization.data(withJSONObject: [
                 "name": String(clean.prefix(60)),
                 "invite_code": code,
+                "work_start_hour": min(max(workStartHour, 0), 23),
+                "work_start_minute": min(max(workStartMinute, 0), 59),
+                "work_end_hour": min(max(workEndHour, 0), 23),
+                "work_end_minute": min(max(workEndMinute, 0), 59),
                 "created_by": session.userId,
             ])
             let data = try await request(
@@ -509,6 +539,34 @@ public final class SupabaseFriendsService {
         } catch {
             errorMessage = error.localizedDescription
             return nil
+        }
+    }
+
+    public func updateGroupSchedule(
+        groupId: String,
+        workStartHour: Int,
+        workStartMinute: Int,
+        workEndHour: Int,
+        workEndMinute: Int
+    ) async {
+        guard let session else { return }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: [
+                "work_start_hour": min(max(workStartHour, 0), 23),
+                "work_start_minute": min(max(workStartMinute, 0), 59),
+                "work_end_hour": min(max(workEndHour, 0), 23),
+                "work_end_minute": min(max(workEndMinute, 0), 59),
+            ])
+            _ = try await request(
+                "PATCH",
+                "/rest/v1/groups?id=eq.\(groupId)",
+                body: body,
+                token: session.accessToken,
+                prefer: "return=minimal"
+            )
+            await refreshAll()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

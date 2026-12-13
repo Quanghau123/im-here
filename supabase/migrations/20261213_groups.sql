@@ -6,9 +6,19 @@ create table if not exists public.groups (
   id uuid primary key default gen_random_uuid(),
   name text not null check (char_length(trim(name)) between 1 and 60),
   invite_code text not null unique,
+  work_start_hour int not null default 9 check (work_start_hour between 0 and 23),
+  work_start_minute int not null default 0 check (work_start_minute between 0 and 59),
+  work_end_hour int not null default 18 check (work_end_hour between 0 and 23),
+  work_end_minute int not null default 0 check (work_end_minute between 0 and 59),
   created_by uuid not null references public.profiles(id) on delete cascade,
   created_at timestamptz not null default now()
 );
+
+alter table public.groups
+  add column if not exists work_start_hour int not null default 9,
+  add column if not exists work_start_minute int not null default 0,
+  add column if not exists work_end_hour int not null default 18,
+  add column if not exists work_end_minute int not null default 0;
 
 create table if not exists public.group_members (
   id uuid primary key default gen_random_uuid(),
@@ -112,6 +122,12 @@ drop policy if exists "groups_delete_owner" on public.groups;
 create policy "groups_delete_owner" on public.groups
   for delete to authenticated
   using (created_by = auth.uid());
+
+drop policy if exists "groups_update_manager" on public.groups;
+create policy "groups_update_manager" on public.groups
+  for update to authenticated
+  using (public.is_group_manager(id, auth.uid()))
+  with check (public.is_group_manager(id, auth.uid()));
 
 -- Group members policies
 drop policy if exists "group_members_select_shared" on public.group_members;

@@ -5,6 +5,8 @@ struct CreateGroupSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var name = ""
+    @State private var startTime = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: .now) ?? .now
+    @State private var endTime = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: .now) ?? .now
     let onCreated: (GroupRow) -> Void
 
     var body: some View {
@@ -12,8 +14,10 @@ struct CreateGroupSheet: View {
             Form {
                 Section {
                     TextField("Tên nhóm (VD: Team Dev, Công ty ABC)", text: $name)
+                    DatePicker("Giờ vào làm", selection: $startTime, displayedComponents: .hourAndMinute)
+                    DatePicker("Giờ tan làm", selection: $endTime, displayedComponents: .hourAndMinute)
                 } footer: {
-                    Text("Mọi người tham gia nhóm qua link hoặc mã mời sẽ thấy ảnh chấm công của nhau mà không cần kết bạn từng người.")
+                    Text("Giờ vào & tan làm của nhóm sẽ ghi đè cài đặt cá nhân cho mọi thành viên khi tham gia.")
                 }
             }
             .navigationTitle("Tạo nhóm mới")
@@ -25,8 +29,16 @@ struct CreateGroupSheet: View {
                     Button("Tạo") {
                         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !clean.isEmpty else { return }
+                        let sc = Calendar.current.dateComponents([.hour, .minute], from: startTime)
+                        let ec = Calendar.current.dateComponents([.hour, .minute], from: endTime)
                         Task {
-                            if let created = await social.createGroup(name: clean) {
+                            if let created = await social.createGroup(
+                                name: clean,
+                                workStartHour: sc.hour ?? 9,
+                                workStartMinute: sc.minute ?? 0,
+                                workEndHour: ec.hour ?? 18,
+                                workEndMinute: ec.minute ?? 0
+                            ) {
                                 onCreated(created)
                                 dismiss()
                             }
@@ -86,6 +98,16 @@ struct GroupDetailsSheet: View {
     let onLeft: () -> Void
 
     @State private var copied = false
+    @State private var startTime: Date
+    @State private var endTime: Date
+
+    init(group: GroupItem, onLeft: @escaping () -> Void) {
+        self.group = group
+        self.onLeft = onLeft
+        let cal = Calendar.current
+        _startTime = State(initialValue: cal.date(bySettingHour: group.workStartHour, minute: group.workStartMinute, second: 0, of: .now) ?? .now)
+        _endTime = State(initialValue: cal.date(bySettingHour: group.workEndHour, minute: group.workEndMinute, second: 0, of: .now) ?? .now)
+    }
 
     private var shareLink: String {
         FriendsStats.buildGroupShareLink(inviteCode: group.inviteCode)
@@ -108,6 +130,34 @@ struct GroupDetailsSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                }
+
+                Section("Giờ làm việc công ty") {
+                    if group.canManage {
+                        DatePicker("Giờ vào làm", selection: $startTime, displayedComponents: .hourAndMinute)
+                        DatePicker("Giờ tan làm", selection: $endTime, displayedComponents: .hourAndMinute)
+                        Button("Lưu giờ làm việc nhóm") {
+                            let sc = Calendar.current.dateComponents([.hour, .minute], from: startTime)
+                            let ec = Calendar.current.dateComponents([.hour, .minute], from: endTime)
+                            Task {
+                                await social.updateGroupSchedule(
+                                    groupId: group.id,
+                                    workStartHour: sc.hour ?? 9,
+                                    workStartMinute: sc.minute ?? 0,
+                                    workEndHour: ec.hour ?? 18,
+                                    workEndMinute: ec.minute ?? 0
+                                )
+                            }
+                        }
+                    } else {
+                        LabeledContent(
+                            "Giờ quy định",
+                            value: String(format: "%02d:%02d – %02d:%02d", group.workStartHour, group.workStartMinute, group.workEndHour, group.workEndMinute)
+                        )
+                    }
+                    Text("Tự động ghi đè giờ vào/tan làm cá nhân cho toàn bộ thành viên.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("Link mời vào nhóm") {

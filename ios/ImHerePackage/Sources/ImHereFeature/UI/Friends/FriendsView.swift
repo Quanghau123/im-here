@@ -100,7 +100,19 @@ struct FriendsView: View {
         }
         .sheet(isPresented: $statsSheetOpen) {
             let members = groupMode ? activeGroupMembers : social.friends.map(\.otherProfile)
-            FriendsStatsSheet(members: members, filterUserId: groupMode ? nil : filterUserId, now: todayStart)
+            let startH = groupMode
+                ? (selectedGroup?.workStartHour ?? social.activeCompanyGroup?.workStartHour ?? store.data.workStartHour)
+                : store.data.workStartHour
+            let startM = groupMode
+                ? (selectedGroup?.workStartMinute ?? social.activeCompanyGroup?.workStartMinute ?? store.data.workStartMinute)
+                : store.data.workStartMinute
+            FriendsStatsSheet(
+                members: members,
+                filterUserId: groupMode ? nil : filterUserId,
+                workStartHour: startH,
+                workStartMinute: startM,
+                now: todayStart
+            )
         }
         .sheet(isPresented: $createGroupOpen) {
             CreateGroupSheet { created in
@@ -703,21 +715,26 @@ private struct FriendsStatsSheet: View {
 
     let members: [SocialProfile]
     let filterUserId: String?
+    let workStartHour: Int
+    let workStartMinute: Int
     let now: Date
 
     @State private var startDate: Date
     @State private var endDate: Date
     @State private var workdaysOnly = true
+    @State private var lateTab = false
 
-    init(members: [SocialProfile], filterUserId: String?, now: Date) {
+    init(members: [SocialProfile], filterUserId: String?, workStartHour: Int, workStartMinute: Int, now: Date) {
         self.members = members
         self.filterUserId = filterUserId
+        self.workStartHour = workStartHour
+        self.workStartMinute = workStartMinute
         self.now = now
         _startDate = State(initialValue: Calendar.current.date(byAdding: .day, value: -6, to: now) ?? now)
         _endDate = State(initialValue: now)
     }
 
-    private var summaries: [FriendAttendanceSummary] {
+    private var statsPeople: [FriendStatsPerson] {
         var people: [FriendStatsPerson] = []
         if let me = social.profile {
             people.append(FriendStatsPerson(id: me.id, displayName: "\(me.displayName) (Bạn)", username: me.username))
@@ -728,11 +745,15 @@ private struct FriendsStatsSheet: View {
         if let filterUserId {
             people = people.filter { $0.id == filterUserId }
         }
+        return people
+    }
+
+    private var summaries: [FriendAttendanceSummary] {
         let inputs = social.moments.map {
             FriendMomentInput(id: $0.id, senderId: $0.senderId, caption: $0.caption, createdAt: $0.createdAt)
         }
         return FriendsStats.computeAttendanceStats(
-            people: people,
+            people: statsPeople,
             moments: inputs,
             startDate: startDate,
             endDate: endDate,
@@ -741,44 +762,90 @@ private struct FriendsStatsSheet: View {
         )
     }
 
+    private var lateRanking: [LateRankingEntry] {
+        let inputs = social.moments.map {
+            FriendMomentInput(id: $0.id, senderId: $0.senderId, caption: $0.caption, createdAt: $0.createdAt)
+        }
+        return FriendsStats.computeLateLeaderboard(
+            people: statsPeople,
+            moments: inputs,
+            startDate: startDate,
+            endDate: endDate,
+            workdaysOnly: workdaysOnly,
+            workStartHour: workStartHour,
+            workStartMinute: workStartMinute,
+            calendar: store.calendar
+        )
+    }
+
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    Picker("Chế độ", selection: $lateTab) {
+                        Text("Điểm danh").tag(false)
+                        Text("BXH Đi trễ").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                }
+
                 Section("Khoảng ngày") {
                     DatePicker("Từ ngày", selection: $startDate, in: ...now, displayedComponents: .date)
                     DatePicker("Đến ngày", selection: $endDate, in: startDate...now, displayedComponents: .date)
                     Toggle("Chỉ tính ngày làm việc (T2–T6)", isOn: $workdaysOnly)
                 }
 
-                Section("Kết quả") {
-                    ForEach(summaries) { st in
-                        let allGood = st.missingAllDays.isEmpty && st.missingCheckInDays.isEmpty && st.missingCheckOutDays.isEmpty
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(st.person.displayName).font(.headline)
-                                Spacer()
-                                Text("Đủ \(st.completeDays)/\(st.totalDays) ngày")
-                                    .font(.footnote.bold())
-                                    .foregroundStyle(allGood ? .green : .orange)
+                if !lateTab {
+                    Section("Kết quả") {
+                        ForEach(summaries) { st in
+                            let allGood = st.missingAllDays.isEmpty && st.missingCheckInDays.isEmpty && st.missingCheckOutDays.isEmpty
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(st.person.displayName).font(.headline)
+                                    Spacer()
+                                    Text("Đủ \(st.completeDays)/\(st.totalDays) ngày")
+                                        .font(.footnote.bold())
+                                        .foregroundStyle(allGood ? .green : .orange)
+                                }
+                                if allGood {
+                                    Text("Đầy đủ chấm công vào và ra.").font(.footnote).foregroundStyle(.green)
+                                } else {
+                                    if !st.missingAllDays.isEmpty {
+                                        Text("• Chưa chấm công (\(st.missingAllDays.count) ngày): \(st.missingAllDays.joined(separator: ", "))")
+                                            .font(.footnote).foregroundStyle(.red)
+                                    }
+                                    if !st.missingCheckInDays.isEmpty {
+                                        Text("• Thiếu chấm công vào (\(st.missingCheckInDays.count) ngày): \(st.missingCheckInDays.joined(separator: ", "))")
+                                            .font(.footnote).foregroundStyle(.yellow)
+                                    }
+                                    if !st.missingCheckOutDays.isEmpty {
+                                        Text("• Quên chấm công ra (\(st.missingCheckOutDays.count) ngày): \(st.missingCheckOutDays.joined(separator: ", "))")
+                                            .font(.footnote).foregroundStyle(.orange)
+                                    }
+                                }
                             }
-                            if allGood {
-                                Text("Đầy đủ chấm công vào và ra.").font(.footnote).foregroundStyle(.green)
-                            } else {
-                                if !st.missingAllDays.isEmpty {
-                                    Text("• Chưa chấm công (\(st.missingAllDays.count) ngày): \(st.missingAllDays.joined(separator: ", "))")
-                                        .font(.footnote).foregroundStyle(.red)
-                                }
-                                if !st.missingCheckInDays.isEmpty {
-                                    Text("• Thiếu chấm công vào (\(st.missingCheckInDays.count) ngày): \(st.missingCheckInDays.joined(separator: ", "))")
-                                        .font(.footnote).foregroundStyle(.yellow)
-                                }
-                                if !st.missingCheckOutDays.isEmpty {
-                                    Text("• Quên chấm công ra (\(st.missingCheckOutDays.count) ngày): \(st.missingCheckOutDays.joined(separator: ", "))")
-                                        .font(.footnote).foregroundStyle(.orange)
-                                }
-                            }
+                            .padding(.vertical, 4)
                         }
-                        .padding(.vertical, 4)
+                    }
+                } else {
+                    Section(String(format: "BXH Đi trễ (Mốc %02d:%02d)", workStartHour, workStartMinute)) {
+                        ForEach(Array(lateRanking.enumerated()), id: \.element.id) { idx, entry in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text("#\(idx + 1) · \(entry.person.displayName)").font(.headline)
+                                    Spacer()
+                                    Text(entry.lateDaysCount == 0 ? "Đúng giờ ✓" : "Trễ \(entry.lateDaysCount) lần · \(entry.totalLateMinutes)p")
+                                        .font(.footnote.bold())
+                                        .foregroundStyle(entry.lateDaysCount == 0 ? .green : .red)
+                                }
+                                if !entry.details.isEmpty {
+                                    Text(entry.details.map { "\($0.label) (+\($0.lateMinutes)p)" }.joined(separator: ", "))
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        }
                     }
                 }
             }

@@ -33,6 +33,18 @@ data class FriendAttendanceSummary(
     val missingCheckOutDays: List<String>,
 )
 
+data class LateDayDetail(
+    val label: String,
+    val lateMinutes: Int,
+)
+
+data class LateRankingEntry(
+    val person: FriendStatsPerson,
+    val lateDaysCount: Int,
+    val totalLateMinutes: Int,
+    val details: List<LateDayDetail>,
+)
+
 object FriendsStats {
     private val bannerFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy")
     private val shortFormatter = DateTimeFormatter.ofPattern("dd/MM")
@@ -126,6 +138,54 @@ object FriendsStats {
                 missingCheckOutDays = missingOut,
             )
         }
+    }
+
+    fun computeLateLeaderboard(
+        people: List<FriendStatsPerson>,
+        moments: List<FriendMomentInput>,
+        startDate: LocalDate,
+        endDate: LocalDate,
+        workdaysOnly: Boolean,
+        workStartHour: Int,
+        workStartMinute: Int,
+        zone: ZoneId,
+    ): List<LateRankingEntry> {
+        if (endDate.isBefore(startDate)) return emptyList()
+        val startMinutes = workStartHour * 60 + workStartMinute
+        val daysToCheck = buildList<Pair<DayKey, String>> {
+            var cur = startDate
+            while (!cur.isAfter(endDate)) {
+                val wd = cur.dayOfWeek.value
+                if (!workdaysOnly || wd in 1..5) {
+                    add(cur.atStartOfDay(zone).dayKey() to formatShortDayMonth(cur))
+                }
+                cur = cur.plusDays(1)
+            }
+        }
+        val byUserDay = moments.groupBy { m -> "${m.senderId}::${zone.dayKey(m.createdAt)}" }
+
+        return people.map { person ->
+            val details = mutableListOf<LateDayDetail>()
+            for ((dayKey, label) in daysToCheck) {
+                val checkIn = byUserDay["${person.id}::$dayKey"].orEmpty()
+                    .filterNot { it.caption.trim().lowercase().contains("ra về") }
+                    .minByOrNull { it.createdAt }
+                    ?: continue
+                val local = checkIn.createdAt.atZone(zone).toLocalTime()
+                val late = (local.hour * 60 + local.minute) - startMinutes
+                if (late > 0) details.add(LateDayDetail(label, late))
+            }
+            LateRankingEntry(
+                person = person,
+                lateDaysCount = details.size,
+                totalLateMinutes = details.sumOf { it.lateMinutes },
+                details = details,
+            )
+        }.sortedWith(
+            compareByDescending<LateRankingEntry> { it.lateDaysCount }
+                .thenByDescending { it.totalLateMinutes }
+                .thenBy { it.person.displayName.lowercase() },
+        )
     }
 
     fun buildGroupShareLink(inviteCode: String): String =
