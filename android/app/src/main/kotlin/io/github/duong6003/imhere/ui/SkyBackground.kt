@@ -64,9 +64,13 @@ fun SkyBackground(
     if (!paused) {
         LaunchedEffect(phase) {
             val start = withFrameNanos { it }
+            var lastFrame = -1L
             while (true) {
-                val frame = withFrameNanos { (it - start) * 24 / 1_000_000_000 }
-                phase.doubleValue = frame / 24.0
+                val frame = withFrameNanos { (it - start) * 8 / 1_000_000_000 }
+                if (frame != lastFrame) {
+                    lastFrame = frame
+                    phase.doubleValue = frame / 8.0
+                }
             }
         }
     }
