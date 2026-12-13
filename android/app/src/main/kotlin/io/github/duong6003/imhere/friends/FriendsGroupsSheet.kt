@@ -90,18 +90,18 @@ internal fun CreateGroupDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = { pickTime(startHour, startMinute) { h, m -> startHour = h; startMinute = m } },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Vào: %02d:%02d".format(startHour, startMinute))
+                        Text("Giờ vào làm: %02d:%02d".format(startHour, startMinute))
                     }
                     OutlinedButton(
                         onClick = { pickTime(endHour, endMinute) { h, m -> endHour = h; endMinute = m } },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text("Tan: %02d:%02d".format(endHour, endMinute))
+                        Text("Giờ tan làm: %02d:%02d".format(endHour, endMinute))
                     }
                 }
             }
@@ -237,7 +237,7 @@ internal fun GroupDetailsSheet(
                     color = sky.inkSecondary,
                 )
                 if (group.canManage) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
                                 pickTime(startH, startM) { h, m ->
@@ -245,9 +245,9 @@ internal fun GroupDetailsSheet(
                                     onUpdateSchedule(h, m, endH, endM)
                                 }
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Giờ vào: %02d:%02d".format(startH, startM))
+                            Text("Giờ vào làm: %02d:%02d".format(startH, startM))
                         }
                         OutlinedButton(
                             onClick = {
@@ -256,9 +256,9 @@ internal fun GroupDetailsSheet(
                                     onUpdateSchedule(startH, startM, h, m)
                                 }
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Text("Tan làm: %02d:%02d".format(endH, endM))
+                            Text("Giờ tan làm: %02d:%02d".format(endH, endM))
                         }
                     }
                 }

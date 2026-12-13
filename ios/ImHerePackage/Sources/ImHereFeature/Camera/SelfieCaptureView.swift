@@ -73,7 +73,7 @@ struct SelfieCaptureView: View {
         let defaults = UserDefaults.standard
         let savedMode = defaults.string(forKey: Self.cameraModeKey).flatMap(CameraCaptureMode.init(rawValue:))
         let initialMode = savedMode.flatMap { availableModes.contains($0) ? $0 : nil }
-            ?? availableModes.first ?? .front
+            ?? (availableModes.contains(.dual) ? .dual : (availableModes.first ?? .front))
         let savedCorner = defaults.string(forKey: "cameraPiPCorner").flatMap(PiPCorner.init(rawValue:))
         _mode = State(initialValue: initialMode)
         _modes = State(initialValue: availableModes)

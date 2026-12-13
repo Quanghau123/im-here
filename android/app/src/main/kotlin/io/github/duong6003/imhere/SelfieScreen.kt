@@ -165,7 +165,7 @@ internal fun SelfieScreen(
     var mode by rememberSaveable {
         val preferred = attendance.preferredCameraMode
         val initialMode = when {
-            bothCameras && preferred != null -> preferred
+            bothCameras -> preferred ?: CameraCaptureMode.dual
             frontCamera -> CameraCaptureMode.front
             else -> CameraCaptureMode.back
         }
