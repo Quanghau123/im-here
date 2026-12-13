@@ -119,8 +119,14 @@ internal fun FriendsScreen(
         groups.firstOrNull { it.id == selectedGroupId }
     }
     val activeGroupMembers = remember(groups, selectedGroup) {
-        if (selectedGroup != null) selectedGroup.members
-        else groups.flatMap { it.members }.distinctBy { it.id }
+        if (selectedGroup != null) {
+            if (selectedGroup.myStatus == "approved") selectedGroup.approvedMembers.map { it.profile } else emptyList()
+        } else {
+            groups.filter { it.myStatus == "approved" }
+                .flatMap { it.approvedMembers }
+                .map { it.profile }
+                .distinctBy { it.id }
+        }
     }
 
     val filteredMoments = remember(moments, groupMode, filterUserId, activeGroupMembers, session) {
@@ -143,8 +149,10 @@ internal fun FriendsScreen(
             val match = friends.firstOrNull { it.otherProfile.id == filterUserId }
             match?.otherProfile?.displayName ?: "Tất cả bạn bè (${friends.size})"
         } else {
-            selectedGroup?.let { "${it.name} (${it.members.size} thành viên)" }
-                ?: "Tất cả nhóm (${groups.size})"
+            selectedGroup?.let { g ->
+                val statusTag = if (g.myStatus == "pending") " · Chờ duyệt" else " (${g.approvedMembers.size} TV)"
+                "${g.name}$statusTag"
+            } ?: "Tất cả nhóm (${groups.size})"
         }
     }
 
@@ -319,10 +327,11 @@ internal fun FriendsScreen(
                             .clickable { shareGroupLink(context, selectedGroup) }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                     )
+                    val pendingCount = if (selectedGroup.canManage) selectedGroup.pendingMembers.size else 0
                     Text(
-                        "Chi tiết",
+                        if (pendingCount > 0) "Chi tiết ($pendingCount chờ)" else "Chi tiết",
                         style = SkyText.roundedFootnote,
-                        color = sky.ink,
+                        color = if (pendingCount > 0) sky.accentText else sky.ink,
                         modifier = Modifier
                             .skyPill()
                             .clickable { groupDetailsId = selectedGroup.id }
@@ -400,8 +409,10 @@ internal fun FriendsScreen(
                             },
                         )
                         groups.forEach { g ->
+                            val pendingTag = if (g.canManage && g.pendingMembers.isNotEmpty()) " · ${g.pendingMembers.size} chờ" else ""
+                            val stateTag = if (g.myStatus == "pending") "Chờ duyệt" else "${g.approvedMembers.size} TV$pendingTag"
                             DropdownRow(
-                                label = "${g.name} (${g.members.size} TV · ${g.inviteCode})",
+                                label = "${g.name} ($stateTag · ${g.inviteCode})",
                                 selected = selectedGroupId == g.id,
                                 onClick = {
                                     selectedGroupId = g.id
@@ -560,6 +571,9 @@ internal fun FriendsScreen(
                 onDismiss = { groupDetailsId = null },
                 onCopyLink = { copyGroupLink(context, group) },
                 onShareLink = { shareGroupLink(context, group) },
+                onApproveMember = { uid -> friendsVm.approveGroupMember(group.id, uid) },
+                onRejectOrRemoveMember = { uid -> friendsVm.removeGroupMember(group.id, uid) },
+                onSetRole = { uid, role -> friendsVm.setGroupMemberRole(group.id, uid, role) },
                 onLeaveGroup = {
                     friendsVm.leaveGroup(group.id)
                     if (selectedGroupId == group.id) selectedGroupId = null

@@ -98,6 +98,18 @@ struct GroupDetailsSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                if group.myStatus == "pending" {
+                    Section {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Đang chờ phê duyệt")
+                                .font(.headline)
+                            Text("Trưởng nhóm hoặc Phó nhóm cần duyệt trước khi bạn xem được ảnh của nhóm.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
                 Section("Link mời vào nhóm") {
                     LabeledContent("Mã mời", value: group.inviteCode)
                     Text(shareLink)
@@ -117,28 +129,61 @@ struct GroupDetailsSheet: View {
                     }
                 }
 
-                Section("Thành viên (\(group.members.count))") {
-                    ForEach(group.members) { member in
+                if group.canManage && !group.pendingMembers.isEmpty {
+                    Section("Chờ phê duyệt (\(group.pendingMembers.count))") {
+                        ForEach(group.pendingMembers) { member in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(member.profile.displayName).font(.headline)
+                                    Text("@\(member.profile.username)").font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button("Duyệt") {
+                                    Task { await social.approveGroupMember(groupId: group.id, memberUserId: member.profile.id) }
+                                }
+                                .buttonStyle(.borderedProminent)
+                                Button("Từ chối", role: .destructive) {
+                                    Task { await social.removeGroupMember(groupId: group.id, memberUserId: member.profile.id) }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Section("Thành viên (\(group.approvedMembers.count))") {
+                    ForEach(group.approvedMembers) { member in
+                        let isSelf = member.profile.id == social.session?.userId
+                        let roleLabel: String? = switch member.role {
+                        case "owner": "Trưởng nhóm"
+                        case "deputy": "Phó nhóm"
+                        default: nil
+                        }
                         HStack {
                             VStack(alignment: .leading) {
-                                Text(member.id == social.session?.userId ? "\(member.displayName) (Bạn)" : member.displayName)
+                                Text(isSelf ? "\(member.profile.displayName) (Bạn)" : member.profile.displayName)
                                     .font(.headline)
-                                Text("@\(member.username)")
+                                Text(roleLabel != nil ? "@\(member.profile.username) · \(roleLabel!)" : "@\(member.profile.username)")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(roleLabel != nil ? .orange : .secondary)
                             }
                             Spacer()
-                            if member.id == group.createdBy {
-                                Text("Trưởng nhóm")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                            if group.isOwner && !isSelf && member.role != "owner" {
+                                let nextRole = member.role == "deputy" ? "member" : "deputy"
+                                Button(member.role == "deputy" ? "Bỏ phó" : "Lập phó") {
+                                    Task { await social.setGroupMemberRole(groupId: group.id, memberUserId: member.profile.id, role: nextRole) }
+                                }
+                            }
+                            if group.canManage && !isSelf && member.role != "owner" && (group.isOwner || member.role == "member") {
+                                Button("Xoá", role: .destructive) {
+                                    Task { await social.removeGroupMember(groupId: group.id, memberUserId: member.profile.id) }
+                                }
                             }
                         }
                     }
                 }
 
                 Section {
-                    Button("Rời nhóm", role: .destructive) {
+                    Button(group.myStatus == "pending" ? "Huỷ yêu cầu tham gia" : "Rời nhóm", role: .destructive) {
                         Task {
                             await social.leaveGroup(groupId: group.id)
                             onLeft()

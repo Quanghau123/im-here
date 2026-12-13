@@ -90,6 +90,13 @@ data class GroupMemberRow(
     @SerialName("group_id") val groupId: String,
     @SerialName("user_id") val userId: String,
     val role: String = "member",
+    val status: String = "approved",
+)
+
+data class GroupMemberItem(
+    val profile: SocialProfile,
+    val role: String,
+    val status: String,
 )
 
 data class GroupItem(
@@ -98,8 +105,15 @@ data class GroupItem(
     val inviteCode: String,
     val createdBy: String,
     val createdAt: Instant,
-    val members: List<SocialProfile>,
-)
+    val members: List<GroupMemberItem>,
+    val myRole: String,
+    val myStatus: String,
+) {
+    val approvedMembers: List<GroupMemberItem> get() = members.filter { it.status == "approved" }
+    val pendingMembers: List<GroupMemberItem> get() = members.filter { it.status == "pending" }
+    val canManage: Boolean get() = myStatus == "approved" && (myRole == "owner" || myRole == "deputy")
+    val isOwner: Boolean get() = myStatus == "approved" && myRole == "owner"
+}
 
 data class DashboardData(
     val profile: SocialProfile?,
@@ -224,7 +238,7 @@ class SupabaseClient(context: Context) {
             val myMemberships = runCatching {
                 val raw = request(
                     "GET",
-                    "/rest/v1/group_members?user_id=eq.${enc(userId)}&select=group_id,user_id,role",
+                    "/rest/v1/group_members?user_id=eq.${enc(userId)}&select=group_id,user_id,role,status",
                     token = token,
                 )
                 json.decodeFromString<List<GroupMemberRow>>(raw)
@@ -243,7 +257,7 @@ class SupabaseClient(context: Context) {
             val allGroupMembers = if (groupIds.isEmpty()) emptyList() else runCatching {
                 val raw = request(
                     "GET",
-                    "/rest/v1/group_members?group_id=in.(${enc(groupIds.joinToString(","))})&select=group_id,user_id,role",
+                    "/rest/v1/group_members?group_id=in.(${enc(groupIds.joinToString(","))})&select=group_id,user_id,role,status",
                     token = token,
                 )
                 json.decodeFromString<List<GroupMemberRow>>(raw)
@@ -286,8 +300,16 @@ class SupabaseClient(context: Context) {
             }
 
             val membersByGroup = allGroupMembers.groupBy { it.groupId }
+            val myMembershipByGroup = myMemberships.associateBy { it.groupId }
             val groups = groupRows.map { g ->
-                val members = membersByGroup[g.id].orEmpty().mapNotNull { profileMap[it.userId] }.distinctBy { it.id }
+                val members = membersByGroup[g.id].orEmpty()
+                    .mapNotNull { row ->
+                        profileMap[row.userId]?.let { prof ->
+                            GroupMemberItem(profile = prof, role = row.role, status = row.status)
+                        }
+                    }
+                    .distinctBy { it.profile.id }
+                val mine = myMembershipByGroup[g.id]
                 GroupItem(
                     id = g.id,
                     name = g.name,
@@ -295,6 +317,8 @@ class SupabaseClient(context: Context) {
                     createdBy = g.createdBy,
                     createdAt = Instant.parse(g.createdAt),
                     members = members,
+                    myRole = mine?.role ?: if (g.createdBy == userId) "owner" else "member",
+                    myStatus = mine?.status ?: "approved",
                 )
             }
 
@@ -390,6 +414,7 @@ class SupabaseClient(context: Context) {
             put("group_id", created.id)
             put("user_id", session.userId)
             put("role", "owner")
+            put("status", "approved")
         }.toString()
         request("POST", "/rest/v1/group_members", memberBody, token = session.accessToken, prefer = "return=minimal")
         created
@@ -402,6 +427,39 @@ class SupabaseClient(context: Context) {
         val raw = request("POST", "/rest/v1/rpc/join_group_by_code", body, token = session.accessToken)
         json.decodeFromString<GroupRow>(raw)
     }
+
+    suspend fun approveGroupMember(session: SupabaseSession, groupId: String, memberUserId: String) =
+        withContext(Dispatchers.IO) {
+            val body = buildJsonObject { put("status", "approved") }.toString()
+            request(
+                "PATCH",
+                "/rest/v1/group_members?group_id=eq.${enc(groupId)}&user_id=eq.${enc(memberUserId)}",
+                body,
+                token = session.accessToken,
+                prefer = "return=minimal",
+            )
+        }
+
+    suspend fun setGroupMemberRole(session: SupabaseSession, groupId: String, memberUserId: String, role: String) =
+        withContext(Dispatchers.IO) {
+            val body = buildJsonObject { put("role", role) }.toString()
+            request(
+                "PATCH",
+                "/rest/v1/group_members?group_id=eq.${enc(groupId)}&user_id=eq.${enc(memberUserId)}",
+                body,
+                token = session.accessToken,
+                prefer = "return=minimal",
+            )
+        }
+
+    suspend fun removeGroupMember(session: SupabaseSession, groupId: String, memberUserId: String) =
+        withContext(Dispatchers.IO) {
+            request(
+                "DELETE",
+                "/rest/v1/group_members?group_id=eq.${enc(groupId)}&user_id=eq.${enc(memberUserId)}",
+                token = session.accessToken,
+            )
+        }
 
     suspend fun leaveGroup(session: SupabaseSession, groupId: String) = withContext(Dispatchers.IO) {
         request(

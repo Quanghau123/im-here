@@ -144,10 +144,16 @@ internal fun GroupDetailsSheet(
     onDismiss: () -> Unit,
     onCopyLink: () -> Unit,
     onShareLink: () -> Unit,
+    onApproveMember: (String) -> Unit,
+    onRejectOrRemoveMember: (String) -> Unit,
+    onSetRole: (String, String) -> Unit,
     onLeaveGroup: () -> Unit,
 ) {
     val sky = LocalSky.current
     val shareLink = remember(group.inviteCode) { FriendsStats.buildGroupShareLink(group.inviteCode) }
+    val pending = group.pendingMembers
+    val approved = group.approvedMembers
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier
@@ -157,6 +163,24 @@ internal fun GroupDetailsSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(group.name, style = SkyText.title2, color = sky.ink)
+
+            if (group.myStatus == "pending") {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(sky.surface)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("Đang chờ phê duyệt", style = SkyText.headline, color = sky.accentText)
+                    Text(
+                        "Trưởng nhóm hoặc Phó nhóm cần duyệt trước khi bạn xem được ảnh của nhóm.",
+                        style = SkyText.caption,
+                        color = sky.inkSecondary,
+                    )
+                }
+            }
 
             Column(
                 Modifier
@@ -182,8 +206,42 @@ internal fun GroupDetailsSheet(
                 }
             }
 
-            Text("Thành viên (${group.members.size})", style = SkyText.roundedFootnote, color = sky.inkSecondary)
-            group.members.forEach { m ->
+            if (group.canManage && pending.isNotEmpty()) {
+                Text("Chờ phê duyệt (${pending.size})", style = SkyText.roundedFootnote, color = sky.accentText)
+                pending.forEach { member ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(sky.surface)
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(member.profile.displayName, style = SkyText.headline, color = sky.ink)
+                            Text("@${member.profile.username}", style = SkyText.caption, color = sky.inkSecondary)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { onApproveMember(member.profile.id) }) {
+                                Text("Duyệt", color = sky.accent)
+                            }
+                            TextButton(onClick = { onRejectOrRemoveMember(member.profile.id) }) {
+                                Text("Từ chối", color = sky.inkSecondary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text("Thành viên (${approved.size})", style = SkyText.roundedFootnote, color = sky.inkSecondary)
+            approved.forEach { member ->
+                val isSelf = member.profile.id == currentUserId
+                val roleLabel = when (member.role) {
+                    "owner" -> "Trưởng nhóm"
+                    "deputy" -> "Phó nhóm"
+                    else -> null
+                }
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -195,14 +253,26 @@ internal fun GroupDetailsSheet(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            if (m.id == currentUserId) "${m.displayName} (Bạn)" else m.displayName,
+                            if (isSelf) "${member.profile.displayName} (Bạn)" else member.profile.displayName,
                             style = SkyText.headline,
                             color = sky.ink,
                         )
-                        Text("@${m.username}", style = SkyText.caption, color = sky.inkSecondary)
+                        val sub = if (roleLabel != null) "@${member.profile.username} · $roleLabel" else "@${member.profile.username}"
+                        Text(sub, style = SkyText.caption, color = if (roleLabel != null) sky.accentText else sky.inkSecondary)
                     }
-                    if (m.id == group.createdBy) {
-                        Text("Trưởng nhóm", style = SkyText.caption, color = sky.accentText)
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (group.isOwner && !isSelf && member.role != "owner") {
+                            val nextRole = if (member.role == "deputy") "member" else "deputy"
+                            val actionLabel = if (member.role == "deputy") "Bỏ phó" else "Lập phó"
+                            TextButton(onClick = { onSetRole(member.profile.id, nextRole) }) {
+                                Text(actionLabel, color = sky.accent)
+                            }
+                        }
+                        if (group.canManage && !isSelf && member.role != "owner" && (group.isOwner || member.role == "member")) {
+                            TextButton(onClick = { onRejectOrRemoveMember(member.profile.id) }) {
+                                Text("Xoá", color = sky.inkSecondary)
+                            }
+                        }
                     }
                 }
             }
@@ -214,7 +284,7 @@ internal fun GroupDetailsSheet(
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Rời nhóm", color = sky.accentText)
+                Text(if (group.myStatus == "pending") "Huỷ yêu cầu tham gia" else "Rời nhóm", color = sky.accentText)
             }
             Spacer(Modifier.height(24.dp))
         }

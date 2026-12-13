@@ -97,12 +97,20 @@ public struct GroupMemberRow: Codable, Equatable, Sendable {
     public let groupId: String
     public let userId: String
     public let role: String
+    public let status: String
 
     private enum CodingKeys: String, CodingKey {
-        case role
+        case role, status
         case groupId = "group_id"
         case userId = "user_id"
     }
+}
+
+public struct GroupMemberItem: Identifiable, Equatable, Sendable {
+    public var id: String { profile.id }
+    public let profile: SocialProfile
+    public let role: String
+    public let status: String
 }
 
 public struct GroupItem: Identifiable, Equatable, Sendable {
@@ -111,7 +119,14 @@ public struct GroupItem: Identifiable, Equatable, Sendable {
     public let inviteCode: String
     public let createdBy: String
     public let createdAt: Date
-    public let members: [SocialProfile]
+    public let members: [GroupMemberItem]
+    public let myRole: String
+    public let myStatus: String
+
+    public var approvedMembers: [GroupMemberItem] { members.filter { $0.status == "approved" } }
+    public var pendingMembers: [GroupMemberItem] { members.filter { $0.status == "pending" } }
+    public var canManage: Bool { myStatus == "approved" && (myRole == "owner" || myRole == "deputy") }
+    public var isOwner: Bool { myStatus == "approved" && myRole == "owner" }
 }
 
 public struct SupabaseSession: Codable, Equatable, Sendable {
@@ -207,7 +222,7 @@ public final class SupabaseFriendsService {
             let myMemberships: [GroupMemberRow] = (try? await {
                 let data = try await request(
                     "GET",
-                    "/rest/v1/group_members?user_id=eq.\(userId)&select=group_id,user_id,role",
+                    "/rest/v1/group_members?user_id=eq.\(userId)&select=group_id,user_id,role,status",
                     token: session.accessToken
                 )
                 return try JSONDecoder().decode([GroupMemberRow].self, from: data)
@@ -226,7 +241,7 @@ public final class SupabaseFriendsService {
             let allGroupMembers: [GroupMemberRow] = groupIds.isEmpty ? [] : ((try? await {
                 let data = try await request(
                     "GET",
-                    "/rest/v1/group_members?group_id=in.(\(groupIds.joined(separator: ",")))&select=group_id,user_id,role",
+                    "/rest/v1/group_members?group_id=in.(\(groupIds.joined(separator: ",")))&select=group_id,user_id,role,status",
                     token: session.accessToken
                 )
                 return try JSONDecoder().decode([GroupMemberRow].self, from: data)
@@ -277,16 +292,23 @@ public final class SupabaseFriendsService {
             }
 
             let membersByGroup = Dictionary(grouping: allGroupMembers, by: \.groupId)
+            let myMembershipByGroup = Dictionary(uniqueKeysWithValues: myMemberships.map { ($0.groupId, $0) })
             self.groups = groupRows.map { g in
                 var seen = Set<String>()
-                let members = (membersByGroup[g.id] ?? []).compactMap { profileMap[$0.userId] }.filter { seen.insert($0.id).inserted }
+                let members: [GroupMemberItem] = (membersByGroup[g.id] ?? []).compactMap { row in
+                    guard let prof = profileMap[row.userId], seen.insert(prof.id).inserted else { return nil }
+                    return GroupMemberItem(profile: prof, role: row.role, status: row.status)
+                }
+                let mine = myMembershipByGroup[g.id]
                 return GroupItem(
                     id: g.id,
                     name: g.name,
                     inviteCode: g.inviteCode,
                     createdBy: g.createdBy,
                     createdAt: parseDate(g.createdAt),
-                    members: members
+                    members: members,
+                    myRole: mine?.role ?? (g.createdBy == userId ? "owner" : "member"),
+                    myStatus: mine?.status ?? "approved"
                 )
             }
 
@@ -473,6 +495,7 @@ public final class SupabaseFriendsService {
                 "group_id": created.id,
                 "user_id": session.userId,
                 "role": "owner",
+                "status": "approved",
             ])
             _ = try await request(
                 "POST",
@@ -486,6 +509,54 @@ public final class SupabaseFriendsService {
         } catch {
             errorMessage = error.localizedDescription
             return nil
+        }
+    }
+
+    public func approveGroupMember(groupId: String, memberUserId: String) async {
+        guard let session else { return }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["status": "approved"])
+            _ = try await request(
+                "PATCH",
+                "/rest/v1/group_members?group_id=eq.\(groupId)&user_id=eq.\(memberUserId)",
+                body: body,
+                token: session.accessToken,
+                prefer: "return=minimal"
+            )
+            await refreshAll()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func setGroupMemberRole(groupId: String, memberUserId: String, role: String) async {
+        guard let session else { return }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["role": role])
+            _ = try await request(
+                "PATCH",
+                "/rest/v1/group_members?group_id=eq.\(groupId)&user_id=eq.\(memberUserId)",
+                body: body,
+                token: session.accessToken,
+                prefer: "return=minimal"
+            )
+            await refreshAll()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func removeGroupMember(groupId: String, memberUserId: String) async {
+        guard let session else { return }
+        do {
+            _ = try await request(
+                "DELETE",
+                "/rest/v1/group_members?group_id=eq.\(groupId)&user_id=eq.\(memberUserId)",
+                token: session.accessToken
+            )
+            await refreshAll()
+        } catch {
+            errorMessage = error.localizedDescription
         }
     }
 

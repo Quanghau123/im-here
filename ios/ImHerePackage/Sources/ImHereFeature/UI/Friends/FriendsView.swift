@@ -23,9 +23,15 @@ struct FriendsView: View {
     }
 
     private var activeGroupMembers: [SocialProfile] {
-        if let selectedGroup { return selectedGroup.members }
+        if let selectedGroup {
+            return selectedGroup.myStatus == "approved" ? selectedGroup.approvedMembers.map(\.profile) : []
+        }
         var seen = Set<String>()
-        return social.groups.flatMap(\.members).filter { seen.insert($0.id).inserted }
+        return social.groups
+            .filter { $0.myStatus == "approved" }
+            .flatMap(\.approvedMembers)
+            .map(\.profile)
+            .filter { seen.insert($0.id).inserted }
     }
 
     private var filteredMoments: [MomentItem] {
@@ -50,7 +56,8 @@ struct FriendsView: View {
             return "Tất cả bạn bè (\(social.friends.count))"
         }
         if let selectedGroup {
-            return "\(selectedGroup.name) (\(selectedGroup.members.count) thành viên)"
+            let tag = selectedGroup.myStatus == "pending" ? " · Chờ duyệt" : " (\(selectedGroup.approvedMembers.count) TV)"
+            return "\(selectedGroup.name)\(tag)"
         }
         return "Tất cả nhóm (\(social.groups.count))"
     }
@@ -234,9 +241,10 @@ struct FriendsView: View {
                         .padding(.vertical, 7)
                         .background(sky.accent, in: Capsule())
                 }
-                Button("Chi tiết") { groupDetailsId = selectedGroup.id }
+                let pendingCount = selectedGroup.canManage ? selectedGroup.pendingMembers.count : 0
+                Button(pendingCount > 0 ? "Chi tiết (\(pendingCount) chờ)" : "Chi tiết") { groupDetailsId = selectedGroup.id }
                     .font(.footnote.weight(.semibold))
-                    .foregroundStyle(sky.ink)
+                    .foregroundStyle(pendingCount > 0 ? sky.accentText : sky.ink)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
                     .glassPill()
@@ -292,8 +300,10 @@ struct FriendsView: View {
                                 dropdownOpen = false
                             }
                             ForEach(social.groups) { g in
+                                let pendingTag = (g.canManage && !g.pendingMembers.isEmpty) ? " · \(g.pendingMembers.count) chờ" : ""
+                                let stateTag = g.myStatus == "pending" ? "Chờ duyệt" : "\(g.approvedMembers.count) TV\(pendingTag)"
                                 dropdownRow(
-                                    title: "\(g.name) (\(g.members.count) TV · \(g.inviteCode))",
+                                    title: "\(g.name) (\(stateTag) · \(g.inviteCode))",
                                     isSelected: selectedGroupId == g.id
                                 ) {
                                     selectedGroupId = g.id

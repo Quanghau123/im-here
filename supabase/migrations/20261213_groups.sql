@@ -1,4 +1,5 @@
 -- Company / Team Groups for imin (Friends tab -> Nhóm)
+-- Includes Trưởng nhóm (owner), Phó nhóm (deputy), and member approval (pending/approved)
 -- Run this in Supabase Dashboard -> SQL Editor
 
 create table if not exists public.groups (
@@ -13,10 +14,23 @@ create table if not exists public.group_members (
   id uuid primary key default gen_random_uuid(),
   group_id uuid not null references public.groups(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
-  role text not null default 'member' check (role in ('owner', 'member')),
+  role text not null default 'member' check (role in ('owner', 'deputy', 'member')),
+  status text not null default 'pending' check (status in ('pending', 'approved')),
   joined_at timestamptz not null default now(),
   unique (group_id, user_id)
 );
+
+-- Safe migrations if table already existed from earlier version
+alter table public.group_members
+  add column if not exists status text not null default 'approved';
+
+alter table public.group_members drop constraint if exists group_members_role_check;
+alter table public.group_members
+  add constraint group_members_role_check check (role in ('owner', 'deputy', 'member'));
+
+alter table public.group_members drop constraint if exists group_members_status_check;
+alter table public.group_members
+  add constraint group_members_status_check check (status in ('pending', 'approved'));
 
 create index if not exists idx_group_members_user on public.group_members(user_id);
 create index if not exists idx_group_members_group on public.group_members(group_id);
@@ -24,7 +38,7 @@ create index if not exists idx_group_members_group on public.group_members(group
 alter table public.groups enable row level security;
 alter table public.group_members enable row level security;
 
--- Helper to check membership without recursive RLS
+-- Helpers to check membership & manager roles without recursive RLS
 create or replace function public.is_group_member(p_group_id uuid, p_user_id uuid)
 returns boolean
 language sql
@@ -35,6 +49,51 @@ as $$
   select exists (
     select 1 from public.group_members
     where group_id = p_group_id and user_id = p_user_id
+  );
+$$;
+
+create or replace function public.is_approved_group_member(p_group_id uuid, p_user_id uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.group_members
+    where group_id = p_group_id and user_id = p_user_id and status = 'approved'
+  );
+$$;
+
+create or replace function public.is_group_manager(p_group_id uuid, p_user_id uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.group_members
+    where group_id = p_group_id
+      and user_id = p_user_id
+      and status = 'approved'
+      and role in ('owner', 'deputy')
+  );
+$$;
+
+create or replace function public.is_group_owner(p_group_id uuid, p_user_id uuid)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1 from public.group_members
+    where group_id = p_group_id
+      and user_id = p_user_id
+      and status = 'approved'
+      and role = 'owner'
   );
 $$;
 
@@ -58,19 +117,48 @@ create policy "groups_delete_owner" on public.groups
 drop policy if exists "group_members_select_shared" on public.group_members;
 create policy "group_members_select_shared" on public.group_members
   for select to authenticated
-  using (public.is_group_member(group_id, auth.uid()));
+  using (user_id = auth.uid() or public.is_approved_group_member(group_id, auth.uid()));
 
 drop policy if exists "group_members_insert_self" on public.group_members;
 create policy "group_members_insert_self" on public.group_members
   for insert to authenticated
-  with check (user_id = auth.uid());
+  with check (
+    user_id = auth.uid()
+    and (
+      (role = 'member' and status = 'pending')
+      or (
+        role = 'owner'
+        and status = 'approved'
+        and exists (select 1 from public.groups g where g.id = group_id and g.created_by = auth.uid())
+      )
+    )
+  );
 
+drop policy if exists "group_members_update_manager" on public.group_members;
+create policy "group_members_update_manager" on public.group_members
+  for update to authenticated
+  using (public.is_group_manager(group_id, auth.uid()))
+  with check (
+    public.is_group_owner(group_id, auth.uid())
+    or (
+      public.is_group_manager(group_id, auth.uid())
+      and role = 'member'
+    )
+  );
+
+drop policy if exists "group_members_delete_self_or_manager" on public.group_members;
 drop policy if exists "group_members_delete_self" on public.group_members;
-create policy "group_members_delete_self" on public.group_members
+create policy "group_members_delete_self_or_manager" on public.group_members
   for delete to authenticated
-  using (user_id = auth.uid());
+  using (
+    user_id = auth.uid()
+    or (
+      public.is_group_manager(group_id, auth.uid())
+      and role <> 'owner'
+    )
+  );
 
--- Allow group members to see each other's moments without 1-to-1 friendship
+-- Only approved group members see each other's moments
 drop policy if exists "moments_select_group_members" on public.moments;
 create policy "moments_select_group_members" on public.moments
   for select to authenticated
@@ -81,11 +169,13 @@ create policy "moments_select_group_members" on public.moments
       from public.group_members gm1
       join public.group_members gm2 on gm1.group_id = gm2.group_id
       where gm1.user_id = auth.uid()
+        and gm1.status = 'approved'
         and gm2.user_id = moments.sender_id
+        and gm2.status = 'approved'
     )
   );
 
--- Join by invite code / share link (atomic & safe under strict groups RLS)
+-- Join by invite code / share link -> creates a pending request for owner/deputy approval
 create or replace function public.join_group_by_code(p_invite_code text)
 returns public.groups
 language plpgsql
@@ -112,8 +202,8 @@ begin
     raise exception 'Không tìm thấy nhóm với mã %.', v_code;
   end if;
 
-  insert into public.group_members (group_id, user_id, role)
-  values (v_group.id, auth.uid(), 'member')
+  insert into public.group_members (group_id, user_id, role, status)
+  values (v_group.id, auth.uid(), 'member', 'pending')
   on conflict (group_id, user_id) do nothing;
 
   return v_group;

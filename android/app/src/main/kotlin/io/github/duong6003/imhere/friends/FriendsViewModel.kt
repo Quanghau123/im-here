@@ -183,11 +183,38 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
         viewModelScope.launch {
             runCatching { client.joinGroupByCode(current, rawInput) }
                 .onSuccess { joined ->
-                    infoMessage = "Đã tham gia nhóm \"${joined.name}\"."
+                    infoMessage = "Đã gửi yêu cầu tham gia nhóm \"${joined.name}\". Chờ trưởng/phó nhóm duyệt."
                     refreshAll()
                     onJoined(joined)
                 }
                 .onFailure { errorMessage = it.message ?: "Không tham gia được nhóm." }
+        }
+    }
+
+    fun approveGroupMember(groupId: String, memberUserId: String) {
+        val current = session ?: return
+        viewModelScope.launch {
+            runCatching { client.approveGroupMember(current, groupId, memberUserId) }
+                .onSuccess { refreshAll() }
+                .onFailure { errorMessage = it.message ?: "Không duyệt được thành viên." }
+        }
+    }
+
+    fun removeGroupMember(groupId: String, memberUserId: String) {
+        val current = session ?: return
+        viewModelScope.launch {
+            runCatching { client.removeGroupMember(current, groupId, memberUserId) }
+                .onSuccess { refreshAll() }
+                .onFailure { errorMessage = it.message ?: "Không thể xoá/từ chối thành viên." }
+        }
+    }
+
+    fun setGroupMemberRole(groupId: String, memberUserId: String, role: String) {
+        val current = session ?: return
+        viewModelScope.launch {
+            runCatching { client.setGroupMemberRole(current, groupId, memberUserId, role) }
+                .onSuccess { refreshAll() }
+                .onFailure { errorMessage = it.message ?: "Không đổi được quyền thành viên." }
         }
     }
 
