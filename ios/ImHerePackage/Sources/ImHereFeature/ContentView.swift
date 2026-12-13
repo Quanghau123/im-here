@@ -131,9 +131,17 @@ public struct ContentView: View {
             }
         }
         .onOpenURL { url in
+            if url.scheme?.lowercased() == "imhere" && url.host?.lowercased() == "join" {
+                tab = 1
+                Task { await friendsService.handleInviteDeepLink(url) }
+                return
+            }
             guard url == TodayWidget.captureURL || url == TodayWidget.todayURL else { return }
             tab = 0
             if url == TodayWidget.captureURL { captureRequest += 1 }
+        }
+        .onChange(of: friendsService.openFriendsTabEvent) {
+            if friendsService.openFriendsTabEvent > 0 { tab = 1 }
         }
         .onChange(of: todayStart, initial: true) {
             let recent = CarePrompt.recentDismissedKeys(in: dismissedCareDays, today: todayStart, calendar: store.calendar)

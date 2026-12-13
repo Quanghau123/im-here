@@ -98,18 +98,38 @@ internal fun FriendsScreen(
     val session = friendsVm.session
     val profile = friendsVm.profile
     val friends = friendsVm.friends
+    val groups = friendsVm.groups
     val incoming = friendsVm.incomingRequests
     val outgoing = friendsVm.outgoingRequests
     val moments = friendsVm.moments
+    val context = LocalContext.current
 
+    var groupMode by remember { mutableStateOf(false) }
     var filterUserId by remember { mutableStateOf<String?>(null) }
+    var selectedGroupId by remember { mutableStateOf<String?>(null) }
     var dropdownOpen by remember { mutableStateOf(false) }
     var friendsSheetOpen by remember { mutableStateOf(false) }
     var statsSheetOpen by remember { mutableStateOf(false) }
+    var createGroupOpen by remember { mutableStateOf(false) }
+    var joinGroupOpen by remember { mutableStateOf(false) }
+    var groupDetailsId by remember { mutableStateOf<String?>(null) }
     var viewerStartIndex by remember { mutableStateOf<Int?>(null) }
 
-    val filteredMoments = remember(moments, filterUserId) {
-        if (filterUserId == null) moments else moments.filter { it.senderId == filterUserId }
+    val selectedGroup = remember(groups, selectedGroupId) {
+        groups.firstOrNull { it.id == selectedGroupId }
+    }
+    val activeGroupMembers = remember(groups, selectedGroup) {
+        if (selectedGroup != null) selectedGroup.members
+        else groups.flatMap { it.members }.distinctBy { it.id }
+    }
+
+    val filteredMoments = remember(moments, groupMode, filterUserId, activeGroupMembers, session) {
+        if (!groupMode) {
+            if (filterUserId == null) moments else moments.filter { it.senderId == filterUserId }
+        } else {
+            val allowedIds = activeGroupMembers.map { it.id }.toSet()
+            moments.filter { it.senderId in allowedIds }
+        }
     }
     val dayGroups = remember(filteredMoments, zone) {
         FriendsStats.groupMomentsByDay(filteredMoments, zone) { it.createdAt }
@@ -118,9 +138,14 @@ internal fun FriendsScreen(
         filteredMoments.mapIndexed { idx, item -> item.id to idx }.toMap()
     }
 
-    val selectedLabel = remember(filterUserId, friends) {
-        val match = friends.firstOrNull { it.otherProfile.id == filterUserId }
-        match?.otherProfile?.displayName ?: "Tất cả bạn bè (${friends.size})"
+    val selectedLabel = remember(groupMode, filterUserId, friends, selectedGroup, groups) {
+        if (!groupMode) {
+            val match = friends.firstOrNull { it.otherProfile.id == filterUserId }
+            match?.otherProfile?.displayName ?: "Tất cả bạn bè (${friends.size})"
+        } else {
+            selectedGroup?.let { "${it.name} (${it.members.size} thành viên)" }
+                ?: "Tất cả nhóm (${groups.size})"
+        }
     }
 
     friendsVm.errorMessage?.let { msg ->
@@ -214,7 +239,102 @@ internal fun FriendsScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // Collapsible Friend Filter Dropdown (capped at ~34% screen height with scroll)
+        // Mode switcher: Bạn bè vs Nhóm (công ty / team)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val friendsTabBg = if (!groupMode) sky.accent else Color.Transparent
+            val friendsTabInk = if (!groupMode) Sky.onPhoto else sky.ink
+            val groupTabBg = if (groupMode) sky.accent else Color.Transparent
+            val groupTabInk = if (groupMode) Sky.onPhoto else sky.ink
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .skyPill()
+                    .background(friendsTabBg)
+                    .clickable {
+                        groupMode = false
+                        dropdownOpen = false
+                    }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Bạn bè (${friends.size})", style = SkyText.roundedFootnote, color = friendsTabInk)
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(14.dp))
+                    .skyPill()
+                    .background(groupTabBg)
+                    .clickable {
+                        groupMode = true
+                        dropdownOpen = false
+                    }
+                    .padding(vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("Nhóm (${groups.size})", style = SkyText.roundedFootnote, color = groupTabInk)
+            }
+        }
+
+        if (groupMode) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "+ Tạo nhóm",
+                    style = SkyText.roundedFootnote,
+                    color = sky.ink,
+                    modifier = Modifier
+                        .skyPill()
+                        .clickable { createGroupOpen = true }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+                Text(
+                    "Tham gia",
+                    style = SkyText.roundedFootnote,
+                    color = sky.ink,
+                    modifier = Modifier
+                        .skyPill()
+                        .clickable { joinGroupOpen = true }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+                if (selectedGroup != null) {
+                    Text(
+                        "Chia sẻ link",
+                        style = SkyText.roundedFootnote,
+                        color = Sky.onPhoto,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(sky.accent)
+                            .clickable { shareGroupLink(context, selectedGroup) }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                    Text(
+                        "Chi tiết",
+                        style = SkyText.roundedFootnote,
+                        color = sky.ink,
+                        modifier = Modifier
+                            .skyPill()
+                            .clickable { groupDetailsId = selectedGroup.id }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Collapsible Filter Dropdown (Friends or Groups, capped at ~34% screen height with scroll)
         Column(
             Modifier
                 .fillMaxWidth()
@@ -251,23 +371,44 @@ internal fun FriendsScreen(
                         .verticalScroll(rememberScrollState())
                         .padding(vertical = 4.dp),
                 ) {
-                    DropdownRow(
-                        label = "Tất cả bạn bè (${friends.size})",
-                        selected = filterUserId == null,
-                        onClick = {
-                            filterUserId = null
-                            dropdownOpen = false
-                        },
-                    )
-                    friends.forEach { f ->
+                    if (!groupMode) {
                         DropdownRow(
-                            label = "${f.otherProfile.displayName} (@${f.otherProfile.username})",
-                            selected = filterUserId == f.otherProfile.id,
+                            label = "Tất cả bạn bè (${friends.size})",
+                            selected = filterUserId == null,
                             onClick = {
-                                filterUserId = f.otherProfile.id
+                                filterUserId = null
                                 dropdownOpen = false
                             },
                         )
+                        friends.forEach { f ->
+                            DropdownRow(
+                                label = "${f.otherProfile.displayName} (@${f.otherProfile.username})",
+                                selected = filterUserId == f.otherProfile.id,
+                                onClick = {
+                                    filterUserId = f.otherProfile.id
+                                    dropdownOpen = false
+                                },
+                            )
+                        }
+                    } else {
+                        DropdownRow(
+                            label = "Tất cả nhóm (${groups.size})",
+                            selected = selectedGroupId == null,
+                            onClick = {
+                                selectedGroupId = null
+                                dropdownOpen = false
+                            },
+                        )
+                        groups.forEach { g ->
+                            DropdownRow(
+                                label = "${g.name} (${g.members.size} TV · ${g.inviteCode})",
+                                selected = selectedGroupId == g.id,
+                                onClick = {
+                                    selectedGroupId = g.id
+                                    dropdownOpen = false
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -370,15 +511,61 @@ internal fun FriendsScreen(
 
     // Attendance Statistics Sheet
     if (statsSheetOpen) {
+        val statsMembers = remember(groupMode, friends, activeGroupMembers) {
+            if (!groupMode) friends.map { it.otherProfile } else activeGroupMembers
+        }
         FriendsStatsSheet(
             profile = profile,
-            friends = friends,
+            members = statsMembers,
             moments = moments,
-            filterUserId = filterUserId,
+            filterUserId = if (groupMode) null else filterUserId,
             now = now,
             zone = zone,
             onDismiss = { statsSheetOpen = false },
         )
+    }
+
+    if (createGroupOpen) {
+        CreateGroupDialog(
+            onDismiss = { createGroupOpen = false },
+            onCreate = { name ->
+                createGroupOpen = false
+                friendsVm.createGroup(name) { created ->
+                    groupMode = true
+                    selectedGroupId = created.id
+                    groupDetailsId = created.id
+                }
+            },
+        )
+    }
+
+    if (joinGroupOpen) {
+        JoinGroupDialog(
+            onDismiss = { joinGroupOpen = false },
+            onJoin = { raw ->
+                joinGroupOpen = false
+                friendsVm.joinGroup(raw) { joined ->
+                    groupMode = true
+                    selectedGroupId = joined.id
+                }
+            },
+        )
+    }
+
+    groupDetailsId?.let { gid ->
+        groups.firstOrNull { it.id == gid }?.let { group ->
+            GroupDetailsSheet(
+                group = group,
+                currentUserId = session.userId,
+                onDismiss = { groupDetailsId = null },
+                onCopyLink = { copyGroupLink(context, group) },
+                onShareLink = { shareGroupLink(context, group) },
+                onLeaveGroup = {
+                    friendsVm.leaveGroup(group.id)
+                    if (selectedGroupId == group.id) selectedGroupId = null
+                },
+            )
+        }
     }
 }
 
@@ -816,7 +1003,7 @@ private fun FriendsManagementSheet(friendsVm: FriendsViewModel, onDismiss: () ->
 @Composable
 private fun FriendsStatsSheet(
     profile: SocialProfile?,
-    friends: List<FriendshipItem>,
+    members: List<SocialProfile>,
     moments: List<MomentItem>,
     filterUserId: String?,
     now: Instant,
@@ -830,10 +1017,12 @@ private fun FriendsStatsSheet(
     var endDate by remember { mutableStateOf(todayDate) }
     var workdaysOnly by remember { mutableStateOf(true) }
 
-    val people = remember(profile, friends, filterUserId) {
+    val people = remember(profile, members, filterUserId) {
         buildList {
             if (profile != null) add(FriendStatsPerson(profile.id, "${profile.displayName} (Bạn)", profile.username))
-            friends.forEach { add(FriendStatsPerson(it.otherProfile.id, it.otherProfile.displayName, it.otherProfile.username)) }
+            members.filter { it.id != profile?.id }.forEach {
+                add(FriendStatsPerson(it.id, it.displayName, it.username))
+            }
         }.let { list -> if (filterUserId != null) list.filter { it.id == filterUserId } else list }
     }
 

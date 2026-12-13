@@ -40,6 +40,12 @@
                 <data android:host="today" />
                 <data android:host="capture" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="imhere" android:host="join" />
+            </intent-filter>
         </activity>
         <activity android:name=".AlarmActivity" android:exported="false" android:excludeFromRecents="true" />
         <receiver android:name=".ReminderReceiver" android:exported="false">

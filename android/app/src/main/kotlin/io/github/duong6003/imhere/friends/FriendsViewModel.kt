@@ -28,7 +28,13 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
         private set
     var friendships by mutableStateOf<List<FriendshipItem>>(emptyList())
         private set
+    var groups by mutableStateOf<List<GroupItem>>(emptyList())
+        private set
     var moments by mutableStateOf<List<MomentItem>>(emptyList())
+        private set
+    var pendingInviteCode by mutableStateOf<String?>(null)
+        private set
+    var openFriendsTabEvent by mutableStateOf(0)
         private set
     var loading by mutableStateOf(false)
         private set
@@ -60,10 +66,11 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
         viewModelScope.launch {
             loading = true
             runCatching { client.fetchDashboard(current) }
-                .onSuccess { (prof, list, feed) ->
-                    profile = prof
-                    friendships = list
-                    moments = feed
+                .onSuccess { data ->
+                    profile = data.profile
+                    friendships = data.friendships
+                    groups = data.groups
+                    moments = data.moments
                 }
                 .onFailure { err ->
                     errorMessage = err.message ?: "Không tải được dữ liệu bạn bè."
@@ -80,7 +87,13 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
             runCatching { client.signIn(email, password) }
                 .onSuccess {
                     session = it
-                    refreshAll()
+                    val pending = pendingInviteCode
+                    if (pending != null) {
+                        pendingInviteCode = null
+                        joinGroup(pending)
+                    } else {
+                        refreshAll()
+                    }
                 }
                 .onFailure { errorMessage = it.message ?: "Đăng nhập thất bại." }
             authBusy = false
@@ -95,7 +108,13 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
             runCatching { client.signUp(email, password, username, displayName) }
                 .onSuccess {
                     session = it
-                    refreshAll()
+                    val pending = pendingInviteCode
+                    if (pending != null) {
+                        pendingInviteCode = null
+                        joinGroup(pending)
+                    } else {
+                        refreshAll()
+                    }
                 }
                 .onFailure { errorMessage = it.message ?: "Đăng ký thất bại." }
             authBusy = false
@@ -107,6 +126,7 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
         session = null
         profile = null
         friendships = emptyList()
+        groups = emptyList()
         moments = emptyList()
     }
 
@@ -137,6 +157,49 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
             runCatching { client.removeFriendship(current, id) }
                 .onSuccess { refreshAll() }
                 .onFailure { errorMessage = it.message }
+        }
+    }
+
+    fun createGroup(name: String, onCreated: (GroupRow) -> Unit = {}) {
+        val current = session ?: return
+        viewModelScope.launch {
+            runCatching { client.createGroup(current, name) }
+                .onSuccess { created ->
+                    infoMessage = "Đã tạo nhóm \"${created.name}\" (Mã: ${created.inviteCode})."
+                    refreshAll()
+                    onCreated(created)
+                }
+                .onFailure { errorMessage = it.message ?: "Không tạo được nhóm." }
+        }
+    }
+
+    fun joinGroup(rawInput: String, onJoined: (GroupRow) -> Unit = {}) {
+        val current = session
+        if (current == null) {
+            pendingInviteCode = rawInput
+            infoMessage = "Đăng nhập hoặc đăng ký để tự động tham gia nhóm."
+            return
+        }
+        viewModelScope.launch {
+            runCatching { client.joinGroupByCode(current, rawInput) }
+                .onSuccess { joined ->
+                    infoMessage = "Đã tham gia nhóm \"${joined.name}\"."
+                    refreshAll()
+                    onJoined(joined)
+                }
+                .onFailure { errorMessage = it.message ?: "Không tham gia được nhóm." }
+        }
+    }
+
+    fun leaveGroup(groupId: String) {
+        val current = session ?: return
+        viewModelScope.launch {
+            runCatching { client.leaveGroup(current, groupId) }
+                .onSuccess {
+                    infoMessage = "Đã rời nhóm."
+                    refreshAll()
+                }
+                .onFailure { errorMessage = it.message ?: "Không rời được nhóm." }
         }
     }
 
@@ -171,6 +234,11 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
                 bitmapCache[url] = bmp
             }
         }
+    }
+
+    fun handleInviteDeepLink(code: String) {
+        openFriendsTabEvent += 1
+        joinGroup(code)
     }
 
     fun clearMessages() {

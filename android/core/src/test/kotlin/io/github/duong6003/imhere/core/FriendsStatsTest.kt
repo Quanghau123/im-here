@@ -59,4 +59,13 @@ class FriendsStatsTest {
         assertEquals(listOf("10/12"), stats[1].missingAllDays)
         assertEquals(listOf("11/12"), stats[1].missingCheckOutDays)
     }
+
+    @Test
+    fun `extractInviteCode parses raw code and share link`() {
+        assertEquals("ABC12345", FriendsStats.extractInviteCode("abc12345"))
+        assertEquals("TEAM99", FriendsStats.extractInviteCode("imhere://join?code=team99"))
+        assertEquals("CORP_1", FriendsStats.extractInviteCode("https://imin.app/join?foo=1&code=corp_1&bar=2"))
+        assertEquals("imhere://join?code=ABC12345", FriendsStats.buildGroupShareLink("abc12345"))
+        assertEquals(null, FriendsStats.extractInviteCode("   "))
+    }
 }

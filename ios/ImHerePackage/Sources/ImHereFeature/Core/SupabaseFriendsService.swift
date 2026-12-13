@@ -78,6 +78,42 @@ public struct MomentItem: Identifiable, Equatable, Sendable {
     public let reactions: [MomentReactionRow]
 }
 
+public struct GroupRow: Codable, Equatable, Identifiable, Sendable {
+    public let id: String
+    public let name: String
+    public let inviteCode: String
+    public let createdBy: String
+    public let createdAt: String
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name
+        case inviteCode = "invite_code"
+        case createdBy = "created_by"
+        case createdAt = "created_at"
+    }
+}
+
+public struct GroupMemberRow: Codable, Equatable, Sendable {
+    public let groupId: String
+    public let userId: String
+    public let role: String
+
+    private enum CodingKeys: String, CodingKey {
+        case role
+        case groupId = "group_id"
+        case userId = "user_id"
+    }
+}
+
+public struct GroupItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let inviteCode: String
+    public let createdBy: String
+    public let createdAt: Date
+    public let members: [SocialProfile]
+}
+
 public struct SupabaseSession: Codable, Equatable, Sendable {
     public let accessToken: String
     public let refreshToken: String
@@ -90,7 +126,10 @@ public final class SupabaseFriendsService {
     public private(set) var session: SupabaseSession?
     public private(set) var profile: SocialProfile?
     public private(set) var friendships: [FriendshipItem] = []
+    public private(set) var groups: [GroupItem] = []
     public private(set) var moments: [MomentItem] = []
+    public private(set) var pendingInviteCode: String?
+    public private(set) var openFriendsTabEvent = 0
     public private(set) var loading = false
     public private(set) var authBusy = false
     public var errorMessage: String?
@@ -163,7 +202,44 @@ public final class SupabaseFriendsService {
                 token: session.accessToken
             )
             let fRows = try JSONDecoder().decode([FriendshipRow].self, from: fData)
-            let otherIds = Array(Set(fRows.map { $0.requesterId == userId ? $0.addresseeId : $0.requesterId }))
+            let friendOtherIds = fRows.map { $0.requesterId == userId ? $0.addresseeId : $0.requesterId }
+
+            let myMemberships: [GroupMemberRow] = (try? await {
+                let data = try await request(
+                    "GET",
+                    "/rest/v1/group_members?user_id=eq.\(userId)&select=group_id,user_id,role",
+                    token: session.accessToken
+                )
+                return try JSONDecoder().decode([GroupMemberRow].self, from: data)
+            }()) ?? []
+
+            let groupIds = Array(Set(myMemberships.map(\.groupId)))
+            let groupRows: [GroupRow] = groupIds.isEmpty ? [] : ((try? await {
+                let data = try await request(
+                    "GET",
+                    "/rest/v1/groups?id=in.(\(groupIds.joined(separator: ",")))&select=id,name,invite_code,created_by,created_at&order=created_at.desc",
+                    token: session.accessToken
+                )
+                return try JSONDecoder().decode([GroupRow].self, from: data)
+            }()) ?? [])
+
+            let allGroupMembers: [GroupMemberRow] = groupIds.isEmpty ? [] : ((try? await {
+                let data = try await request(
+                    "GET",
+                    "/rest/v1/group_members?group_id=in.(\(groupIds.joined(separator: ",")))&select=group_id,user_id,role",
+                    token: session.accessToken
+                )
+                return try JSONDecoder().decode([GroupMemberRow].self, from: data)
+            }()) ?? [])
+
+            let mData = try await request(
+                "GET",
+                "/rest/v1/moments?select=id,sender_id,media_path,media_type,caption,created_at&order=created_at.desc&limit=80",
+                token: session.accessToken
+            )
+            let mRows = try JSONDecoder().decode([MomentRow].self, from: mData)
+
+            let otherIds = Array(Set((friendOtherIds + allGroupMembers.map(\.userId) + mRows.map(\.senderId)).filter { $0 != userId }))
 
             var profileMap: [String: SocialProfile] = [:]
             if let myProfile { profileMap[userId] = myProfile }
@@ -200,12 +276,20 @@ public final class SupabaseFriendsService {
                 )
             }
 
-            let mData = try await request(
-                "GET",
-                "/rest/v1/moments?select=id,sender_id,media_path,media_type,caption,created_at&order=created_at.desc&limit=80",
-                token: session.accessToken
-            )
-            let mRows = try JSONDecoder().decode([MomentRow].self, from: mData)
+            let membersByGroup = Dictionary(grouping: allGroupMembers, by: \.groupId)
+            self.groups = groupRows.map { g in
+                var seen = Set<String>()
+                let members = (membersByGroup[g.id] ?? []).compactMap { profileMap[$0.userId] }.filter { seen.insert($0.id).inserted }
+                return GroupItem(
+                    id: g.id,
+                    name: g.name,
+                    inviteCode: g.inviteCode,
+                    createdBy: g.createdBy,
+                    createdAt: parseDate(g.createdAt),
+                    members: members
+                )
+            }
+
             let mIds = mRows.map(\.id)
             var reactionsByMoment: [String: [MomentReactionRow]] = [:]
             if !mIds.isEmpty {
@@ -249,7 +333,12 @@ public final class SupabaseFriendsService {
             let data = try await request("POST", "/auth/v1/token?grant_type=password", body: payload, token: nil)
             let session = try parseAuthResponse(data, email: email)
             saveSession(session)
-            await refreshAll()
+            if let pending = pendingInviteCode {
+                pendingInviteCode = nil
+                _ = await joinGroup(rawInput: pending)
+            } else {
+                await refreshAll()
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -287,7 +376,12 @@ public final class SupabaseFriendsService {
                 token: session.accessToken,
                 prefer: "return=minimal"
             )
-            await refreshAll()
+            if let pending = pendingInviteCode {
+                pendingInviteCode = nil
+                _ = await joinGroup(rawInput: pending)
+            } else {
+                await refreshAll()
+            }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -297,6 +391,7 @@ public final class SupabaseFriendsService {
         saveSession(nil)
         profile = nil
         friendships = []
+        groups = []
         moments = []
     }
 
@@ -349,6 +444,99 @@ public final class SupabaseFriendsService {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    public func createGroup(name: String) async -> GroupRow? {
+        guard let session else { return nil }
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return nil }
+        let chars = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+        let code = String((0..<8).compactMap { _ in chars.randomElement() })
+        do {
+            let body = try JSONSerialization.data(withJSONObject: [
+                "name": String(clean.prefix(60)),
+                "invite_code": code,
+                "created_by": session.userId,
+            ])
+            let data = try await request(
+                "POST",
+                "/rest/v1/groups",
+                body: body,
+                token: session.accessToken,
+                prefer: "return=representation"
+            )
+            guard let created = try JSONDecoder().decode([GroupRow].self, from: data).first else {
+                errorMessage = "Không tạo được nhóm."
+                return nil
+            }
+            let memberBody = try JSONSerialization.data(withJSONObject: [
+                "group_id": created.id,
+                "user_id": session.userId,
+                "role": "owner",
+            ])
+            _ = try await request(
+                "POST",
+                "/rest/v1/group_members",
+                body: memberBody,
+                token: session.accessToken,
+                prefer: "return=minimal"
+            )
+            await refreshAll()
+            return created
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    public func joinGroup(rawInput: String) async -> GroupRow? {
+        guard let code = FriendsStats.extractInviteCode(from: rawInput) else {
+            errorMessage = "Mã hoặc link nhóm không hợp lệ."
+            return nil
+        }
+        guard let session else {
+            pendingInviteCode = code
+            return nil
+        }
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["p_invite_code": code])
+            let data = try await request(
+                "POST",
+                "/rest/v1/rpc/join_group_by_code",
+                body: body,
+                token: session.accessToken
+            )
+            let joined = try JSONDecoder().decode(GroupRow.self, from: data)
+            await refreshAll()
+            return joined
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    public func leaveGroup(groupId: String) async {
+        guard let session else { return }
+        do {
+            _ = try await request(
+                "DELETE",
+                "/rest/v1/group_members?group_id=eq.\(groupId)&user_id=eq.\(session.userId)",
+                token: session.accessToken
+            )
+            await refreshAll()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    public func handleInviteDeepLink(_ url: URL) async {
+        guard url.scheme?.lowercased() == "imhere",
+              url.host?.lowercased() == "join",
+              let code = FriendsStats.extractInviteCode(from: url.absoluteString) else {
+            return
+        }
+        openFriendsTabEvent += 1
+        _ = await joinGroup(rawInput: code)
     }
 
     public func toggleReaction(momentId: String, emoji: String) async {

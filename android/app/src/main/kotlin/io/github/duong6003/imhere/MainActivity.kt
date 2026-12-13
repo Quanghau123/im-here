@@ -117,6 +117,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleDestination(intent: Intent) {
+        val data = intent.data
+        if (data?.scheme == "imhere" && data.host == "join") {
+            val code = data.getQueryParameter("code").orEmpty()
+            if (code.isNotBlank()) friendsVm.handleInviteDeepLink(code)
+            return
+        }
         val destination = AppDestination.from(intent) ?: return
         app.reminders.dismiss(intent.getStringExtra(ReminderScheduler.EXTRA_TAG))
         attendance.requestDestination(destination)
@@ -228,6 +234,9 @@ private fun AttendanceApp(
     val store = attendance.store
     val tabState = rememberSaveableStateHolder()
     var tab by rememberSaveable { mutableStateOf(AppTab.Today) }
+    LaunchedEffect(friendsVm.openFriendsTabEvent) {
+        if (friendsVm.openFriendsTabEvent > 0) tab = AppTab.Friends
+    }
     var selectedDay by rememberSaveable { mutableStateOf<DayKey?>(null) }
     var selectedPhoto by rememberSaveable { mutableStateOf(PhotoKind.checkIn) }
     var remindersOpen by rememberSaveable { mutableStateOf(false) }

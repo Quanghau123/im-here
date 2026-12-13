@@ -143,4 +143,25 @@ public enum FriendsStats {
             )
         }
     }
+
+    public static func buildGroupShareLink(inviteCode: String) -> String {
+        "imhere://join?code=\(inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).uppercased())"
+    }
+
+    public static func extractInviteCode(from input: String) -> String? {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let components = URLComponents(string: trimmed),
+           let code = components.queryItems?.first(where: { $0.name.lowercased() == "code" })?.value {
+            let clean = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            if clean.range(of: "^[A-Z0-9_-]{4,24}$", options: .regularExpression) != nil {
+                return clean
+            }
+        }
+        let clean = trimmed.uppercased()
+        if clean.range(of: "^[A-Z0-9_-]{4,24}$", options: .regularExpression) != nil {
+            return clean
+        }
+        return nil
+    }
 }

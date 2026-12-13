@@ -127,4 +127,16 @@ object FriendsStats {
             )
         }
     }
+
+    fun buildGroupShareLink(inviteCode: String): String =
+        "imhere://join?code=${inviteCode.trim().uppercase()}"
+
+    fun extractInviteCode(input: String): String? {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return null
+        val match = Regex("""[?&]code=([A-Za-z0-9_-]{4,24})""", RegexOption.IGNORE_CASE).find(trimmed)
+        val raw = match?.groupValues?.getOrNull(1) ?: trimmed
+        val clean = raw.trim().uppercase()
+        return clean.takeIf { Regex("""^[A-Z0-9_-]{4,24}$""").matches(it) }
+    }
 }

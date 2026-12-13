@@ -6,15 +6,35 @@ struct FriendsView: View {
     @Environment(\.sky) private var sky
     @Environment(\.todayStart) private var todayStart
 
+    @State private var groupMode = false
     @State private var filterUserId: String?
+    @State private var selectedGroupId: String?
     @State private var dropdownOpen = false
     @State private var friendsSheetOpen = false
     @State private var statsSheetOpen = false
+    @State private var createGroupOpen = false
+    @State private var joinGroupOpen = false
+    @State private var groupDetailsId: String?
     @State private var viewerSelection: String?
 
+    private var selectedGroup: GroupItem? {
+        guard let selectedGroupId else { return nil }
+        return social.groups.first(where: { $0.id == selectedGroupId })
+    }
+
+    private var activeGroupMembers: [SocialProfile] {
+        if let selectedGroup { return selectedGroup.members }
+        var seen = Set<String>()
+        return social.groups.flatMap(\.members).filter { seen.insert($0.id).inserted }
+    }
+
     private var filteredMoments: [MomentItem] {
-        guard let filterUserId else { return social.moments }
-        return social.moments.filter { $0.senderId == filterUserId }
+        if !groupMode {
+            guard let filterUserId else { return social.moments }
+            return social.moments.filter { $0.senderId == filterUserId }
+        }
+        let allowed = Set(activeGroupMembers.map(\.id))
+        return social.moments.filter { allowed.contains($0.senderId) }
     }
 
     private var dayGroups: [FriendDayGroup<MomentItem>] {
@@ -22,11 +42,17 @@ struct FriendsView: View {
     }
 
     private var selectedLabel: String {
-        if let filterUserId,
-           let match = social.friends.first(where: { $0.otherProfile.id == filterUserId }) {
-            return match.otherProfile.displayName
+        if !groupMode {
+            if let filterUserId,
+               let match = social.friends.first(where: { $0.otherProfile.id == filterUserId }) {
+                return match.otherProfile.displayName
+            }
+            return "Tất cả bạn bè (\(social.friends.count))"
         }
-        return "Tất cả bạn bè (\(social.friends.count))"
+        if let selectedGroup {
+            return "\(selectedGroup.name) (\(selectedGroup.members.count) thành viên)"
+        }
+        return "Tất cả nhóm (\(social.groups.count))"
     }
 
     var body: some View {
@@ -51,6 +77,8 @@ struct FriendsView: View {
             } else {
                 VStack(spacing: 10) {
                     headerRow
+                    modePicker
+                    if groupMode { groupActionsRow }
                     dropdownSection
                     feedScroll
                 }
@@ -64,7 +92,33 @@ struct FriendsView: View {
             FriendsManagementSheet()
         }
         .sheet(isPresented: $statsSheetOpen) {
-            FriendsStatsSheet(filterUserId: filterUserId, now: todayStart)
+            let members = groupMode ? activeGroupMembers : social.friends.map(\.otherProfile)
+            FriendsStatsSheet(members: members, filterUserId: groupMode ? nil : filterUserId, now: todayStart)
+        }
+        .sheet(isPresented: $createGroupOpen) {
+            CreateGroupSheet { created in
+                groupMode = true
+                selectedGroupId = created.id
+                groupDetailsId = created.id
+            }
+        }
+        .sheet(isPresented: $joinGroupOpen) {
+            JoinGroupSheet { joined in
+                groupMode = true
+                selectedGroupId = joined.id
+            }
+        }
+        .sheet(item: Binding(
+            get: {
+                guard let gid = groupDetailsId,
+                      let group = social.groups.first(where: { $0.id == gid }) else { return nil }
+                return group
+            },
+            set: { groupDetailsId = $0?.id }
+        )) { group in
+            GroupDetailsSheet(group: group) {
+                if selectedGroupId == group.id { selectedGroupId = nil }
+            }
         }
         .fullScreenCover(item: Binding(
             get: { viewerSelection.map { ViewerTarget(id: $0) } },
@@ -119,6 +173,79 @@ struct FriendsView: View {
         .padding(.horizontal, 20)
     }
 
+    private var modePicker: some View {
+        HStack(spacing: 8) {
+            Button {
+                groupMode = false
+                dropdownOpen = false
+            } label: {
+                Text("Bạn bè (\(social.friends.count))")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(!groupMode ? Sky.onPhoto : sky.ink)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(!groupMode ? AnyShapeStyle(sky.accent) : AnyShapeStyle(.clear))
+                    .clipShape(Capsule())
+                    .glassPill()
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                groupMode = true
+                dropdownOpen = false
+            } label: {
+                Text("Nhóm (\(social.groups.count))")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(groupMode ? Sky.onPhoto : sky.ink)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(groupMode ? AnyShapeStyle(sky.accent) : AnyShapeStyle(.clear))
+                    .clipShape(Capsule())
+                    .glassPill()
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private var groupActionsRow: some View {
+        HStack(spacing: 8) {
+            Button("+ Tạo nhóm") { createGroupOpen = true }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(sky.ink)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .glassPill()
+
+            Button("Tham gia") { joinGroupOpen = true }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(sky.ink)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .glassPill()
+
+            if let selectedGroup {
+                let shareText = "Tham gia nhóm \"\(selectedGroup.name)\" trên imin:\n\(FriendsStats.buildGroupShareLink(inviteCode: selectedGroup.inviteCode))\nMã nhóm: \(selectedGroup.inviteCode)"
+                ShareLink(item: shareText) {
+                    Text("Chia sẻ link")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Sky.onPhoto)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(sky.accent, in: Capsule())
+                }
+                Button("Chi tiết") { groupDetailsId = selectedGroup.id }
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(sky.ink)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .glassPill()
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+    }
+
     private var dropdownSection: some View {
         VStack(spacing: 6) {
             Button {
@@ -145,17 +272,33 @@ struct FriendsView: View {
             if dropdownOpen {
                 ScrollView {
                     VStack(spacing: 0) {
-                        dropdownRow(title: "Tất cả bạn bè (\(social.friends.count))", isSelected: filterUserId == nil) {
-                            filterUserId = nil
-                            dropdownOpen = false
-                        }
-                        ForEach(social.friends) { f in
-                            dropdownRow(
-                                title: "\(f.otherProfile.displayName) (@\(f.otherProfile.username))",
-                                isSelected: filterUserId == f.otherProfile.id
-                            ) {
-                                filterUserId = f.otherProfile.id
+                        if !groupMode {
+                            dropdownRow(title: "Tất cả bạn bè (\(social.friends.count))", isSelected: filterUserId == nil) {
+                                filterUserId = nil
                                 dropdownOpen = false
+                            }
+                            ForEach(social.friends) { f in
+                                dropdownRow(
+                                    title: "\(f.otherProfile.displayName) (@\(f.otherProfile.username))",
+                                    isSelected: filterUserId == f.otherProfile.id
+                                ) {
+                                    filterUserId = f.otherProfile.id
+                                    dropdownOpen = false
+                                }
+                            }
+                        } else {
+                            dropdownRow(title: "Tất cả nhóm (\(social.groups.count))", isSelected: selectedGroupId == nil) {
+                                selectedGroupId = nil
+                                dropdownOpen = false
+                            }
+                            ForEach(social.groups) { g in
+                                dropdownRow(
+                                    title: "\(g.name) (\(g.members.count) TV · \(g.inviteCode))",
+                                    isSelected: selectedGroupId == g.id
+                                ) {
+                                    selectedGroupId = g.id
+                                    dropdownOpen = false
+                                }
                             }
                         }
                     }
@@ -548,6 +691,7 @@ private struct FriendsStatsSheet: View {
     @Environment(AttendanceStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
+    let members: [SocialProfile]
     let filterUserId: String?
     let now: Date
 
@@ -555,7 +699,8 @@ private struct FriendsStatsSheet: View {
     @State private var endDate: Date
     @State private var workdaysOnly = true
 
-    init(filterUserId: String?, now: Date) {
+    init(members: [SocialProfile], filterUserId: String?, now: Date) {
+        self.members = members
         self.filterUserId = filterUserId
         self.now = now
         _startDate = State(initialValue: Calendar.current.date(byAdding: .day, value: -6, to: now) ?? now)
@@ -567,8 +712,8 @@ private struct FriendsStatsSheet: View {
         if let me = social.profile {
             people.append(FriendStatsPerson(id: me.id, displayName: "\(me.displayName) (Bạn)", username: me.username))
         }
-        for f in social.friends {
-            people.append(FriendStatsPerson(id: f.otherProfile.id, displayName: f.otherProfile.displayName, username: f.otherProfile.username))
+        for m in members where m.id != social.profile?.id {
+            people.append(FriendStatsPerson(id: m.id, displayName: m.displayName, username: m.username))
         }
         if let filterUserId {
             people = people.filter { $0.id == filterUserId }

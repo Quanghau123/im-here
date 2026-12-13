@@ -61,4 +61,11 @@ struct FriendsStatsTests {
         #expect(stats[1].missingAllDays == ["10/12"])
         #expect(stats[1].missingCheckOutDays == ["11/12"])
     }
+
+    @Test func extractInviteCodeParsesRawAndLink() {
+        #expect(FriendsStats.extractInviteCode(from: "abc12345") == "ABC12345")
+        #expect(FriendsStats.extractInviteCode(from: "imhere://join?code=team99") == "TEAM99")
+        #expect(FriendsStats.buildGroupShareLink(inviteCode: "abc12345") == "imhere://join?code=ABC12345")
+        #expect(FriendsStats.extractInviteCode(from: "   ") == nil)
+    }
 }

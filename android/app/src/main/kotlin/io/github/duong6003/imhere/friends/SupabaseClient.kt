@@ -2,6 +2,7 @@ package io.github.duong6003.imhere.friends
 
 import android.content.Context
 import io.github.duong6003.imhere.BuildConfig
+import io.github.duong6003.imhere.core.FriendsStats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -73,6 +74,38 @@ data class MomentItem(
     val createdAt: Instant,
     val sender: SocialProfile?,
     val reactions: List<MomentReactionRow>,
+)
+
+@Serializable
+data class GroupRow(
+    val id: String,
+    val name: String,
+    @SerialName("invite_code") val inviteCode: String,
+    @SerialName("created_by") val createdBy: String,
+    @SerialName("created_at") val createdAt: String,
+)
+
+@Serializable
+data class GroupMemberRow(
+    @SerialName("group_id") val groupId: String,
+    @SerialName("user_id") val userId: String,
+    val role: String = "member",
+)
+
+data class GroupItem(
+    val id: String,
+    val name: String,
+    val inviteCode: String,
+    val createdBy: String,
+    val createdAt: Instant,
+    val members: List<SocialProfile>,
+)
+
+data class DashboardData(
+    val profile: SocialProfile?,
+    val friendships: List<FriendshipItem>,
+    val groups: List<GroupItem>,
+    val moments: List<MomentItem>,
 )
 
 @Serializable
@@ -167,7 +200,7 @@ class SupabaseClient(context: Context) {
         saveSession(null)
     }
 
-    suspend fun fetchDashboard(session: SupabaseSession): Triple<SocialProfile?, List<FriendshipItem>, List<MomentItem>> =
+    suspend fun fetchDashboard(session: SupabaseSession): DashboardData =
         withContext(Dispatchers.IO) {
             val userId = session.userId
             val token = session.accessToken
@@ -185,7 +218,47 @@ class SupabaseClient(context: Context) {
                 token = token,
             )
             val fRows = json.decodeFromString<List<FriendshipRow>>(fRaw)
-            val otherIds = fRows.map { if (it.requesterId == userId) it.addresseeId else it.requesterId }.distinct()
+            val friendOtherIds = fRows.map { if (it.requesterId == userId) it.addresseeId else it.requesterId }
+
+            // Gracefully skip groups if migration SQL hasn't been applied yet.
+            val myMemberships = runCatching {
+                val raw = request(
+                    "GET",
+                    "/rest/v1/group_members?user_id=eq.${enc(userId)}&select=group_id,user_id,role",
+                    token = token,
+                )
+                json.decodeFromString<List<GroupMemberRow>>(raw)
+            }.getOrDefault(emptyList())
+
+            val groupIds = myMemberships.map { it.groupId }.distinct()
+            val groupRows = if (groupIds.isEmpty()) emptyList() else runCatching {
+                val raw = request(
+                    "GET",
+                    "/rest/v1/groups?id=in.(${enc(groupIds.joinToString(","))})&select=id,name,invite_code,created_by,created_at&order=created_at.desc",
+                    token = token,
+                )
+                json.decodeFromString<List<GroupRow>>(raw)
+            }.getOrDefault(emptyList())
+
+            val allGroupMembers = if (groupIds.isEmpty()) emptyList() else runCatching {
+                val raw = request(
+                    "GET",
+                    "/rest/v1/group_members?group_id=in.(${enc(groupIds.joinToString(","))})&select=group_id,user_id,role",
+                    token = token,
+                )
+                json.decodeFromString<List<GroupMemberRow>>(raw)
+            }.getOrDefault(emptyList())
+
+            val mRaw = request(
+                "GET",
+                "/rest/v1/moments?select=id,sender_id,media_path,media_type,caption,created_at&order=created_at.desc&limit=80",
+                token = token,
+            )
+            val mRows = json.decodeFromString<List<MomentRow>>(mRaw)
+
+            val otherIds = (friendOtherIds + allGroupMembers.map { it.userId } + mRows.map { it.senderId })
+                .filter { it != userId }
+                .distinct()
 
             val profileMap = mutableMapOf<String, SocialProfile>()
             if (myProfile != null) profileMap[userId] = myProfile
@@ -212,12 +285,19 @@ class SupabaseClient(context: Context) {
                 )
             }
 
-            val mRaw = request(
-                "GET",
-                "/rest/v1/moments?select=id,sender_id,media_path,media_type,caption,created_at&order=created_at.desc&limit=80",
-                token = token,
-            )
-            val mRows = json.decodeFromString<List<MomentRow>>(mRaw)
+            val membersByGroup = allGroupMembers.groupBy { it.groupId }
+            val groups = groupRows.map { g ->
+                val members = membersByGroup[g.id].orEmpty().mapNotNull { profileMap[it.userId] }.distinctBy { it.id }
+                GroupItem(
+                    id = g.id,
+                    name = g.name,
+                    inviteCode = g.inviteCode,
+                    createdBy = g.createdBy,
+                    createdAt = Instant.parse(g.createdAt),
+                    members = members,
+                )
+            }
+
             val mIds = mRows.map { it.id }
             val reactionsByMoment = mutableMapOf<String, MutableList<MomentReactionRow>>()
             if (mIds.isNotEmpty()) {
@@ -245,7 +325,7 @@ class SupabaseClient(context: Context) {
                 )
             }
 
-            Triple(myProfile, friendships, moments)
+            DashboardData(myProfile, friendships, groups, moments)
         }
 
     suspend fun sendFriendRequest(session: SupabaseSession, username: String) = withContext(Dispatchers.IO) {
@@ -283,6 +363,50 @@ class SupabaseClient(context: Context) {
         request(
             "DELETE",
             "/rest/v1/friendships?id=eq.${enc(friendshipId)}",
+            token = session.accessToken,
+        )
+    }
+
+    suspend fun createGroup(session: SupabaseSession, name: String): GroupRow = withContext(Dispatchers.IO) {
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Nhập tên nhóm." }
+        val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+        val code = buildString { repeat(8) { append(chars.random()) } }
+        val body = buildJsonObject {
+            put("name", cleanName.take(60))
+            put("invite_code", code)
+            put("created_by", session.userId)
+        }.toString()
+        val raw = request(
+            "POST",
+            "/rest/v1/groups",
+            body,
+            token = session.accessToken,
+            prefer = "return=representation",
+        )
+        val created = json.decodeFromString<List<GroupRow>>(raw).firstOrNull()
+            ?: error("Không tạo được nhóm.")
+        val memberBody = buildJsonObject {
+            put("group_id", created.id)
+            put("user_id", session.userId)
+            put("role", "owner")
+        }.toString()
+        request("POST", "/rest/v1/group_members", memberBody, token = session.accessToken, prefer = "return=minimal")
+        created
+    }
+
+    suspend fun joinGroupByCode(session: SupabaseSession, rawInput: String): GroupRow = withContext(Dispatchers.IO) {
+        val code = FriendsStats.extractInviteCode(rawInput)
+            ?: error("Mã hoặc link nhóm không hợp lệ.")
+        val body = buildJsonObject { put("p_invite_code", code) }.toString()
+        val raw = request("POST", "/rest/v1/rpc/join_group_by_code", body, token = session.accessToken)
+        json.decodeFromString<GroupRow>(raw)
+    }
+
+    suspend fun leaveGroup(session: SupabaseSession, groupId: String) = withContext(Dispatchers.IO) {
+        request(
+            "DELETE",
+            "/rest/v1/group_members?group_id=eq.${enc(groupId)}&user_id=eq.${enc(session.userId)}",
             token = session.accessToken,
         )
     }
