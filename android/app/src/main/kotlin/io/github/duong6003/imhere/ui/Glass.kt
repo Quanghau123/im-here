@@ -39,10 +39,10 @@ fun Modifier.glassCard(
 fun Modifier.glassPill(
     backdrop: Backdrop,
     sky: Sky = LocalSky.current,
-): Modifier = glass(backdrop, CircleShape, sky)
+): Modifier = glass(backdrop, CircleShape, sky, useLens = false)
 
 @Composable
-private fun Modifier.glass(backdrop: Backdrop, shape: Shape, sky: Sky): Modifier {
+private fun Modifier.glass(backdrop: Backdrop, shape: Shape, sky: Sky, useLens: Boolean = true): Modifier {
     val tint = Color.White.copy(alpha = if (sky.isDark) Sky.GlassDarkAlpha else Sky.GlassLightAlpha)
     if (LocalInspectionMode.current || LocalStaticGlass.current) return background(tint, shape)
 
@@ -54,8 +54,12 @@ private fun Modifier.glass(backdrop: Backdrop, shape: Shape, sky: Sky): Modifier
             shape = { shape },
             effects = {
                 vibrancy()
-                blur(2.dp.toPx())
-                lens(12.dp.toPx(), 24.dp.toPx())
+                if (useLens) {
+                    blur(2.dp.toPx())
+                    lens(12.dp.toPx(), 24.dp.toPx())
+                } else {
+                    blur(10.dp.toPx())
+                }
             },
             shadow = null,
             onDrawSurface = { drawRect(tint) },
