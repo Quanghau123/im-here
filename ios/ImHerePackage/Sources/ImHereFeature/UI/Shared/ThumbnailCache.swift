@@ -1,4 +1,5 @@
 import Observation
+import ImageIO
 import UIKit
 
 /// Ảnh selfie thu nhỏ, cache trong bộ nhớ theo key (ngày + loại ảnh + giờ + revision + cỡ).
@@ -17,16 +18,25 @@ final class ThumbnailCache {
 
     /// Tăng mỗi khi chụp lại để buộc ảnh cũ không hiện lại (vì chụp lại ảnh vào giữ nguyên giờ đến).
     private(set) var revisions: [String: Int] = [:]
+    private var primingRevision = 0
 
     @ObservationIgnored
     private let cache: NSCache<NSString, UIImage> = {
         let cache = NSCache<NSString, UIImage>()
         cache.countLimit = 400
+        cache.totalCostLimit = 32 * 1024 * 1024
         return cache
     }()
 
     @ObservationIgnored
     private var inFlight: [String: Task<UIImage?, Never>] = [:]
+
+    private nonisolated static let decoders: OperationQueue = {
+        let queue = OperationQueue()
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount = 2
+        return queue
+    }()
 
     private static func slotKey(dayKey: DayKey, kind: PhotoKind) -> String {
         "\(dayKey)|\(kind.rawValue)"
@@ -59,7 +69,9 @@ final class ThumbnailCache {
     }
 
     func cached(_ key: String) -> UIImage? {
-        cache.object(forKey: key as NSString)
+        // A view may have rendered before the asynchronous prime filled the cache.
+        _ = primingRevision
+        return cache.object(forKey: key as NSString)
     }
 
     /// Ảnh thu nhỏ từ file; `nil` nếu thiếu file hoặc không đọc được.
@@ -67,13 +79,17 @@ final class ThumbnailCache {
         if let hit = cached(key) { return hit }
         if let running = inFlight[key] { return await running.value }
         let maxSide = CGFloat(size.rawValue)
-        let task = Task.detached(priority: .userInitiated) {
-            Self.load(url: url, maxSide: maxSide)
+        let task = Task {
+            await withCheckedContinuation { continuation in
+                Self.decoders.addOperation {
+                    continuation.resume(returning: Self.load(url: url, maxSide: maxSide))
+                }
+            }
         }
         inFlight[key] = task
         let image = await task.value
         inFlight[key] = nil
-        if let image { cache.setObject(image, forKey: key as NSString) }
+        if let image { store(image, key: key) }
         return image
     }
 
@@ -83,12 +99,26 @@ final class ThumbnailCache {
         let image = await Task.detached(priority: .userInitiated) {
             Self.downscale(photo, maxSide: maxSide)
         }.value
-        if let image { cache.setObject(image, forKey: key as NSString) }
+        guard let image else { return }
+        store(image, key: key)
+        primingRevision &+= 1
+    }
+
+    private func store(_ image: UIImage, key: String) {
+        guard let bitmap = image.cgImage else { return }
+        cache.setObject(image, forKey: key as NSString, cost: bitmap.bytesPerRow * bitmap.height)
     }
 
     private nonisolated static func load(url: URL, maxSide: CGFloat) -> UIImage? {
-        guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else { return nil }
-        return downscale(image, maxSide: maxSide)
+        let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: Int(maxSide),
+        ] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options).map { UIImage(cgImage: $0) }
     }
 
     private nonisolated static func downscale(_ image: UIImage, maxSide: CGFloat) -> UIImage? {

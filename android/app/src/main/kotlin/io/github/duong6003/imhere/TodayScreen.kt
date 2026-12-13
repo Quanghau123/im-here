@@ -163,7 +163,6 @@ internal fun TodayScreen(
     onCaptureAnimated: () -> Unit,
     onFirstCheckIn: () -> Unit,
     onOpenPhoto: (DayKey, PhotoKind) -> Unit,
-    onSchedule: () -> Unit,
     onHold: () -> Unit,
     onAction: (TodayState.Action) -> Unit,
 ) {
@@ -259,13 +258,6 @@ internal fun TodayScreen(
                 } else null
                 WorkdayCard(data, state, entry, now, zone, companion, statusOverride, checkIn != null)
                 TodayCarePrompt(snapshot, now, zone, companion)
-                if (state.kind == TodayState.Kind.firstDay) {
-                    Box(Modifier.heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onSchedule)
-                        .padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-                        Text("Giờ vào ${DayText.clock(data.workStartHour, data.workStartMinute)} · Đổi",
-                            color = LocalSky.current.accentText, style = SkyText.footnote)
-                    }
-                }
             }
 
             key(day) {
@@ -860,42 +852,3 @@ private fun TodayPhotoCard(
 
 private enum class CardMode { Rest, Photo, Overtime, Viewfinder }
 private enum class HoldPhase { Idle, Holding, Completed }
-
-@Composable
-internal fun PhotoLabel(title: String, modifier: Modifier = Modifier, subtitle: String? = null, endTime: String? = null) {
-    Column(
-        modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))))
-            .padding(start = 18.dp, end = 18.dp, top = 22.dp, bottom = 16.dp),
-    ) {
-        if (endTime == null) Text(title, color = Color.White, style = SkyText.roundedSubheadline)
-        else TimeRange(title, endTime, SkyText.roundedSubheadline)
-        if (subtitle != null) Text(subtitle, color = Color.White, style = SkyText.footnote)
-    }
-}
-
-@Composable
-internal fun TimeRange(start: String, end: String, style: TextStyle) {
-    Row(Modifier.clearAndSetSemantics { contentDescription = "Từ $start đến $end" },
-        horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(start, color = Sky.onPhoto, style = style)
-        Icon(painterResource(R.drawable.ic_arrow_forward), null, Modifier.size(15.dp), tint = Sky.onPhotoSecondary)
-        Text(end, color = Sky.onPhoto, style = style)
-    }
-}
-
-@Composable
-internal fun ViewfinderCorners(color: Color, inset: Dp = 22.dp, stroke: Dp = 3.dp, omitted: PiPCorner? = null) {
-    Canvas(Modifier.fillMaxSize().padding(inset)) {
-        val length = 22.dp.toPx().coerceAtMost(size.minDimension / 4)
-        val width = stroke.toPx()
-        for (horizontal in 0..1) {
-            for (vertical in 0..1) {
-                if (omitted != null && omitted.isTrailing == (horizontal == 1) && omitted.isBottom == (vertical == 1)) continue
-                val x = size.width * horizontal
-                val y = size.height * vertical
-                drawLine(color, Offset(x, y), Offset(x + length * (1 - 2 * horizontal), y), width, StrokeCap.Round)
-                drawLine(color, Offset(x, y), Offset(x, y + length * (1 - 2 * vertical)), width, StrokeCap.Round)
-            }
-        }
-    }
-}

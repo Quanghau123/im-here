@@ -1,5 +1,6 @@
 import AVFoundation
 import Combine
+import CoreImage
 import SwiftUI
 import UIKit
 
@@ -17,12 +18,12 @@ struct SelfieCaptureView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @AccessibilityFocusState private var reviewFocused: Bool
 
-    @State private var camera = SelfieCameraSession(preview: .init(mode: .front), mode: .front)
-    @State private var modes = SelfieCameraSession.availableModes()
-    @State private var mode: CameraCaptureMode = .front
+    @State private var camera: SelfieCameraSession
+    @State private var modes: [CameraCaptureMode]
+    @State private var mode: CameraCaptureMode
     @State private var dualPrimary: CameraFacing = .front
     @AppStorage("cameraPiPCorner") private var preferredPiPCorner: PiPCorner = .topLeading
-    @State private var pipCorner: PiPCorner = .topLeading
+    @State private var pipCorner: PiPCorner
     @State private var draggingPiP = false
     @State private var cameraNotice: String?
     @State private var noticeRevision = 0
@@ -37,6 +38,9 @@ struct SelfieCaptureView: View {
     @State private var operation: Task<Void, Never>?
     @State private var exporting = false
     @State private var error: String?
+    @State private var microphoneEnabled = false
+    @State private var requestingMicrophone = false
+    @State private var showsMicrophonePermission = false
     @State private var flash: Double = 0
     @State private var focusPoint: CGPoint?
     @State private var shotCount = 0
@@ -46,6 +50,35 @@ struct SelfieCaptureView: View {
     @State private var retakeCount = 0
 
     @State private var timeOrigin = ContinuousClock.now
+    @State private var recordingStartedAt: Duration?
+
+    private static var cameraModeKey: String {
+        #if DEBUG
+        if UserDefaults.standard.bool(forKey: "demoData") { return "demoCameraCaptureMode" }
+        #endif
+        return "cameraCaptureMode"
+    }
+
+    init(
+        context: SelfieCaptureContext,
+        onConfirm: @escaping (ConfirmedSelfie) -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.context = context
+        self.onConfirm = onConfirm
+        self.onCancel = onCancel
+
+        let availableModes = SelfieCameraSession.availableModes()
+        let defaults = UserDefaults.standard
+        let savedMode = defaults.string(forKey: Self.cameraModeKey).flatMap(CameraCaptureMode.init(rawValue:))
+        let initialMode = savedMode.flatMap { availableModes.contains($0) ? $0 : nil }
+            ?? availableModes.first ?? .front
+        let savedCorner = defaults.string(forKey: "cameraPiPCorner").flatMap(PiPCorner.init(rawValue:))
+        _mode = State(initialValue: initialMode)
+        _modes = State(initialValue: availableModes)
+        _camera = State(initialValue: SelfieCameraSession(preview: .init(mode: initialMode), mode: initialMode))
+        _pipCorner = State(initialValue: savedCorner ?? .topLeading)
+    }
 
     private var now: Duration { ContinuousClock.now - timeOrigin }
     private var videoLimit: Duration { .seconds(VideoProcessor.maxDurationSeconds) }
@@ -53,11 +86,11 @@ struct SelfieCaptureView: View {
     private var wantsSession: Bool {
         !closing && !flow.isReview && scenePhase != .background && flow.phase != .unavailable(.sessionFailed)
     }
-    private var canCapture: Bool { sessionReady && !interrupted && !closing && !draggingPiP && scenePhase == .active }
-    private var primary: CameraFacing { mode == .dual ? dualPrimary : videoFacing }
-    private var videoFacing: CameraFacing { mode == .back ? .back : .front }
-    private var viewfinderFacing: CameraFacing { isRecording ? videoFacing : primary }
-    private var showsPiP: Bool { mode == .dual && !isRecording }
+    private var canCapture: Bool {
+        sessionReady && !interrupted && !closing && !draggingPiP && !requestingMicrophone && scenePhase == .active
+    }
+    private var primary: CameraFacing { mode == .dual ? dualPrimary : mode == .back ? .back : .front }
+    private var showsPiP: Bool { mode == .dual }
     private var nextMode: CameraCaptureMode {
         guard let index = modes.firstIndex(of: mode) else { return modes.first ?? .front }
         return modes[(index + 1) % modes.count]
@@ -68,6 +101,11 @@ struct SelfieCaptureView: View {
     @State private var simulatorImage: UIImage?
     @State private var simulatorScene: UIImage?
     #endif
+
+    private var recordedDuration: Duration {
+        guard let started = recordingStartedAt, let recording = flow.recording else { return .zero }
+        return min(videoLimit, max(.zero, (recording.stoppedAt ?? now) - started))
+    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -90,6 +128,12 @@ struct SelfieCaptureView: View {
         .preferredColorScheme(sky.isDark ? .dark : .light)
         .interactiveDismissDisabled()
         .accessibilityAction(.escape) { if !exporting && !isRecording { close() } }
+        .alert("Cần quyền mic", isPresented: $showsMicrophonePermission) {
+            Button("Mở Cài đặt", action: openSettings)
+            Button("Để sau", role: .cancel) {}
+        } message: {
+            Text("Cho phép imin dùng mic để quay video có tiếng.")
+        }
         .task(id: SessionDemand(runs: wantsSession, revision: sessionRevision)) { await updateSession() }
         .task(id: noticeRevision) {
             guard cameraNotice != nil else { return }
@@ -179,7 +223,7 @@ struct SelfieCaptureView: View {
             Group {
                 if let recording = flow.recording {
                     TimelineView(.animation(minimumInterval: 1.0 / 12, paused: recording.stoppedAt != nil)) { _ in
-                        let elapsed = Int(recording.elapsed(at: now, limit: videoLimit) / .seconds(1))
+                        let elapsed = Int(recordedDuration / .seconds(1))
                         let pulse = reduceMotion ? 1 : 0.675 + 0.325 * cos((now / .seconds(1)) * .pi * 2)
                         pill("0:0\(elapsed) / 0:0\(secondsLimit)", dotOpacity: pulse)
                             .accessibilityLabel("Đang quay, \(elapsed) trên \(secondsLimit) giây")
@@ -234,6 +278,7 @@ struct SelfieCaptureView: View {
             mode = selected
             dualPrimary = .front
         }
+        UserDefaults.standard.set(selected.rawValue, forKey: Self.cameraModeKey)
         sessionRevision += 1
         modeChanges += 1
         showCameraNotice(selected.label)
@@ -303,6 +348,7 @@ struct SelfieCaptureView: View {
                         .allowsHitTesting(false)
                 }
                 .opacity(sessionReady ? 1 : 0)
+                .accessibilityHidden(isRecording)
                 .animation(.easeInOut(duration: reduceMotion ? 0.15 : 0.22), value: sessionReady)
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.88)))
                 .zIndex(1)
@@ -348,7 +394,7 @@ struct SelfieCaptureView: View {
     }
 
     private var mainViewfinder: some View {
-        let facing = viewfinderFacing
+        let facing = primary
         let animatesBlur = !reduceMotion && modeChanges > 0
         return ZStack {
             if sky.isDark {
@@ -392,7 +438,7 @@ struct SelfieCaptureView: View {
     }
 
     private var viewfinderAccessibilityLabel: String {
-        let facing = viewfinderFacing.label.lowercased()
+        let facing = primary.label.lowercased()
         let label = mode == .dual ? "Khung ngắm cả hai camera, ảnh chính là \(facing)" : "Khung ngắm \(facing)"
         return isRecording ? label + ", đang ghi hình" : label
     }
@@ -450,7 +496,10 @@ struct SelfieCaptureView: View {
 
     private var shutterDock: some View {
         VStack(spacing: 14) {
-            Text(flow.recording.map { $0.handsFree ? "Chạm nút dừng để kết thúc sớm" : "Thả tay để dừng" }
+            Text(flow.recording.map {
+                if recordingStartedAt == nil, $0.stoppedAt == nil { return "Đang chuẩn bị quay…" }
+                return $0.handsFree ? "Chạm nút dừng để kết thúc sớm" : "Thả tay để dừng"
+            }
                  ?? shutterInstruction)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(sky.inkSecondary)
@@ -461,7 +510,7 @@ struct SelfieCaptureView: View {
 
             ZStack {
                 TimelineView(.animation(paused: !isRecording || flow.recording?.stoppedAt != nil)) { _ in
-                    SelfieShutter(progress: flow.recording?.progress(at: now, limit: videoLimit), pressed: flash > 0)
+                    SelfieShutter(progress: isRecording ? recordedDuration / videoLimit : nil, pressed: flash > 0)
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -471,6 +520,7 @@ struct SelfieCaptureView: View {
                     isRecording: isRecording,
                     secondsLimit: secondsLimit,
                     isDual: mode == .dual,
+                    includesAudio: microphoneEnabled,
                     onTap: shutterTap,
                     onHold: { beginRecording(handsFree: false) },
                     onRelease: { if flow.recording?.handsFree == false { endRecording() } },
@@ -479,13 +529,58 @@ struct SelfieCaptureView: View {
             }
             .frame(width: 88, height: 88)
             .opacity(canCapture ? 1 : 0.45)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) {
+                microphoneButton.padding(.trailing, 12)
+            }
         }
+    }
+
+    private var microphoneButton: some View {
+        Button(action: toggleMicrophone) {
+            Image(systemName: microphoneEnabled ? "mic.fill" : "mic.slash.fill")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(microphoneEnabled ? sky.accent : sky.ink)
+                .frame(width: 44, height: 44)
+                .glassPill(interactive: true)
+        }
+        .buttonStyle(PressScaleButtonStyle())
+        .disabled(!canCapture || isBusy)
+        .opacity(canCapture && !isBusy ? 1 : 0.45)
+        .accessibilityLabel(microphoneEnabled ? "Tắt mic khi quay" : "Bật mic khi quay")
+        .accessibilityIdentifier("selfie.microphone")
+    }
+
+    private func toggleMicrophone() {
+        if microphoneEnabled {
+            microphoneEnabled = false
+            return
+        }
+        #if targetEnvironment(simulator)
+        microphoneEnabled = true
+        #else
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            microphoneEnabled = true
+        case .notDetermined:
+            requestingMicrophone = true
+            Task {
+                let granted = await AVCaptureDevice.requestAccess(for: .audio)
+                guard !closing else { return }
+                requestingMicrophone = false
+                microphoneEnabled = granted
+                showsMicrophonePermission = !granted
+            }
+        default:
+            showsMicrophonePermission = true
+        }
+        #endif
     }
 
     private var shutterInstruction: String {
         if draggingPiP { return "Thả tay để hít vào góc gần nhất" }
         return mode == .dual
-            ? "Chạm chụp cả hai · Giữ quay cam trước"
+            ? "Chạm chụp · Giữ quay cả hai camera"
             : "Chạm chụp · Giữ quay \(secondsLimit) giây"
     }
 
@@ -564,6 +659,7 @@ extension SelfieCaptureView {
         if mode == .dual, let fallback = modes.first {
             modes.removeAll { $0 == .dual }
             mode = fallback
+            UserDefaults.standard.set(fallback.rawValue, forKey: Self.cameraModeKey)
             sessionRevision += 1
             showCameraNotice("Cả hai camera chưa sẵn sàng")
             AccessibilityNotification.Announcement("Cả hai camera chưa sẵn sàng").post()
@@ -651,13 +747,31 @@ extension SelfieCaptureView {
     }
 
     private func beginRecording(handsFree: Bool) {
-        guard canCapture, !isBusy, flow.beginRecording(at: now, handsFree: handsFree) else { return }
+        guard canCapture, !isBusy else { return }
+        #if !targetEnvironment(simulator)
+        if microphoneEnabled, AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
+            microphoneEnabled = false
+            showsMicrophonePermission = true
+            return
+        }
+        #endif
+        guard flow.beginRecording(at: now, handsFree: handsFree) else { return }
+        #if targetEnvironment(simulator)
+        recordingStartedAt = now
+        #else
+        recordingStartedAt = nil
+        #endif
         error = nil
         recordCount += 1
         AccessibilityNotification.Announcement("Bắt đầu quay video \(secondsLimit) giây").post()
         #if !targetEnvironment(simulator)
         let stamp = stamp()
-        runCapture("recordMovie") { try await recordMovie(stamp) }
+        let includeAudio = microphoneEnabled
+        let failureMessage = includeAudio ? "Không quay được video có tiếng. Bạn có thể tắt mic rồi thử lại."
+            : "Không quay được video. Thử lại nhé."
+        runCapture("recordMovie", failureMessage: failureMessage) {
+            try await recordMovie(stamp, includeAudio: includeAudio)
+        }
         #endif
     }
 
@@ -689,7 +803,10 @@ extension SelfieCaptureView {
         #endif
     }
 
-    private func runCapture(_ event: String, _ capture: @escaping () async throws -> Void) {
+    private func runCapture(
+        _ event: String, failureMessage: String = "Không chụp được. Thử lại nhé.",
+        _ capture: @escaping () async throws -> Void
+    ) {
         error = nil
         operation = Task {
             defer { operation = nil }
@@ -702,7 +819,7 @@ extension SelfieCaptureView {
                 CameraDiagnostics.log(event, error: error)
                 guard !Task.isCancelled, !closing else { return }
                 flow.reset()
-                report("Không chụp được. Thử lại nhé.")
+                report(failureMessage)
             }
         }
     }
@@ -735,16 +852,23 @@ extension SelfieCaptureView {
     }
 
     #if !targetEnvironment(simulator)
-    private func recordMovie(_ stamp: SelfieCaptureContext.Stamp) async throws {
+    private func recordMovie(_ stamp: SelfieCaptureContext.Stamp, includeAudio: Bool) async throws {
         let url = SelfieReview.temporaryMovieURL()
         defer { if review?.video?.url != url { SelfieCaptureCleanup.removeIfTemporary(url) } }
-        do {
-            try await camera.record(to: url) {
-                Task { @MainActor in
-                    if flow.recording?.stoppedAt != nil || !canCapture {
-                        await camera.stopMovie()
-                    }
+        let started: @Sendable () -> Void = {
+            Task { @MainActor in
+                guard let recording = flow.recording, recording.stoppedAt == nil, canCapture else {
+                    await camera.stopMovie()
+                    return
                 }
+                recordingStartedAt = now
+            }
+        }
+        do {
+            if mode == .dual {
+                try await camera.recordDual(to: url, primary: primary, corner: pipCorner, includeAudio: includeAudio, started: started)
+            } else {
+                try await camera.record(to: url, includeAudio: includeAudio, started: started)
             }
         } catch {
             try Task.checkCancellation()
@@ -771,11 +895,22 @@ extension SelfieCaptureView {
         #if DEBUG
         let url = SelfieReview.temporaryMovieURL()
         defer { if review?.video?.url != url { SelfieCaptureCleanup.removeIfTemporary(url) } }
+        let still: CGImage?
+        if mode == .dual, let front = simulatorImage?.cgImage, let back = simulatorScene?.cgImage {
+            let main = CIImage(cgImage: primary == .front ? front : back)
+            let inset = CIImage(cgImage: primary == .front ? back : front)
+            let frame = DualMovieFrame.composite(main: main, inset: inset, corner: pipCorner)
+            still = CIContext().createCGImage(frame, from: frame.extent)
+        } else {
+            still = primary == .back ? simulatorScene?.cgImage : nil
+        }
         try await SimulatorVideo.makeClip(
             to: url,
             durationSeconds: duration / .seconds(1),
+            size: mode == .dual ? DualMovieFrame.size : CGSize(width: 540, height: 720),
             palette: stamp.isCheckOut ? SimulatorVideo.eveningIndigo : SimulatorVideo.warmMorning,
-            stillImage: videoFacing == .back ? simulatorScene?.cgImage : nil
+            includeAudio: microphoneEnabled,
+            stillImage: still
         )
         try await showMovie(url, duration: SelfieReview.movieDuration(url), stamp: stamp)
         #else
@@ -785,11 +920,13 @@ extension SelfieCaptureView {
     #endif
 
     private func showMovie(_ url: URL, duration: Double, stamp: SelfieCaptureContext.Stamp) async throws {
+        let hasAudio = try await VideoProcessor.hasAudio(url)
         let image = try await VideoProcessor.generateThumbnail(from: url)
         try Task.checkCancellation()
         finishedCount += 1
-        let poster = CapturedPhoto(image: SelfieFraming.cropPhoto(image), primaryCamera: videoFacing)
-        showReview(SelfieReview(stamp: stamp, photo: poster, video: .init(url: url, duration: duration)))
+        let poster = CapturedPhoto(image: SelfieFraming.cropPhoto(image), primaryCamera: primary,
+                                   corner: pipCorner, isCompositeVideo: mode == .dual)
+        showReview(SelfieReview(stamp: stamp, photo: poster, video: .init(url: url, duration: duration, hasAudio: hasAudio)))
         AccessibilityNotification.Announcement("Đã quay xong, xem lại video").post()
     }
 
@@ -805,37 +942,39 @@ extension SelfieCaptureView {
     private func confirm(_ item: SelfieReview) {
         guard !exporting && !closing else { return }
         acceptedCount += 1
-        guard let video = item.video else {
-            closing = true
-            if item.photo.secondary != nil { preferredPiPCorner = item.photo.corner }
-            onConfirm(ConfirmedSelfie(media: .photo(item.photo), stamp: item.stamp, preparedVideo: nil))
-            return
-        }
-
         exporting = true
         error = nil
         let compact = store.data.compactPhotos
         operation = Task {
+            var exportedURL: URL?
             defer {
+                if let exportedURL { SelfieCaptureCleanup.removeIfTemporary(exportedURL) }
                 if closing && Task.isCancelled { clearReview() }
                 exporting = false
                 operation = nil
             }
             do {
-                let prepared = try await VideoProcessor.export(sourceURL: video.url, compact: compact, cropToSelfie: true)
-                guard !Task.isCancelled, !closing else {
-                    SelfieCaptureCleanup.removeIfTemporary(prepared.tempURL)
-                    return
+                var photo = item.photo
+                if let video = item.video {
+                    let exported = try await VideoProcessor.export(
+                        sourceURL: video.url, compact: compact, cropToSelfie: true, includeAudio: video.hasAudio
+                    )
+                    exportedURL = exported.tempURL
+                    photo = CapturedPhoto(image: exported.thumbnail, primaryCamera: photo.primaryCamera,
+                                          corner: photo.corner, isCompositeVideo: photo.isCompositeVideo)
                 }
+                let encoded = try await AttendanceStore.preparePhoto(photo, compact: compact)
+                guard !Task.isCancelled, !closing else { return }
                 closing = true
-                onConfirm(ConfirmedSelfie(
-                    media: .video(prepared.tempURL), stamp: item.stamp,
-                    preparedVideo: prepared, videoCamera: item.photo.primaryCamera
-                ))
+                if photo.mode == .dual { preferredPiPCorner = photo.corner }
+                let capture = ConfirmedSelfie(photo: encoded, stamp: item.stamp, video: exportedURL)
+                exportedURL = nil
+                onConfirm(capture)
             } catch {
                 guard !Task.isCancelled, !closing else { return }
-                CameraDiagnostics.log("Export captured video", error: error)
-                report("Không xuất được video. Thử lưu lại hoặc chụp ảnh nhé.")
+                CameraDiagnostics.log("Prepare captured media", error: error)
+                report(item.video == nil ? "Không lưu được ảnh. Thử lại nhé."
+                    : "Không xuất được video. Thử lưu lại hoặc chụp ảnh nhé.")
             }
         }
     }

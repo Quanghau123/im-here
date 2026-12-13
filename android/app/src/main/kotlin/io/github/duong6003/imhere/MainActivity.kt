@@ -26,22 +26,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,20 +49,14 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -87,7 +71,6 @@ import io.github.duong6003.imhere.core.StreakRules
 import io.github.duong6003.imhere.core.dayKey
 import io.github.duong6003.imhere.friends.FriendsScreen
 import io.github.duong6003.imhere.friends.FriendsViewModel
-import io.github.duong6003.imhere.ui.LocalSky
 import io.github.duong6003.imhere.ui.LocalSkyBackdrop
 import io.github.duong6003.imhere.ui.LocalStaticGlass
 import io.github.duong6003.imhere.ui.AppMotionScale
@@ -103,12 +86,10 @@ import io.github.duong6003.imhere.ui.rememberVisualMotion
 import io.github.duong6003.imhere.ui.Sky
 import io.github.duong6003.imhere.ui.SkyBackground
 import io.github.duong6003.imhere.ui.SkySnapshot
-import io.github.duong6003.imhere.ui.SkyText
 import io.github.duong6003.imhere.ui.SkyTheme
 import io.github.duong6003.imhere.ui.LocalFloatingTabSpace
 import io.github.duong6003.imhere.ui.LocalMediaRevision
 import io.github.duong6003.imhere.ui.rememberSky
-import io.github.duong6003.imhere.ui.skyPill
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
@@ -188,12 +169,6 @@ private sealed interface AppRoute {
     data class Detail(val day: DayKey) : AppRoute
 }
 
-private enum class AppTab(val label: String, val icon: Int) {
-    Today("Hôm nay", R.drawable.ic_today),
-    Friends("Bạn bè", R.drawable.ic_friends),
-    History("Lịch sử", R.drawable.ic_history),
-    Settings("Cài đặt", R.drawable.ic_settings),
-}
 
 @Composable
 private fun appTime(mode: Sky.Mode): Pair<Instant, ZoneId> {
@@ -423,8 +398,8 @@ private fun AttendanceApp(
                                         CircularProgressIndicator()
                                     }
                                     remindersOpen -> ReminderSettingsScreen(snapshot, !busy, ::updateSettings) { remindersOpen = false }
-                                    else -> tabState.SaveableStateProvider(tab.name) {
-                                        when (tab) {
+                                    else -> TabPages(tab, tabState) { page ->
+                                        when (page) {
                                             AppTab.Today -> Box(Modifier.padding(bottom = LocalFloatingTabSpace.current)) {
                                                 TodayScreen(
                                                     snapshot = snapshot,
@@ -434,7 +409,7 @@ private fun AttendanceApp(
                                                     captureFeedback = feedback,
                                                     captureTransitioning = transitioning,
                                                     captureInFlight = cameraVisible || attendance.earlyCheckout != null,
-                                                    enabled = !busy && !transitioning,
+                                                    enabled = page == tab && !busy && !transitioning,
                                                     onCaptureAnimated = attendance::finishCaptureAnimation,
                                                     onFirstCheckIn = {
                                                         if (Build.VERSION.SDK_INT >= 33) scope.launch {
@@ -447,7 +422,6 @@ private fun AttendanceApp(
                                                         }
                                                     },
                                                     onOpenPhoto = ::openDay,
-                                                    onSchedule = { tab = AppTab.Settings },
                                                     onHold = { if (!transitioning) openTodayCamera() },
                                                     onAction = { action ->
                                                         attendance.save("Không lưu được thay đổi. Thử lại nhé.", {
@@ -462,10 +436,10 @@ private fun AttendanceApp(
                                                 zone = zone,
                                             )
                                             AppTab.History -> HistoryScreen(snapshot, now, zone, photoFile, visual.companion) {
-                                                if (!transitioning) openDay(it)
+                                                if (page == tab && !transitioning) openDay(it)
                                             }
                                             AppTab.Settings -> SettingsScreen(
-                                                snapshot, !busy, visual, onVisualChange, ::updateSettings, ::chooseRetention,
+                                                snapshot, page == tab && !busy, visual, onVisualChange, ::updateSettings, ::chooseRetention,
                                                 attendance.backup, onPickBackup,
                                             ) { remindersOpen = true }
                                         }
@@ -530,7 +504,6 @@ private fun AttendanceApp(
         }
     }
 }
-
 @Composable
 private fun AttendanceScenery(
     sky: SkySnapshot,
@@ -548,8 +521,8 @@ private fun AttendanceScenery(
     content: @Composable () -> Unit,
 ) {
     val skyBackdrop = rememberLayerBackdrop()
-    val recordContent = visibleTab == AppTab.History || visibleTab == AppTab.Settings || visibleTab == AppTab.Friends
-    val staticGlass = recordContent || detailVisible || cameraVisible
+    val staticTabContent = visibleTab == AppTab.History || visibleTab == AppTab.Settings || visibleTab == AppTab.Friends
+    val staticGlass = staticTabContent || detailVisible || cameraVisible
     val staticSky = motion.ambientPaused || staticGlass
     val density = LocalDensity.current
     var tabHeight by remember { mutableStateOf(68.dp) }
@@ -567,7 +540,8 @@ private fun AttendanceScenery(
                 if (detail) {
                     Box(Modifier.matchParentSize().background(Sky.detailBackground))
                 } else {
-                    val backdrop = if (staticGlass) Modifier else Modifier.layerBackdrop(skyBackdrop)
+                    val needsBackdrop = !staticGlass
+                    val backdrop = if (needsBackdrop) Modifier.layerBackdrop(skyBackdrop) else Modifier
                     SkyBackground(skyMode, Modifier.matchParentSize().then(backdrop), streak,
                         showsCelestialShowcase = showsCelestialShowcase, paused = staticSky, time = time)
                 }
@@ -580,33 +554,6 @@ private fun AttendanceScenery(
                         })
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FloatingTabs(selected: AppTab, onSelect: (AppTab) -> Unit, modifier: Modifier) {
-    val sky = LocalSky.current
-    Row(
-        modifier.shadow(5.dp, CircleShape, clip = false).skyPill().padding(4.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AppTab.entries.forEach { tab ->
-            val active = selected == tab
-            val color = if (active) sky.accentText else sky.ink
-            Column(
-                Modifier.clip(CircleShape)
-                    .background(if (active) sky.track else Color.Transparent)
-                    .selectable(active, role = Role.Tab) { onSelect(tab) }
-                    .heightIn(min = 52.dp).widthIn(min = 74.dp).padding(horizontal = 8.dp, vertical = 5.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(painterResource(tab.icon), null, Modifier.size(24.dp), tint = if (active) sky.accent else color)
-                Text(tab.label, color = color, style = SkyText.roundedFootnote.copy(fontSize = 10.sp, lineHeight = 13.sp),
-                    maxLines = 1)
             }
         }
     }

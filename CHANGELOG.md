@@ -16,6 +16,26 @@ All notable changes to imin are documented here. This project follows [Keep a Ch
 - Record, review, and share muted Android check-in and check-out videos up to five seconds. Show video badges in history and the film strip, and delete videos alongside expired photos.
 - Show and dismiss the Android Today care prompt for the most recent workday.
 - Add the fingerprint sunrise adaptive icon on Android, including themed icon support.
+- Optional microphone audio for check-in and check-out videos on iOS and Android. The microphone starts off for each camera opening. Review and saved-video playback start muted and offer a sound control when the clip has audio.
+- Record both cameras into one picture-in-picture clip on supported devices, using the primary camera and inset position selected before recording. Android devices with sequential-only photo capture can record from the front camera.
+- Add a medium iOS Home Screen widget and a wide Android layout for the Today widget. Both now show sky artwork, streak flame states, and workday progress.
+
+### Changed
+
+- Reopen the iOS and Android cameras in the last selected front, rear, or dual mode when available.
+- In Android's sequential dual mode, capture with the camera already streaming first to avoid an extra switch when the rear camera is primary.
+- Reuse just-captured images for Android's review instead of reopening JPEG drafts. Limit iOS thumbnail cache memory and reuse the best streak calculation throughout the day.
+- Build iOS history off the UI thread, reuse the oldest attendance date across months, and limit disk thumbnail decoding to two concurrent jobs.
+- Encode iOS capture JPEGs before committing them, scan the media directory once for retention, and preserve files still referenced by a retained day.
+- Share Android widget data across instances and schedule widget refreshes separately from reminder delivery. Reuse pending iOS notification requests when their contents and schedule match.
+- Animate the glass selection across Android's three tabs and transition the page content without losing each tab's state. Use fades and a stationary selection change when Reduce Motion is on.
+- Remove the duplicate work-start shortcut from Today on iOS and Android. Edit work hours in Settings.
+
+### Fixed
+
+- Refresh iOS photo cards when the first saved thumbnail becomes available during the same app session.
+- Start iOS dual-camera clips after both feeds deliver consecutive frames, avoiding the startup freeze from an isolated inset frame.
+- Prepare both iOS video outputs when the dual viewfinder opens on supported devices, avoiding a capture session rebuild when starting a silent recording.
 
 ## [0.1.0] - 2026-12-11
 
