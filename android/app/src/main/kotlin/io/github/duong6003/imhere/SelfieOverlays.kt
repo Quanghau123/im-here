@@ -20,15 +20,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -67,6 +70,43 @@ internal fun SequentialDualPiPBadge(primary: CameraFacing) {
             Modifier.semantics { hideFromAccessibility() },
             color = Sky.onPhoto.copy(alpha = .78f),
             style = SkyText.caption,
+        )
+    }
+}
+
+@Composable
+internal fun LocketCaptionPill(
+    caption: String,
+    onCaptionChange: (String) -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = .56f), CircleShape)
+            .border(1.dp, Color.White.copy(alpha = .24f), CircleShape)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        BasicTextField(
+            value = caption,
+            onValueChange = { if (it.length <= 120) onCaptionChange(it) },
+            enabled = enabled,
+            singleLine = true,
+            textStyle = SkyText.roundedSubheadline.copy(color = Sky.onPhoto, textAlign = TextAlign.Center),
+            cursorBrush = SolidColor(Sky.onPhoto),
+            decorationBox = { innerTextField ->
+                if (caption.isEmpty()) {
+                    Text(
+                        "Thêm ghi chú…",
+                        color = Sky.onPhoto.copy(alpha = .72f),
+                        style = SkyText.roundedSubheadline,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                innerTextField()
+            },
         )
     }
 }

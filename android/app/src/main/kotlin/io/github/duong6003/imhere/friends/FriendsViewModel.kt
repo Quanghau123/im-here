@@ -242,10 +242,12 @@ internal class FriendsViewModel(application: Application) : AndroidViewModel(app
     /**
      * Automatically shares check-in / check-out photo or video from Today screen to all friends.
      */
-    fun autoShareCapture(file: File, isVideo: Boolean, kind: PhotoKind) {
+    fun autoShareCapture(file: File, isVideo: Boolean, kind: PhotoKind, note: String = "") {
         val current = session ?: return
         if (!isConfigured || !file.exists()) return
-        val caption = if (kind == PhotoKind.checkOut) "Ra về rồi" else "Có mặt"
+        val caption = note.trim().take(120).ifEmpty {
+            if (kind == PhotoKind.checkOut) "Ra về rồi" else "Có mặt"
+        }
         viewModelScope.launch {
             runCatching { client.publishMoment(current, file, isVideo, caption) }
                 .onSuccess { refreshAll() }

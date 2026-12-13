@@ -256,6 +256,7 @@ internal fun SelfieScreen(
     val currentPhoto = attendance.review
     val receivedPhoto = active && currentPhoto != null && lastPhoto != currentPhoto
     val photo = if (active) currentPhoto else lastPhoto
+    var reviewCaption by rememberSaveable(photo) { mutableStateOf("") }
     val video = if (active && photo != null) attendance.reviewVideo else lastVideo
     val reviewImages = if (active && photo != null) attendance.reviewImages else lastReviewImages
     val secondary = if (active && photo != null) attendance.reviewSecondary(target) else lastSecondary
@@ -672,6 +673,12 @@ internal fun SelfieScreen(
                                     }
                                     PhotoLabel("$tag $clock" + if (layout.primary == CameraFacing.back) " · Cam sau" else "",
                                         Modifier.align(Alignment.BottomStart).padding(start = 10.dp))
+                                    LocketCaptionPill(
+                                        caption = reviewCaption,
+                                        onCaptionChange = { reviewCaption = it },
+                                        enabled = active && !saving,
+                                        modifier = Modifier.align(Alignment.BottomCenter).padding(start = 20.dp, end = 20.dp, bottom = 58.dp),
+                                    )
                                     val pipImage = reviewImages?.secondary ?: rememberStoredPhoto(secondary, maxDimension = 512)
                                     val pipCorner = layout.corner
                                     if (pipImage != null && pipCorner != null) {
@@ -773,10 +780,11 @@ internal fun SelfieScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
             ) {
                 when {
-                    review -> ReviewButtons(largeText, saving, active && photo != null, video != null, onRetake = ::retake, onUse = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        attendance.usePhoto()
-                    })
+                    review ->
+                        ReviewButtons(largeText, saving, active && photo != null, video != null, onRetake = ::retake, onUse = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            attendance.usePhoto(reviewCaption)
+                        })
                     noCamera || cameraRestricted -> GlassAction(
                         if (noCamera) "Đóng" else "Đã hiểu", onClose, Modifier.fillMaxWidth(), primary = true,
                     )

@@ -632,7 +632,7 @@ public final class SupabaseFriendsService {
     }
 
     /// Tự động chia sẻ ảnh hoặc video vừa chấm công ở Hôm nay tới tất cả bạn bè.
-    public func autoShareCapture(fileURL: URL, isVideo: Bool, kind: PhotoKind) async {
+    public func autoShareCapture(fileURL: URL, isVideo: Bool, kind: PhotoKind, caption note: String = "") async {
         guard let session, isConfigured, FileManager.default.fileExists(atPath: fileURL.path) else { return }
         do {
             let bytes = try Data(contentsOf: fileURL)
@@ -651,7 +651,8 @@ public final class SupabaseFriendsService {
             let (_, uploadResp) = try await URLSession.shared.data(for: req)
             guard let http = uploadResp as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
 
-            let caption = kind == .checkOut ? "Ra về rồi" : "Có mặt"
+            let cleanNote = String(note.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+            let caption = cleanNote.isEmpty ? (kind == .checkOut ? "Ra về rồi" : "Có mặt") : cleanNote
             let body = try JSONSerialization.data(withJSONObject: [
                 "sender_id": session.userId,
                 "media_path": mediaPath,

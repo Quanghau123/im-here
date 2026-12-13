@@ -453,7 +453,7 @@ struct TodayView: View {
                     ? store.videoURL(for: dayKey, kind: .checkIn)
                     : store.photoURL(for: dayKey)
                 if let sharedURL {
-                    Task { await friendsService.autoShareCapture(fileURL: sharedURL, isVideo: isVideoCapture, kind: .checkIn) }
+                    Task { await friendsService.autoShareCapture(fileURL: sharedURL, isVideo: isVideoCapture, kind: .checkIn, caption: result.caption) }
                 }
             } catch {
                 displayedStreakOverride = nil
@@ -539,7 +539,7 @@ struct TodayView: View {
                     ? store.videoURL(for: dayKey, kind: .checkOut)
                     : store.checkOutPhotoURL(for: dayKey)
                 if let sharedURL {
-                    Task { await friendsService.autoShareCapture(fileURL: sharedURL, isVideo: isVideoCapture, kind: .checkOut) }
+                    Task { await friendsService.autoShareCapture(fileURL: sharedURL, isVideo: isVideoCapture, kind: .checkOut, caption: result.caption) }
                 }
             } catch {
                 displayedFlameOverride = nil

@@ -31,6 +31,7 @@ struct SelfieCaptureView: View {
     @State private var primarySwaps = 0
     @State private var flow = SelfieCaptureState()
     @State private var review: SelfieReview?
+    @State private var reviewCaption = ""
     @State private var sessionReady = false
     @State private var interrupted = false
     @State private var sessionRevision = 0
@@ -322,6 +323,24 @@ struct SelfieCaptureView: View {
             case .review:
                 if let review {
                     SelfieReviewPanel(review: review, focused: $reviewFocused)
+                        .overlay(alignment: .bottom) {
+                            TextField("Thêm ghi chú…", text: $reviewCaption)
+                                .multilineTextAlignment(.center)
+                                .font(.system(.subheadline, design: .rounded, weight: .medium))
+                                .foregroundStyle(Sky.onPhoto)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(Color.black.opacity(0.56), in: .capsule)
+                                .overlay(Capsule().strokeBorder(Color.white.opacity(0.24), lineWidth: 1))
+                                .padding(.horizontal, 20)
+                                .padding(.bottom, 56)
+                                .disabled(exporting)
+                                .onChange(of: reviewCaption) {
+                                    if reviewCaption.count > 120 {
+                                        reviewCaption = String(reviewCaption.prefix(120))
+                                    }
+                                }
+                        }
                         .transition(.opacity)
                 }
             case .denied:
@@ -967,7 +986,7 @@ extension SelfieCaptureView {
                 guard !Task.isCancelled, !closing else { return }
                 closing = true
                 if photo.mode == .dual { preferredPiPCorner = photo.corner }
-                let capture = ConfirmedSelfie(photo: encoded, stamp: item.stamp, video: exportedURL)
+                let capture = ConfirmedSelfie(photo: encoded, stamp: item.stamp, video: exportedURL, caption: reviewCaption)
                 exportedURL = nil
                 onConfirm(capture)
             } catch {

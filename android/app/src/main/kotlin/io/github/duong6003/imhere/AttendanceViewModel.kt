@@ -61,7 +61,7 @@ internal class AttendanceViewModel(
         private set
     var mediaRevision by mutableIntStateOf(0)
         private set
-    var onCaptureSaved: ((File, Boolean, PhotoKind) -> Unit)? = null
+    var onCaptureSaved: ((File, Boolean, PhotoKind, String) -> Unit)? = null
 
     var capture by mutableStateOf(CaptureTarget.restore(savedState["capture"]))
         private set
@@ -338,7 +338,7 @@ internal class AttendanceViewModel(
         if (target != null) viewModelScope.launch(Dispatchers.IO) { deleteDraft(target) }
     }
 
-    fun usePhoto() {
+    fun usePhoto(caption: String = "") {
         val target = capture ?: return
         val file = review ?: return
         if (!checkCaptureDay(target)) return
@@ -368,7 +368,7 @@ internal class AttendanceViewModel(
                 append(if (video == null) ".jpg" else ".mp4")
             }
             store.photoPath(savedFileName)?.let { savedFile ->
-                onCaptureSaved?.invoke(savedFile, video != null, target.kind)
+                onCaptureSaved?.invoke(savedFile, video != null, target.kind, caption)
             }
             if (target.retake) mediaRevision++ else captureFeedback = CaptureFeedback(target.day, target.kind, previous)
             closeCapture()

@@ -646,6 +646,10 @@ private fun MomentGridTile(
             Column {
                 Text(senderName, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(timeText, color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
+                val note = item.caption.trim()
+                if (note.isNotEmpty() && note != "Có mặt" && note != "Ra về rồi") {
+                    Text(note, color = Color.White.copy(alpha = 0.92f), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }
